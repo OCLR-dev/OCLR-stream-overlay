@@ -121,6 +121,11 @@ export function normalizePool(entries) {
   });
 }
 
+export function comparePoolSlots(a, b) {
+  return MODS.indexOf(a.mod) - MODS.indexOf(b.mod) ||
+    Number(a.label.slice(a.mod.length)) - Number(b.label.slice(b.mod.length));
+}
+
 function normalizeTeams(teams) {
   const result = {};
   for (const team of SIDES) {
