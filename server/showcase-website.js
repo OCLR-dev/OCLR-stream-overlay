@@ -1,4 +1,5 @@
 import { boundedBody } from './beatmap-metadata.js';
+import { comparePoolSlots } from './session/model.js';
 import { showcasePool } from './showcase-pool.js';
 
 export const replayLimit = 8 * 1024 * 1024;
@@ -76,7 +77,7 @@ function readDetail(value, edition, id, version) {
       entriesById.push({ slot: entry.slot, entryId: entry.entryId });
     }
     return { id: entry.slot, label: entry.slot, mod: entry.category, beatmapId: entry.beatmapId, title: entry.title, difficulty: entry.difficulty };
-  }));
+  })).sort(comparePoolSlots);
   return { entries, source: restoredWebsitePool({ edition, pool, covers, entriesById: entriesById.length === entries.length ? entriesById : undefined }, entries) };
 }
 

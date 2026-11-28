@@ -1,4 +1,4 @@
-import { normalizePool, requireValue } from './model.js';
+import { comparePoolSlots, normalizePool, requireValue } from './model.js';
 
 // An explicit import copies published records into a local match. Periodic reads
 // update source health/catalogue only; they never overwrite BP or manual results.
@@ -16,7 +16,7 @@ export function catalogue(source) {
         const valid = p.maps.filter(m => Number.isSafeInteger(m.beatmapId) && m.beatmapId > 0 && /^(NM|HD|HR|DT|FM|TB)\d+$/.test(m.slot));
         if (valid.length !== p.maps.length) warnings.push(`${p.name}：${p.maps.length - valid.length} 个条目缺失谱面 ID 或使用未支持的 mod，未导入`);
         return { id: p.id, name: p.name, entries: normalizePool(valid.map(m => ({ id: `${p.id}:${m.slot}`, label: m.slot,
-          mod: m.slot.match(/^[A-Z]+/)[0], beatmapId: m.beatmapId, setId: m.setId, title: m.title || '', artist: m.artist || '', difficulty: m.difficulty || m.version || '' }))) };
+          mod: m.slot.match(/^[A-Z]+/)[0], beatmapId: m.beatmapId, setId: m.setId, title: m.title || '', artist: m.artist || '', difficulty: m.difficulty || m.version || '' }))).sort(comparePoolSlots) };
       }),
       fixtures: archive.matches.map(f => ({ id: f.id, label: f.label, roundName: f.stage,
         home: { team: teams.find(t => t.id === f.teamA) || null }, away: { team: teams.find(t => t.id === f.teamB) || null },
@@ -29,7 +29,7 @@ export function catalogue(source) {
     pools: data?.mappools?.map(p => ({ id: p.id, name: p.name, entries: normalizePool(p.entries.map(e => ({
       id: e.id, beatmapId: e.beatmapId, setId: e.metadata?.setId, mod: e.category, label: `${e.category}${e.position}`,
       title: e.metadata?.title || '', artist: e.metadata?.artist || '', difficulty: e.metadata?.difficulty || '',
-    }))) })) || [],
+    }))).sort(comparePoolSlots) })) || [],
     fixtures: data?.competition?.fixtures?.map(f => ({ id: f.id, label: f.label, roundName: f.roundName,
       home: f.home, away: f.away, pool: f.pool, ...(f.stage === 'exhibition' ? { exhibition: true } : {}) })) || [],
   };

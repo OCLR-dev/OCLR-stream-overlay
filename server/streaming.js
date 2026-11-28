@@ -1,6 +1,6 @@
 // Dedicated Streamer credentials never enter persistent session state or snapshots.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { normalizePool } from './session/model.js';
+import { comparePoolSlots, normalizePool } from './session/model.js';
 import { validTeamImageId } from './team-art.js';
 import { readWebsiteShowcase } from './showcase-website.js';
 const slug = value => typeof value === 'string' && value.length <= 80 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
@@ -77,7 +77,7 @@ export function validateStreaming(body) {
         title: m?.title || '', artist: m?.artist || '', difficulty: m?.difficulty || '',
         ...(Number.isSafeInteger(m?.setId) && m.setId > 0 ? { setId: m.setId } : {}) };
     });
-    return { id: p.id, name: p.name, entries: normalizePool(entries) };
+    return { id: p.id, name: p.name, entries: normalizePool(entries).sort(comparePoolSlots) };
   });
   // Project explicit fields rather than copying arbitrary upstream properties.
   return { nextFixture: { id: f.id, label: f.label, roundName: f.roundName, scheduledAt: f.scheduledAt,
