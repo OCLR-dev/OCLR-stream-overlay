@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { newCustomSession, transition, targetOf, seriesOf, seriesComplete, currentRound, bpProgress } from '../server/session/model.js';
 import { SessionStore } from '../server/session/store.js';
+import { ShowcaseStore } from '../server/showcase.js';
 import { replayFixture } from './showcase-replay-fixture.js';
 import { startCustomMatch } from '../server/custom-match.js';
 
@@ -172,6 +173,34 @@ test('configuration, progress and undo survive file reload; initialization remai
   const s = command(restored.state, 'next-match');
   assert.equal(s.match.custom, true); assert.equal(s.match.bestOf, null); assert.equal(s.match.bpRule, ''); assert.equal(s.auto.wsUrl, '');
   assert.deepEqual(command(s, 'undo').match, restored.state.match);
+});
+
+test('saved custom match and Showcase pools use mod order and numeric slots, including CA', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'custom-pool-order-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'session.json');
+  const input = ['TB1', 'DT1', 'HR10', 'CA1', 'FM1', 'HR2', 'NM1', 'HD1'];
+  const entries = input.map((label, i) => ({
+    id: label, label, mod: label.slice(0, 2), beatmapId: 810000 + i,
+  }));
+  const expected = ['NM1', 'HD1', 'HR2', 'HR10', 'DT1', 'FM1', 'CA1', 'TB1'];
+  const store = new SessionStore({ file, state: setting(newCustomSession(), 'pool', entries) });
+  t.after(() => store.close());
+  await store.save(store.state);
+  const restored = await SessionStore.open(file);
+  t.after(() => restored.close());
+  assert.deepEqual(restored.snapshot().session.pool.map(entry => entry.label), expected);
+  const showcase = new ShowcaseStore(restored, { websiteEnabled: false });
+  await showcase.ready;
+  const { poolToken, loadedPoolToken } = showcase.snapshot();
+  const copied = await showcase.command({ type: 'use-loaded-pool', poolToken, loadedPoolToken });
+  assert.deepEqual(copied.pool.map(entry => entry.label), expected);
+  const manual = await showcase.command({
+    type: 'pool-text',
+    text: entries.map(({ label, beatmapId }) => `${label} ${beatmapId}`).join('\n'),
+    poolToken: copied.poolToken,
+  });
+  assert.deepEqual(manual.pool, copied.pool);
 });
 
 async function until(fn, label) {

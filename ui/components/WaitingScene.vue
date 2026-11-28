@@ -60,7 +60,7 @@ const rollSummary = computed(() => {
   return '待双方就绪后 Roll 点';
 });
 
-const modOrder = ['NM', 'HD', 'HR', 'DT', 'FM', 'TB'];
+const modOrder = ['NM', 'HD', 'HR', 'DT', 'FM', 'CA', 'TB'];
 const poolGroups = computed(() => {
   const buckets = new Map<string, string[]>();
   for (const entry of view.value.pool) {

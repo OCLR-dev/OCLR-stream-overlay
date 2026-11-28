@@ -1,16 +1,16 @@
-import { normalizePool } from './session/model.js';
+import { comparePoolSlots, normalizePool } from './session/model.js';
 
-const slotPattern = /^(NM|HD|HR|DT|FM|TB)(?:[1-9]\d*)?$/;
+const slotPattern = /^(NM|HD|HR|DT|FM|CA|TB)(?:[1-9]\d*)?$/;
 
 export function showcasePool(entries) {
   const pool = normalizePool(entries);
   const labels = new Set();
   for (const entry of pool) {
-    if (!slotPattern.test(entry.label) || entry.label.match(/^[A-Z]+/)[0] !== entry.mod) throw new Error('请使用 NM1、HD2、HR1、DT1、FM1、TB 等图池 Slot。');
+    if (!slotPattern.test(entry.label) || entry.label.match(/^[A-Z]+/)[0] !== entry.mod) throw new Error('请使用 NM1、HD2、HR1、DT1、FM1、CA1、TB 等图池 Slot。');
     if (labels.has(entry.label)) throw new Error(`图池 Slot ${entry.label} 重复，请核对列表。`);
     labels.add(entry.label);
   }
-  return pool;
+  return pool.sort(comparePoolSlots);
 }
 
 function beatmapId(value) {
