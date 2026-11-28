@@ -113,6 +113,11 @@ export function normalizePool(entries) {
   });
 }
 
+export function comparePoolSlots(a, b) {
+  return MODS.indexOf(a.mod) - MODS.indexOf(b.mod) ||
+    Number(a.label.slice(a.mod.length)) - Number(b.label.slice(b.mod.length));
+}
+
 function normalizeRoster(roster) {
   requireValue(Array.isArray(roster) && roster.length <= 20, '名单格式无效');
   return roster.map(p => {

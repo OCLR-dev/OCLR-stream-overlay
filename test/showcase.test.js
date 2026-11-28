@@ -333,18 +333,26 @@ async function serveWebsiteShowcase(t, fetchImpl, file) {
 test('website list and preview are read-only without fixture assignments; explicit import persists only Showcase and rechecks protected artwork', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'oclr-showcase-website-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
+  const entries = [
+    ...privateEntries.slice(0, 2),
+    ...[['DT', 1], ['HR', 10], ['HR', 2]].map(([category, position], i) => ({
+      slot: `${category}${position}`, category, position, beatmapId: 704004 + i, title: 'Extra', difficulty: 'Insane', coverUrl: null,
+    })),
+    privateEntries[2],
+  ];
+  const pool = { ...authorizedPool, entryCount: entries.length };
   let revoked = false;
   let detailReads = 0;
   const paths = [];
   const h = await serveWebsiteShowcase(t, url => {
     const path = url.pathname + url.search;
     paths.push(path);
-    if (path === websitePath) return websiteJson({ pools: [authorizedPool] });
+    if (path === websitePath) return websiteJson({ pools: [pool] });
     if (path === protectedCover) return revoked ? new Response(null, { status: 404 }) :
       new Response(Uint8Array.of(255, 216, 255, 217), { headers: { 'Content-Type': 'image/jpeg', 'X-OCLR-Read-Contract': '1.37.0' } });
     assert.equal(path, `${websitePath}/${authorizedPool.id}?version=7`);
     detailReads++;
-    return revoked ? new Response(null, { status: 404 }) : websiteJson({ pool: authorizedPool, entries: privateEntries });
+    return revoked ? new Response(null, { status: 404 }) : websiteJson({ pool, entries });
   }, dir);
   const originalMatch = structuredClone(h.session.state);
   assert.equal((await h.send('/api/showcase/website', { action: 'list', edition: 's11', connection: 'old' })).status, 401);
@@ -357,9 +365,9 @@ test('website list and preview are read-only without fixture assignments; explic
   assert.equal((await h.send('/api/showcase/website', { action: 'list', ...auth }, { Origin: 'https://example.org' })).status, 403);
   const list = await h.send('/api/showcase/website', { action: 'list', ...auth });
   assert.equal(list.headers.get('cache-control'), 'private, no-store');
-  assert.deepEqual((await list.json()).pools, [authorizedPool]);
+  assert.deepEqual((await list.json()).pools, [pool]);
   const preview = await h.send('/api/showcase/website', { action: 'preview', ...selected });
-  assert.deepEqual(await preview.json(), { pool: authorizedPool });
+  assert.deepEqual(await preview.json(), { pool });
   assert.deepEqual(await h.snapshot(), current);
   const importInput = { type: 'import-website', ...selected, poolToken: current.poolToken };
   revoked = true;
@@ -372,16 +380,20 @@ test('website list and preview are read-only without fixture assignments; explic
   assert.equal(detailReads, 3);
   assert.equal(result.stageLabel, 'Existing Stage');
   assert.equal(result.websitePool.version, 7);
+  assert.deepEqual(result.pool.map(entry => entry.label), ['NM1', 'HD1', 'HR2', 'HR10', 'DT1', 'FM1']);
+  const bySlot = new Map(entries.map(entry => [entry.slot, entry]));
   assert.deepEqual(result.pool.map(p => [p.label, p.beatmapId, p.title, p.difficulty]),
-    privateEntries.map(entry => [entry.slot, entry.beatmapId, entry.title, entry.difficulty]));
+    result.pool.map(({ label }) => bySlot.get(label)).map(entry => [entry.slot, entry.beatmapId, entry.title, entry.difficulty]));
   assert.deepEqual(h.session.state, originalMatch);
+  const file = join(dir, 'showcase.json');
+  const persisted = await readFile(file, 'utf8');
+  assert.ok(!persisted.includes(websiteToken) && !persisted.includes(websitePath));
+  await writeFile(file, JSON.stringify({ ...JSON.parse(persisted), pool: result.pool.toReversed() }));
   const restored = new ShowcaseStore(h.session);
   await restored.ready;
   assert.deepEqual(restored.snapshot().websitePool, result.websitePool);
   assert.deepEqual(restored.snapshot().pool, result.pool);
   assert.equal(restored.snapshot().stageLabel, 'Existing Stage');
-  const persisted = await readFile(join(dir, 'showcase.json'), 'utf8');
-  assert.ok(!persisted.includes(websiteToken) && !persisted.includes(websitePath));
 
   frame(h.session, { beatmapId: 704001 });
   const matched = await h.snapshot();

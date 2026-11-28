@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { hasTourneyClient } from '../src/tosu.js';
+import { comparePoolSlots } from './session/model.js';
 import { parseShowcasePool, showcasePool, showcasePoolText } from './showcase-pool.js';
 import { restoredWebsitePool } from './showcase-website.js';
 import { replayHttp } from './showcase-replay-list.js';
@@ -40,6 +41,7 @@ export class ShowcaseStore {
       if (value.schema === 2) {
         const pool = showcasePool(value.pool);
         const website = value.website ? restoredWebsitePool(value.website, pool) : null;
+        if (website) pool.sort(comparePoolSlots);
         this.state = { schema: 2, pool, stageLabel: stageLabel(value.stageLabel ?? ''), ...(website ? { website } : {}) };
       }
       else if (typeof value.poolToken === 'string' && typeof value.useTosu === 'boolean' && (value.selectedId === null || typeof value.selectedId === 'string')) {

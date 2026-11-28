@@ -243,9 +243,11 @@ test('linked public pool is normalized without extra/private upstream fields', (
   body.data.nextFixture.pool = { id: poolId, name: 'Published pool' };
   body.data.mappools = [{ id: poolId, name: 'Published pool', privateNote: 'must not copy', entries: [{
     id: id(11), category: 'NM', position: 1, beatmapId: 123, metadata: { setId: 12, title: 'Title', artist: 'Artist', difficulty: 'Difficulty' },
-  }] }];
+  }, ...[['DT', 1], ['HD', 1], ['HR', 10], ['HR', 2], ['FM', 1], ['TB', 1]].map(([category, position], i) => ({
+    id: id(12 + i), category, position, beatmapId: 124 + i, metadata: null,
+  }))] }];
   const data = validateStreaming(body);
-  assert.equal(data.mappools[0].entries[0].label, 'NM1');
+  assert.deepEqual(data.mappools[0].entries.map(e => e.label), ['NM1', 'HD1', 'HR2', 'HR10', 'DT1', 'FM1', 'TB1']);
   assert.equal(data.mappools[0].entries[0].setId, 12);
   assert.ok(!JSON.stringify(data).includes('privateNote'));
 });
