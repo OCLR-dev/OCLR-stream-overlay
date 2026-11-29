@@ -8,10 +8,13 @@ import { restoredWebsitePool } from './showcase-website.js';
 import { replayHttp } from './showcase-replay-list.js';
 
 const poolToken = pool => createHash('sha256').update(JSON.stringify(pool)).digest('hex');
+const stageLabelLimit = 80;
 const stageLabel = value => {
-  if (typeof value !== 'string' || value.length > 80 || /[\u0000-\u001f\u007f]/.test(value)) throw new Error('Stage 请填写 80 字以内的单行阶段名称。');
+  if (typeof value !== 'string' || value.length > stageLabelLimit || /[\u0000-\u001f\u007f]/.test(value)) throw new Error('Stage 请填写 80 字以内的单行阶段名称。');
   return value.trim();
 };
+const stageFromPoolName = name => name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()
+  .slice(0, stageLabelLimit).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
 
 // Showcase owns its pool. Live map identity is derived from the ordinary client,
 // never persisted as an operator selection or sent back to competition state.
@@ -138,6 +141,7 @@ export class ShowcaseStore {
         if (input.poolToken !== current.poolToken) throw new Error('Showcase 图池已更新，请核对当前列表后重试。');
         let pool;
         let website;
+        let nextStage = this.state.stageLabel;
         if (input.type === 'pool-text') {
           pool = parseShowcasePool(input.text, this.state.pool);
           if (poolToken(pool) === poolToken(this.state.pool)) website = this.state.website;
@@ -150,8 +154,9 @@ export class ShowcaseStore {
         } else if (input.type === 'import-website' && websiteImport) {
           if (!websiteImport.isCurrent()) throw new Error('OCLR 授权已切换，请重新读取图池。');
           ({ entries: pool, source: website } = websiteImport.data);
+          nextStage = stageFromPoolName(website.pool.name) || nextStage;
         } else throw new Error('Showcase 已改为自动跟随客户端，请刷新页面后录入图池。');
-        next = { schema: 2, stageLabel: this.state.stageLabel, pool, ...(website ? { website } : {}) };
+        next = { schema: 2, stageLabel: nextStage, pool, ...(website ? { website } : {}) };
       }
       if (this.file) {
         try {

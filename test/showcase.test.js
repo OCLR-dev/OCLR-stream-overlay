@@ -330,6 +330,32 @@ async function serveWebsiteShowcase(t, fetchImpl, file) {
   return { session, base, get, getWithOptions: (path, options) => fetch(base + path, options), send, snapshot, status, login };
 }
 
+test('Showcase Stage follows the imported mappool title and supports later manual edits', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'oclr-showcase-stage-import-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'showcase.json');
+  const { session, showcase } = setup(t, { file });
+  const entries = parseShowcasePool('NM1 101');
+  const importPool = (name, isCurrent = () => true) => showcase.command(
+    { type: 'import-website', poolToken: showcase.snapshot().poolToken, stageLabel: 'Client-supplied title' },
+    { isCurrent, data: { entries, source: { edition: 's11', pool: { ...authorizedPool, name, entryCount: entries.length }, covers: [] } } },
+  );
+
+  await showcase.command({ type: 'stage-label', value: 'Existing Stage' });
+  await assert.rejects(importPool('Unavailable Pool', () => false), /授权已切换/);
+  assert.equal(showcase.snapshot().stageLabel, 'Existing Stage');
+  assert.equal((await importPool('  Group Stage Mappool  ')).stageLabel, 'Group Stage Mappool');
+  assert.equal((await importPool('Next Pool')).stageLabel, 'Next Pool');
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).stageLabel, 'Next Pool');
+  const longTitle = 'A'.repeat(79) + '🎵';
+  assert.equal((await importPool(longTitle)).stageLabel, 'A'.repeat(79));
+  await showcase.command({ type: 'stage-label', value: 'Manual Stage' });
+  assert.equal((await importPool('   ')).stageLabel, 'Manual Stage');
+  const restored = new ShowcaseStore(session, { file });
+  await restored.ready;
+  assert.equal(restored.snapshot().stageLabel, 'Manual Stage');
+});
+
 test('website list and preview are read-only without fixture assignments; explicit import persists only Showcase and rechecks protected artwork', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'oclr-showcase-website-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -378,7 +404,7 @@ test('website list and preview are read-only without fixture assignments; explic
   assert.equal(imported.status, 200);
   const result = await imported.json();
   assert.equal(detailReads, 3);
-  assert.equal(result.stageLabel, 'Existing Stage');
+  assert.equal(result.stageLabel, pool.name);
   assert.equal(result.websitePool.version, 7);
   assert.deepEqual(result.pool.map(entry => entry.label), ['NM1', 'HD1', 'HR2', 'HR10', 'DT1', 'FM1']);
   const bySlot = new Map(entries.map(entry => [entry.slot, entry]));
@@ -393,7 +419,7 @@ test('website list and preview are read-only without fixture assignments; explic
   await restored.ready;
   assert.deepEqual(restored.snapshot().websitePool, result.websitePool);
   assert.deepEqual(restored.snapshot().pool, result.pool);
-  assert.equal(restored.snapshot().stageLabel, 'Existing Stage');
+  assert.equal(restored.snapshot().stageLabel, pool.name);
 
   frame(h.session, { beatmapId: 704001 });
   const matched = await h.snapshot();
