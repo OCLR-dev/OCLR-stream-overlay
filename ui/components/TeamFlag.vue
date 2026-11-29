@@ -22,7 +22,7 @@ const visible = computed(() => !!src.value && loaded.value === src.value && fail
   <figure class="team-flag" :role="decorative ? undefined : 'img'" :aria-label="decorative ? undefined : `${name}队旗${visible ? '' : '（首字标识）'}`" :aria-hidden="decorative || undefined">
     <span class="team-flag-frame">
       <span v-if="!visible" class="team-flag-monogram" aria-hidden="true">{{ teamMonogram(name) }}</span>
-      <img v-if="src && failed !== src" :key="src" :src="src" :class="{ 'is-loaded': visible }" alt="" width="120" height="72" referrerpolicy="no-referrer" @load="imageEvent($event, true)" @error="imageEvent($event, false)" />
+      <img v-if="src && failed !== src" :key="src" :src="src" :class="{ 'is-loaded': visible }" alt="" width="120" height="120" referrerpolicy="no-referrer" @load="imageEvent($event, true)" @error="imageEvent($event, false)" />
     </span>
   </figure>
 </template>
