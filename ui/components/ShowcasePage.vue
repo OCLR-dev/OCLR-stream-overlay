@@ -149,10 +149,19 @@ function editStage() {
 }
 async function importWebsitePool(selection: WebsitePoolSelection) {
   if (dirty.value || importingWebsite.value) return false;
+  const revision = stageRevision;
   importingWebsite.value = true;
   try {
     const ok = await command('import-website', { ...selection });
-    if (ok) poolFeedback.value = '已更新 Showcase 图池';
+    if (ok) {
+      poolFeedback.value = '已更新 Showcase 图池';
+      if (revision === stageRevision) {
+        clearTimeout(pendingStage);
+        stageDirty.value = false;
+        stageDraft.value = snapshot.value?.stageLabel || '';
+        stageFeedback.value = '';
+      }
+    }
     return ok;
   } finally { importingWebsite.value = false; }
 }
