@@ -424,7 +424,7 @@
 .team-flag { position: absolute; top: 50%; width: 120px; margin: 0; transform: translateY(-50%); }
 .team-block--a .team-flag { left: 32px; }
 .team-block--b .team-flag { right: 32px; }
-.team-flag-frame { position: relative; display: grid; place-items: center; width: 120px; height: 72px; border: 1px solid #ffffff70; background: #191322; color: #e9e4f2; }
+.team-flag-frame { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 1; border: 1px solid #ffffff70; background: #191322; color: #e9e4f2; }
 .team-flag-frame img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; visibility: hidden; }
 .team-flag-frame img.is-loaded { visibility: visible; }
 .team-flag-monogram { font: 700 28px/1 var(--display); }
@@ -487,7 +487,7 @@
 }
 .map-win-suffix { flex: none; font: 700 40px/1 var(--display); letter-spacing: .2em; opacity: .92; text-shadow: 0 2px 18px #0007; white-space: nowrap; }
 .map-win-banner .team-flag { position: static; width: 150px; margin: 0; transform: none; }
-.map-win-banner .team-flag-frame { width: 150px; height: 90px; border: 2px solid #ffffffb3; box-shadow: 0 14px 44px #00000073; }
+.map-win-banner .team-flag-frame { border: 2px solid #ffffffb3; box-shadow: 0 14px 44px #00000073; }
 @keyframes map-win-sweep-a {
   0% { transform: translate3d(-101%, 0, 0); }
   20%, 80% { transform: translate3d(0, 0, 0); }
@@ -1955,8 +1955,6 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   transform: none;
 }
 .victory-winner-flag .team-flag-frame {
-  width: 132px;
-  height: 80px;
   border: 2px solid color-mix(in srgb, var(--win-tint) 56%, #ffd866);
   background: linear-gradient(145deg, color-mix(in srgb, var(--win-dark) 44%, #191128), #120b20);
   box-shadow:
