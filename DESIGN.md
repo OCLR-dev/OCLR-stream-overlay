@@ -45,7 +45,9 @@ Roll 与图池底栏每队展示最多八名队员，头像与单行 ID 横排�
 
 ## Windows 启动器
 
-Windows 启动窗口使用 Wails + Vue。桌面将 Node 提供的 `/control` 和 `/showcase` 放在各自的隔离 frame 中，保留网页组件、同源 API、SSE 与独立 OBS 输出。切换桌面导航保留已打开的页面，明确重启后按新的服务 PID 和端口重新加载。最小化继续播出，关闭窗口与「退出服务」共用确认和保存流程。
+Windows 启动窗口使用 Wails + Vue。桌面将 Node 提供的 `/control` 和 `/showcase` 放在各自的隔离 frame 中，保留网页组件、同源 API、SSE 与独立 OBS 输出。切换桌面导航保留已打开的页面，明确重启后按新的服务 PID 和端口重新加载。最小化继续播出，关闭窗口与「退出服务」共用确认和保存流程。退出确认框的标题栏复用启动器的 Liru 图标。
+
+启动器检测 Windows 的动画效果和透明效果。若有关闭的项目，直播控制台和 Showcase 会提示并提供前往 Windows 设置的按钮。启动器的「设置 → Windows 视觉效果」也可查看两个开关的实时状态。
 
 Go 管理子进程、设置与原生对话框。只有启动器外壳可调用桌面绑定，内嵌页面只能请求切换入口或打开固定用途的浏览器页面。OCLR 授权在同一 Node 地址的浏览器页面沿用网站握手，桌面通过 SSE 看到结果。见 [桌面控制台验收](docs/verification/desktop-control/README.md)。
 
