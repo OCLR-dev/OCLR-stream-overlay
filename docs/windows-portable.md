@@ -32,7 +32,7 @@
 
 ## 1. 下载、完整解压并启动
 
-1. 前往 [GitHub Releases](https://github.com/OCLR-dev/OCLR-stream-overlay/releases) 下载最新版 `OCLR-Windows-x64.zip`（可选用同页的 `.zip.sha256` 校验完整性）。
+1. 前往 [GitHub Releases](https://github.com/OCLR-dev/OCLR-stream-overlay/releases) 下载最新版 `OCLR-Windows-x64-v<版本>.zip`（可选用同页的 `.zip.sha256` 校验完整性）。
 2. 右键压缩包选择 **「全部解压」**，解压到任意有写入权限的文件夹。
    - 保持 `OCLR.exe` 与同级的 `app`、`runtime`、`tosu` 文件夹在同一目录，**不要**直接在压缩包内双击，也不要单独把 `OCLR.exe` 拖到桌面（可用右键发送快捷方式）。
 3. 双击 **`OCLR.exe`** 启动，等待窗口自动进入「直播控制台」。
@@ -205,7 +205,7 @@
 #### 如何更新 OCLR 版本
 
 1. 先正常点击「退出服务」关闭旧版 OCLR。
-2. 将新版 `OCLR-Windows-x64.zip` **完整解压到一个新文件夹**（不要直接覆盖旧版文件夹）。
+2. 将新版 `OCLR-Windows-x64-v<版本>.zip` **完整解压到一个新文件夹**（不要直接覆盖旧版文件夹）。
 3. 按你使用的存储模式启动：
    - **默认模式**：直接双击新版 `OCLR.exe`，自动读取本机原有设置与比赛。
    - **完全便携模式**：将旧版文件夹里的 **`OCLR-portable` 文件**和 **`OCLR-data` 文件夹**一起复制到新版 `OCLR.exe` 旁边，再双击启动。（若你手工改过随包 `tosu/tosu.env` 的配置，可按需将该文件复制到新包 `tosu/` 目录。）

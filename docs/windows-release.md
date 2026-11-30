@@ -24,6 +24,8 @@ git push origin release/windows
 
 ## 版本与验证
 
+正式版资产使用 `OCLR-Windows-x64-v<版本>.zip` 与同名 `.zip.sha256`。CI 验证包使用仓库的 `package.json` 版本，Actions 产物名另附构建提交 SHA。
+
 - 发布系列与起始补丁号由待发布提交的 `package.json` 版本指定。后续发布按同系列的现有标签递增，保留旧系列标签。
 - 同一提交已经有 Windows 版本标签时，重跑沿用原版本，不重复增加版本号。
 - 发布流程串行排队，正在打包及等待中的发布不会因下一次推送被取消。
