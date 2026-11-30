@@ -53,16 +53,20 @@ jobs:
         shell: pwsh
         env:
           OCLR_GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.release-version }}
         run: |
+          $version = $env:RELEASE_VERSION
+          if (-not $version) { $version = (Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json).version }
           $package = 'OCLR-Windows-x64'
           if ($env:OCLR_CUSTOM_BUILD -eq 'true') {
             $package = 'OCLR-Custom-Match-Windows-x64'
-            python tools/packaging/build_windows.py --custom-match
+            python tools/packaging/build_windows.py --custom-match --version $version
           } else {
-            python tools/packaging/build_windows.py
+            python tools/packaging/build_windows.py --version $version
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "name=$package" >> $env:GITHUB_OUTPUT
+          "archive=$package-v$version" >> $env:GITHUB_OUTPUT
       - run: npm run build
         if: github.event_name == 'pull_request' && github.base_ref == 'test/custom-match'
       - run: npm test
@@ -71,9 +75,9 @@ jobs:
         shell: pwsh
         run: |
           $package = '${{ steps.bundle.outputs.name }}'
-          $zip = "release/$package.zip"
-          $expected = (Get-Content -LiteralPath "$zip.sha256").Split(' ')[0]
-          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
+          $zip = 'release/${{ steps.bundle.outputs.archive }}.zip'
+          $expected, $expectedName = (Get-Content -Raw -LiteralPath "$zip.sha256").Trim() -split '\s+', 2
+          if ($expectedName -ne [IO.Path]::GetFileName($zip) -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
             throw 'Windows portable ZIP checksum mismatch'
           }
           $extracted = Join-Path $env:RUNNER_TEMP 'oclr-portable-check'
@@ -85,10 +89,10 @@ jobs:
         if: steps.bundle.outputs.name != ''
         id: package
         with:
-          name: ${{ steps.bundle.outputs.name }}-${{ inputs.commit || github.sha }}
+          name: ${{ steps.bundle.outputs.archive }}-${{ inputs.commit || github.sha }}
           path: |
-            release/${{ steps.bundle.outputs.name }}.zip
-            release/${{ steps.bundle.outputs.name }}.zip.sha256
+            release/${{ steps.bundle.outputs.archive }}.zip
+            release/${{ steps.bundle.outputs.archive }}.zip.sha256
             release/windows-native.json
           if-no-files-found: error
           overwrite: true
@@ -123,7 +127,7 @@ jobs:
           [[ "$RELEASE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           [[ "$RELEASE_VERSION" =~ ^0\.1\.(0|[1-9][0-9]*)$ ]]
           tag="v$RELEASE_VERSION"
-          zip=OCLR-Windows-x64.zip
+          zip="OCLR-Windows-x64-$tag.zip"
           checksum="$zip.sha256"
           sha256sum --check "$checksum"
           jq -e '.passed == true' windows-native.json > /dev/null

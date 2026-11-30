@@ -5,7 +5,7 @@
 ## 1. 下载、解压与启动
 
 1. 从赛事组织者领取便携包，或在 [Custom-Match 的 GitHub Actions](https://github.com/OCLR-dev/OCLR-stream-overlay/actions/workflows/windows-portable.yml?query=branch%3Atest%2Fcustom-match+event%3Apush) 打开最新成功的 Windows 打包记录，下载 `OCLR-Custom-Match-Windows-x64` 产物。
-2. 把便携 ZIP 完整解压到一个文件夹，保留随包的 `tosu/` 等目录，双击 **OCLR-Custom-Match.exe**。如提示缺少 WebView2，安装 Microsoft Edge WebView2 Runtime 后重新打开。
+2. 将产物内带版本号的 `OCLR-Custom-Match-Windows-x64-v<版本>.zip` 完整解压到一个文件夹，保留随包的 `tosu/` 等目录，双击 **OCLR-Custom-Match.exe**。如提示缺少 WebView2，安装 Microsoft Edge WebView2 Runtime 后重新打开。
 3. 等「服务」页显示就绪，再切到比赛控制台。启动器可最小化，浏览器也可通过 `http://127.0.0.1:3011/control` 打开控制台。
 
 ## 2. 录入本场比赛和 BP
