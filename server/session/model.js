@@ -124,6 +124,7 @@ function normalizeRoster(roster) {
   return roster.map(p => {
     requireValue(p && text(p.name, 80) && p.name.trim(), '选手姓名无效');
     requireValue(p.osuId == null || (Number.isSafeInteger(p.osuId) && p.osuId > 0), '选手 ID 无效');
+    requireValue(p.tier == null || validRosterTier(p.tier), '选手 Tier 无效，请填写 0（队长）或 1–100 的整数，未知请留空');
     return { name: p.name.trim(), osuId: p.osuId ?? null, ...(validRosterTier(p.tier) ? { tier: p.tier } : {}) };
   });
 }
@@ -699,7 +700,10 @@ function applyCommand(s, command) {
         requireValue(side(p.team), '请选择对应队伍');
         const teams = clone(s.match.teams);
         if (field === 'team-name') teams[p.team].name = value;
-        else teams[p.team].roster = value;
+        else {
+          teams[p.team].roster = value;
+          delete teams[p.team].registeredRoster;
+        }
         s.match.teams = normalizeTeams(teams);
         s.match.provenance = 'manual';
       } else if (field === 'pool') { updatePool(s, value); s.match.provenance = 'manual'; }
@@ -791,6 +795,11 @@ function applyCommand(s, command) {
       if (command.type === 'setup' && s.bpFlow?.mode !== 'roll') { s.action = null; s.queue = []; }
       return '保存本场队伍与图池';
     }
+    case 'ready':
+      requireValue(side(p.team), '就绪队伍无效');
+      requireValue(typeof p.ready === 'boolean', '就绪状态无效');
+      s.ready[p.team] = p.ready;
+      return '更新就绪';
     case 'arrival':
       requireValue(side(p.team) && typeof p.arrived === 'boolean' && typeof p.ready === 'boolean', '到场状态无效');
       requireValue(!p.ready || p.arrived, '未到场不能标记就绪');

@@ -25,7 +25,7 @@ export function operatorNextStep(s: Session | undefined, panel: Scene, connectio
   }
   if (round?.status === 'ranking' && round.resultSource === 'manual-finish') return '本图已确认结束，请核对后记录胜方。';
   if (panel === 'pause') return '当前展示暂停画面，可按现场情况切回所需画面。';
-  if (panel === 'waiting') return '按现场情况勾选到场与就绪，双方到齐后可开始 Roll。';
+  if (panel === 'waiting') return '队伍名单按 tosu 房间 UID 匹配自动高亮；就绪由导播确认，按现场安排开始 Roll。';
   if (panel === 'roll' && s.match.stage === 'exhibition') {
     if (s.bp?.mode === 'manual' || s.action?.kind === 'ban') return '本场已调整禁选顺序，可到图池查看当前动作。';
     return s.roll.pickFirst

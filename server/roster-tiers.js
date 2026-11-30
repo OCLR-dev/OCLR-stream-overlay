@@ -1,5 +1,5 @@
 export function validRosterTier(tier) {
-  return Number.isInteger(tier) && tier >= 0 && tier <= 32;
+  return Number.isInteger(tier) && tier >= 0 && tier <= 100;
 }
 
 export function normalizePublishedRoster(members) {
