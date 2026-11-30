@@ -16,7 +16,9 @@ const pages = [
 ];
 const page = ref('control');
 const showcaseVisited = ref(false);
-const state = ref<LauncherState>({ status: 'starting', notice: '', port: '', address: '', build: '', busy: true, servicePID: 0, tosuPath: '', osuPath: '', osuStablePath: '', tosuStatus: '正在检查', tosuPort: '', canStartTosu: false, portableStorage: false, storagePath: '' });
+const state = ref<LauncherState>({ status: 'starting', notice: '', port: '', address: '', build: '', busy: true, servicePID: 0, tosuPath: '', osuPath: '', osuStablePath: '', tosuStatus: '正在检查', tosuPort: '', canStartTosu: false, portableStorage: false, storagePath: '',
+  visualEffects: { animations: null, transparency: null },
+});
 const port = ref('');
 const portDirty = ref(false);
 const busy = ref(false);
@@ -31,6 +33,16 @@ let disposed = false;
 const locked = computed(() => busy.value || state.value.busy);
 const running = computed(() => ['ready', 'waiting'].includes(state.value.status));
 const workspace = computed(() => page.value === 'control' || page.value === 'showcase');
+const disabledVisualEffects = computed(() => {
+  const effects = state.value.visualEffects;
+  return [
+    effects.animations === false ? '动画效果' : '',
+    effects.transparency === false ? '透明效果' : '',
+  ].filter(Boolean).join('、');
+});
+function visualEffectStatus(enabled: boolean | null) {
+  return enabled === null ? '无法确认' : enabled ? '已开启' : '已关闭';
+}
 const frameSession = computed(() => running.value && state.value.servicePID
   ? state.value.address + ':' + state.value.servicePID : '');
 watch(page, value => {
@@ -106,6 +118,12 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
       <header v-if="!workspace"><div><span class="eyebrow">OCLR STREAM OVERLAY</span><h1>{{ title }}</h1></div><span class="badge"><Monitor :size="14" />Windows</span></header>
       <div v-show="workspace" class="workspace">
         <div v-if="error && workspace" class="notice error workspace-error" role="alert">{{ error }}</div>
+        <div v-if="disabledVisualEffects" class="notice visual-effects-notice">
+          <span role="status">Windows 的{{ disabledVisualEffects }}已关闭。可在系统设置中开启。</span>
+          <button :disabled="locked" @click="act(() => launcher().OpenWindowsVisualEffects())">
+            <ExternalLink :size="15" />打开 Windows 设置
+          </button>
+        </div>
         <template v-if="frameSession">
           <ServiceFrame v-show="page === 'control'" :key="'control:' + frameSession" :address="state.address"
             page="control" :ready="state.status === 'ready' && !locked" @error="error = $event" @navigate="page = $event" />
@@ -179,6 +197,14 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
             <p id="overlay-rendering-help">开启后，OCLR 比赛浏览器源以 3840×2160 渲染，OBS 画布仍为 1920×1080。切换时浏览器源会短暂刷新。</p>
             <p v-if="overlayRenderingReadError || overlayRendering?.error" role="alert">{{ overlayRenderingReadError || overlayRendering?.error }}</p>
             <p v-else-if="overlayRendering?.highResolution && !overlayRendering.applied" role="status">已保存，连接 OCLR 管理的比赛场景后应用。</p>
+          </article>
+          <article class="card">
+            <h2>Windows 视觉效果</h2>
+            <p>动画效果：{{ visualEffectStatus(state.visualEffects.animations) }}<br />
+              透明效果：{{ visualEffectStatus(state.visualEffects.transparency) }}</p>
+            <button :disabled="locked" @click="act(() => launcher().OpenWindowsVisualEffects())">
+              <ExternalLink :size="15" />打开 Windows 设置
+            </button>
           </article>
         </section>
         <section v-else-if="page === 'logs'" class="logs-page" aria-label="本机日志"><div class="section-heading"><h2>最近运行记录</h2><button :disabled="locked" @click="act(() => launcher().OpenLog())"><ExternalLink :size="15" />打开完整日志</button></div><p>遇到启动或连接问题时，可在这里查看原因。</p><pre ref="logElement" tabindex="0" aria-label="最近日志">{{ log || '暂无日志记录。' }}</pre></section>
