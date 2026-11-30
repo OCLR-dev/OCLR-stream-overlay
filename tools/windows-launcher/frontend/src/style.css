@@ -401,6 +401,19 @@ input {
   line-height:1.7;
   overflow-wrap:anywhere
 }
+.notice.visual-effects-notice {
+  margin:8px 14px;
+  padding:7px 10px;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px 12px
+}
+.visual-effects-notice button {
+  min-height:32px;
+  padding:4px 10px
+}
 .notice.error {
   background:#e2748620;
   border-color:#e2748644;

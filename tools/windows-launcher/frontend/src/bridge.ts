@@ -2,6 +2,7 @@ export interface LauncherState {
   status: string; notice: string; port: string; address: string; build: string; busy: boolean; servicePID: number;
   tosuPath: string; osuPath: string; osuStablePath: string; tosuStatus: string; tosuPort: string; canStartTosu: boolean;
   portableStorage: boolean; storagePath: string;
+  visualEffects: { animations: boolean | null; transparency: boolean | null };
 }
 export interface OverlayRendering {
   highResolution: boolean;
@@ -10,6 +11,7 @@ export interface OverlayRendering {
 }
 interface Launcher {
   Snapshot(): Promise<LauncherState>;
+  OpenWindowsVisualEffects(): Promise<void>;
   GetOverlayRendering(): Promise<OverlayRendering>;
   SetOverlayRendering(highResolution: boolean): Promise<OverlayRendering>;
   Restart(port: string): Promise<void>;
