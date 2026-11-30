@@ -100,7 +100,7 @@ export function createOverlay(shared = false) {
       if (list.length > 0) {
         return list.map((member, i) => ({
           team, id: `${team}-full-${i + 1}`, slot: i + 1,
-          role: '', syntheticEx: false, placeholder: false,
+          role: '', tier: member.tier, syntheticEx: false, placeholder: false,
           name: member.name?.trim() || (member.osuId != null ? String(member.osuId) : '未知'),
           osuId: member.osuId ?? null,
         }));

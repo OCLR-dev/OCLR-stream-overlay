@@ -11,7 +11,12 @@ import { newSession, currentRound } from '../server/session/model.js';
 const config = { mode: 'bearer', backend: 'https://oclr.invalid', origin: 'http://localhost:3000', key: 'unit-test-credential' };
 const version = 'a'.repeat(64);
 const archive = { editionSlug: 's10', capturedOn: '2026-10-24',
-  teams: [{ id: 'alpha', name: 'Historical Alpha' }, { id: 'beta', name: 'Historical Beta' }], players: [],
+  teams: [{ id: 'alpha', name: 'Historical Alpha' }, { id: 'beta', name: 'Historical Beta' }], players: [
+    { teamId: 'alpha', role: 'player', username: 'Published tier', osuId: 4003, tier: 3 },
+    { teamId: 'alpha', role: 'captain', username: 'Historical Captain', osuId: 4001, tier: null },
+    { teamId: 'alpha', role: 'coach', username: 'Historical coach', osuId: 4002, tier: null },
+    { teamId: 'alpha', role: 'player', username: 'Unrecorded tier', osuId: 4004, tier: null },
+  ],
   pools: [{ id: 'gs1', name: 'Historical Group Pool', maps: [{ slot: 'NM1', beatmapId: 991001, title: 'Published contract fixture' }, { slot: 'NM2', beatmapId: 991002, title: 'Second contract fixture' }] }],
   matches: [{ id: 'match-1', label: 'Historical match', stage: 'Group A', teamA: 'alpha', teamB: 'beta', poolId: 'gs1', score: [6, 4] }],
 };
@@ -63,6 +68,11 @@ test('normal simulator reads archived competition through the real read-only pro
   const loaded = await command(stack, 'load-edition', { edition: 's10' });
   assert.deepEqual(stack.store.state, before, 'catalogue loading does not overwrite the match');
   assert.equal(loaded.catalog.kind, 'historical_archive'); assert.equal(loaded.catalog.fixtures.length, 1);
+  assert.deepEqual(loaded.catalog.teams[0].roster, [
+    { name: 'Published tier', osuId: 4003, tier: 3 },
+    { name: 'Historical Captain', osuId: 4001, tier: 0 },
+    { name: 'Unrecorded tier', osuId: 4004 },
+  ]);
   assert.equal(stack.calls.length, 7);
   assert.ok(stack.calls.every(call => call.method === 'GET' && call.authorization === `Bearer ${config.key}` && call.origin === config.origin));
   const publicConfig = await (await fetch(`${stack.appUrl}/api/config`)).text();

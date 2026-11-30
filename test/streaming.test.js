@@ -349,13 +349,14 @@ test('streaming accepts absent/null image versions and rejects malformed image k
   }
 });
 
-test('streaming import keeps registered rosters after the operator changes the playing lineup', async () => {
+test('streaming import keeps published roles bound to the registered roster through lineup changes', async () => {
   const publicTeams = {
     meta: { apiVersion: '1' },
     data: [
       {
         id: id(4),
         name: 'Red',
+        captainId: 1001,
         members: [
           { osuId: 1001, username: 'Red_Captain' },
           { osuId: 1002, username: 'Red_Two' },
@@ -368,6 +369,7 @@ test('streaming import keeps registered rosters after the operator changes the p
       {
         id: id(5),
         name: 'Blue',
+        captainId: 2002,
         members: [
           { osuId: 2001, username: 'Blue_Captain' },
           { osuId: 2002, username: 'Blue_Two' },
@@ -378,9 +380,26 @@ test('streaming import keeps registered rosters after the operator changes the p
       },
     ],
   };
+  const publicPlayers = [
+    { osuId: 1002, editionSlug: 's11', role: 'player', team: { id: id(4) }, tier: 3 },
+    { osuId: 1003, editionSlug: 's11', role: 'player', team: { id: id(5) }, tier: 1 },
+    { osuId: 1004, editionSlug: 's10', role: 'player', team: { id: id(4) }, tier: 4 },
+    { osuId: 1005, editionSlug: 's11', role: 'player', team: { id: id(4) }, tier: 1.5 },
+    { osuId: 2001, editionSlug: 's11', role: 'player', team: { id: id(5) }, tier: 2 },
+  ];
+  let playersAvailable = true;
   const { s } = source(async url => {
     const parsed = new URL(url);
     if (parsed.pathname === '/api/v1/tournaments/s11/teams') return response(publicTeams);
+    if (parsed.pathname === '/api/v1/tournaments/s11/players') {
+      if (!playersAvailable) return response({ error: { code: 'UNAVAILABLE' } }, 503);
+      assert.equal(parsed.searchParams.get('page'), '1');
+      assert.equal(parsed.searchParams.get('pageSize'), '100');
+      return response({ data: publicPlayers, meta: { apiVersion: '1', pagination: {
+        page: 1, pageSize: 100, total: publicPlayers.length, totalPages: 1,
+        nextPage: null, collectionVersion: 'a'.repeat(64),
+      } } });
+    }
     return response(parsed.search ? empty() : fixture());
   });
   await s.connect({ edition: 's11', token });
@@ -391,7 +410,11 @@ test('streaming import keeps registered rosters after the operator changes the p
   assert.deepEqual(b.roster, []);
   assert.equal(a.registeredRoster.length, 6);
   assert.equal(b.registeredRoster.length, 5);
-  assert.deepEqual(a.registeredRoster[0], { name: 'Red_Captain', osuId: 1001 });
+  assert.deepEqual(a.registeredRoster[0], { name: 'Red_Captain', osuId: 1001, tier: 0 });
+  assert.deepEqual(a.registeredRoster[1], { name: 'Red_Two', osuId: 1002, tier: 3 });
+  assert(a.registeredRoster.slice(2).every(player => !Object.hasOwn(player, 'tier')));
+  assert.equal(b.registeredRoster[0].tier, 2);
+  assert.equal(b.registeredRoster[1].tier, 0);
   assert.deepEqual(a.registeredRoster[5], { name: 'Red_Six', osuId: 1006 });
   assert.deepEqual(b.registeredRoster[4], { name: 'Blue_Five', osuId: 2005 });
 
@@ -402,6 +425,11 @@ test('streaming import keeps registered rosters after the operator changes the p
   assert.deepEqual(restored.state.match.teams.a.roster, lineup);
   assert.deepEqual(restored.state.match.teams.a.registeredRoster, a.registeredRoster);
   assert.deepEqual(restored.state.match.teams.b.registeredRoster, b.registeredRoster);
+  playersAvailable = false;
+  const fallback = await s.importTaskCommand({ id: 'import-without-player-directory', version: store.state.version, fixtureId: id(1) });
+  assert.equal(fallback.payload.teams.a.registeredRoster[0].tier, 0);
+  assert.equal(fallback.payload.teams.a.registeredRoster[1].tier, undefined);
+
   restored.close();
   s.disconnect();
   store.close();

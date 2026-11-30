@@ -7,7 +7,7 @@ export function commandErrorMessage(message: unknown) {
 }
 
 export interface PoolEntry { id: string; beatmapId: number; setId?: number; mod: string; label: string; title: string; artist: string; difficulty: string }
-type TeamMember = { name: string; osuId: number | null };
+type TeamMember = { name: string; osuId: number | null; tier?: number };
 export interface MatchTeam {
   id: string | null;
   name: string;

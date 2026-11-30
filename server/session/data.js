@@ -1,4 +1,5 @@
 import { comparePoolSlots, normalizePool, requireValue } from './model.js';
+import { indexEditionPlayers, projectPublishedRoster, validRosterTier } from '../roster-tiers.js';
 
 // An explicit import copies published records into a local match. Periodic reads
 // update source health/catalogue only; they never overwrite BP or manual results.
@@ -9,7 +10,10 @@ export function catalogue(source) {
     requireValue(archive && archive.editionSlug === data.overview.slug, '历史资料缺失或赛季不一致');
     const warnings = [];
     const teams = archive.teams.map(t => ({ id: t.id, name: t.name,
-      roster: archive.players.filter(p => p.teamId === t.id && ['captain', 'player'].includes(p.role)).map(p => ({ name: p.username, osuId: p.osuId })) }));
+      roster: archive.players.filter(p => p.teamId === t.id && ['captain', 'player'].includes(p.role)).map(p => ({
+        name: p.username, osuId: p.osuId,
+        ...(p.role === 'captain' ? { tier: 0 } : validRosterTier(p.tier) && p.tier > 0 ? { tier: p.tier } : {}),
+      })) }));
     return {
       kind: 'historical_archive', capturedOn: archive.capturedOn, warnings, teams,
       pools: archive.pools.map(p => {
@@ -23,9 +27,10 @@ export function catalogue(source) {
         pool: f.poolId ? { id: f.poolId } : null, referenceScore: f.score })),
     };
   }
+  const playersById = indexEditionPlayers(data?.players, data?.overview?.slug);
   return {
     kind: 'published', capturedOn: null, warnings: [],
-    teams: data?.teams?.map(t => ({ id: t.id, name: t.name, avatarKey: t.avatarKey ?? null, roster: t.members?.map(p => ({ name: p.username, osuId: p.osuId })) || [] })) || [],
+    teams: data?.teams?.map(t => ({ id: t.id, name: t.name, avatarKey: t.avatarKey ?? null, roster: projectPublishedRoster(t, playersById) })) || [],
     pools: data?.mappools?.map(p => ({ id: p.id, name: p.name, entries: normalizePool(p.entries.map(e => ({
       id: e.id, beatmapId: e.beatmapId, setId: e.metadata?.setId, mod: e.category, label: `${e.category}${e.position}`,
       title: e.metadata?.title || '', artist: e.metadata?.artist || '', difficulty: e.metadata?.difficulty || '',

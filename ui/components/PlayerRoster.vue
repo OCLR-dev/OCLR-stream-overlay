@@ -1,39 +1,51 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { useOverlay } from '../useOverlay';
-import { type Team } from '../model';
-defineProps<{ team: Team }>();
+import type { Team } from '../model';
+import ScrollingText from './ScrollingText.vue';
+
+const props = defineProps<{ team: Team }>();
 const { view } = useOverlay();
 
-type RosterPlayer = { id: string; name: string | null; osuId: number | null };
+// Matches the website DraftTierBadge hue palette and fallback.
+const tierHues = [220, 165, 215, 282, 43, 338];
+const tierLabel = (tier?: number) => tier === 0 ? 'Captain' : tier == null ? '' : 'Tier ' + tier;
+
+type RosterPlayer = { name: string | null; osuId: number | null };
+const players = computed(() => {
+  const roster = view.value.fullRoster(props.team);
+  return Array.from({ length: 8 }, (_, index) => roster[index] ?? {
+    id: props.team + '-empty-' + (index + 1), slot: index + 1, name: null, osuId: null, tier: undefined,
+  });
+});
 const displayName = (player: RosterPlayer) =>
   player.name?.trim() || (player.osuId != null ? String(player.osuId) : '未知');
-const avatarUrl = (player: RosterPlayer) =>
-  player.osuId != null ? `https://a.ppy.sh/${player.osuId}` : 'https://a.ppy.sh/';
-const initial = (player: RosterPlayer) => displayName(player).slice(0, 1).toUpperCase();
+const initial = (player: RosterPlayer) => [...displayName(player)][0]?.toUpperCase();
 const hideBroken = (event: Event) => {
   if (event.target instanceof HTMLImageElement) event.target.hidden = true;
 };
 </script>
 
 <template>
-  <div class="roster-grid" :style="{ '--roster-count': view.count }" :data-roster="team"
-    :aria-label="`${view.names[team]} 上场选手 ${view.arrived(team) ? view.count : 0} / ${view.count} 已到场`">
-    <article v-for="player in view.roster(team)" :key="player.id" class="player-card"
-      :class="view.arrived(team) ? 'is-arrived' : 'is-waiting'" :data-team="team" :data-slot="player.slot"
-      :data-player-id="player.id" :data-synthetic-ex="String(player.syntheticEx)"
-      :data-arrival-state="view.arrived(team) ? 'arrived' : 'waiting'"
-      :aria-label="`${view.names[team]}，${displayName(player)}${player.syntheticEx ? '，EX 后排示例' : ''}，${view.arrived(team) ? '已到场' : '等待中'}，${view.ready(team) ? '已就绪' : '就绪未确认'}`">
+  <div class="roster-grid" :data-roster="team" :aria-label="view.names[team] + ' 队伍名单'">
+    <article v-for="player in players" :key="player.id" class="player-card"
+      :data-team="team" :data-slot="player.slot" :data-player-id="player.id"
+      :aria-label="[displayName(player), tierLabel(player.tier)].filter(Boolean).join('，')">
       <Transition name="player-swap" mode="out-in">
-        <div class="player-identity" :key="`${player.osuId ?? 'anonymous'}:${displayName(player)}`">
+        <div class="player-identity" :key="(player.osuId ?? 'anonymous') + ':' + displayName(player)">
           <div class="player-card-bg" aria-hidden="true">
             <span class="player-cover-fallback"></span>
-            <img v-if="player.osuId != null" class="player-cover" :src="`/api/players/${player.osuId}/cover`" alt=""
+            <img v-if="player.osuId != null" class="player-cover" :src="'/api/players/' + player.osuId + '/cover'" alt=""
               @error="hideBroken">
           </div>
           <span class="player-avatar player-avatar-fallback" aria-hidden="true">{{ initial(player) }}</span>
-          <img class="player-avatar" :src="avatarUrl(player)"
-            :alt="`${displayName(player)} 的 osu! 头像`" @error="hideBroken">
-          <p class="player-name" :title="displayName(player)">{{ displayName(player) }}</p>
+          <img v-if="player.osuId != null" class="player-avatar" :src="'https://a.ppy.sh/' + player.osuId"
+            :alt="displayName(player) + ' 的 osu! 头像'" @error="hideBroken">
+          <div class="player-roster-copy">
+            <ScrollingText class="player-name" :text="displayName(player)" motion="bounce" :title="displayName(player)" />
+            <span v-if="player.tier != null" class="player-roster-role" :data-draft-tier="player.tier"
+              :style="{ '--tier-hue': tierHues[player.tier] ?? (player.tier * 137.508) % 360 }">{{ tierLabel(player.tier) }}</span>
+          </div>
         </div>
       </Transition>
     </article>
