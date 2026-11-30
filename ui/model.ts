@@ -164,8 +164,8 @@ export interface RosterMember {
 }
 
 const demoRosterNames: Record<Team, string[]> = {
-  a: ['Crimson_Cap', 'Red_Aegis', 'Scarlet_Pulse', 'Valkyrie_R', 'Blaze_Note', 'Ruby_Burst', 'Scarlet_Fox', 'Aster'],
-  b: ['Azure_Cap', 'Cobalt_Stream', 'Cyan_Nova', 'Sapphire_B', 'Frost_Beat', 'Indigo_Arc', 'Midnight_Blue', 'Lumen']
+  a: ['Crimson_Cap', 'Red_Aegis', 'Scarlet_Pulse', 'Valkyrie_R', 'Blaze_Note', 'Ruby_Burst'],
+  b: ['Azure_Cap', 'Cobalt_Stream', 'Cyan_Nova', 'Sapphire_B', 'Frost_Beat', 'Indigo_Arc']
 };
 
 export function derive(state: OverlayState, exhibitionRule?: SeriesRule | null) {
