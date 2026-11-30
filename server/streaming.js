@@ -1,5 +1,7 @@
 // Dedicated Streamer credentials never enter persistent session state or snapshots.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { OclrClient } from '../src/oclr.js';
+import { indexEditionPlayers, normalizePublishedRoster, projectPublishedRoster } from './roster-tiers.js';
 import { comparePoolSlots, normalizePool } from './session/model.js';
 import { validTeamImageId } from './team-art.js';
 import { readWebsiteShowcase } from './showcase-website.js';
@@ -9,23 +11,9 @@ const text = value => typeof value === 'string' && value.length <= 500;
 const check = value => { if (!value) throw new Error('INVALID_RESPONSE'); };
 const stages = ['group', 'knockout', 'exhibition'];
 
-function normalizeRoster(members) {
-  if (!Array.isArray(members)) return [];
-  const roster = [];
-  for (const member of members) {
-    const rawName = typeof member?.username === 'string' ? member.username : typeof member?.name === 'string' ? member.name : '';
-    const name = rawName.trim();
-    if (!name || name.length > 80) continue;
-    const osuId = Number.isSafeInteger(member?.osuId) && member.osuId > 0 ? member.osuId : null;
-    roster.push({ name, osuId });
-    if (roster.length >= 20) break;
-  }
-  return roster;
-}
-
 function projectFixtureTeam(team) {
   if (!team) return null;
-  const registeredRoster = normalizeRoster(team.members);
+  const registeredRoster = normalizePublishedRoster(team.members);
   return { id: team.id, name: team.name, avatarKey: team.avatarKey ?? null, roster: [],
     ...(registeredRoster.length ? { registeredRoster } : {}),
   };
@@ -244,7 +232,7 @@ export class StreamingSource {
     if (catalog?.edition === edition && Array.isArray(catalog.teams)) {
       for (const team of catalog.teams) {
         if (uuid(team?.id) && Array.isArray(team.roster)) {
-          const members = normalizeRoster(team.roster);
+          const members = normalizePublishedRoster(team.roster);
           if (members.length) rosters.set(team.id, members);
         }
       }
@@ -264,11 +252,29 @@ export class StreamingSource {
       if (response?.ok && /^1\.(?:[1-9][0-9]*)\.[0-9]+$/.test(response.headers?.get?.('x-oclr-read-contract') || '')) {
         const body = await this.readJson(response);
         if (body?.meta?.apiVersion === '1' && Array.isArray(body.data)) {
-          for (const team of body.data) {
-            if (uuid(team?.id) && Array.isArray(team.members)) {
-              const members = normalizeRoster(team.members);
-              if (members.length) rosters.set(team.id, members);
+          const teams = body.data.filter(team => needed.includes(team?.id) && !rosters.has(team.id)
+            && Array.isArray(team.members) && team.members.length);
+          let players = [];
+          // The published Captain remains useful when the optional draft
+          // metadata lookup fails or the public directory changes mid-read.
+          if (teams.length) {
+            try {
+              const client = new OclrClient({
+                baseUrl: this.backend + '/api/v1',
+                fetchImpl: async (url, options) => {
+                  const page = await this.fetch(url, { ...options, headers, redirect: 'error' });
+                  return { ok: page.ok, status: page.status, headers: page.headers, json: () => this.readJson(page) };
+                },
+              });
+              players = await client.players(edition, controller.signal);
+            } catch {
+              // Continue with the published team roster.
             }
+          }
+          const playersById = indexEditionPlayers(players, edition);
+          for (const team of teams) {
+            const members = projectPublishedRoster(team, playersById);
+            if (members.length) rosters.set(team.id, members);
           }
         }
       } else {

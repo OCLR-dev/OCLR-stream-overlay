@@ -49,3 +49,7 @@ Node 利用现有 `GET /api/v1/streaming/tournaments/{edition}/next?afterFixture
 读取列表、预览或刷新只读取网站资料。导入保留 Showcase 的 Stage 及本场比赛状态。导入版本和谱面随本机 Showcase 设置保存，手动录入及复制控制台图池仍是独立来源。`/showcase?clean=1` 继续作为播出画面。
 
 Node 使用同一赛季的内存凭证访问 [网站 Showcase 契约](https://github.com/OCLR-dev/OCLR-website/blob/main/docs/streaming-api.md)，要求 saved-read 1.37.0 或后续兼容版本。列表及逐池读取限制为 2 MiB。Showcase 底部谱面卡优先使用 tosu 当前谱面的本机背景，其次通过本机地址读取网站受保护的封面。网站每次执行当前权限检查。两项均不可用时显示占位。已明确导入的图池在读取失败、断开或重启后保留。如需继续读取受保护的封面，请重新连接当前赛季的有效授权。
+
+## Roll 与图池名单
+
+底栏按每队最多八人的名单展示。任务导入时从同赛季的公开 `/teams` 读取队长，并按队伍 ID 与 osu! ID 对应公开 `/players` 的 Tier。只有已发布且可确认的资料才显示。旧会话缺少此资料时，后续导入会带入发布的标签。

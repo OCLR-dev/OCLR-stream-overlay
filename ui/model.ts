@@ -158,13 +158,14 @@ export interface RosterMember {
   role: string;
   syntheticEx: boolean;
   placeholder?: boolean;
+  tier?: number;
   name: string | null;
   osuId: number | null;
 }
 
 const demoRosterNames: Record<Team, string[]> = {
-  a: ['Crimson_Cap', 'Red_Aegis', 'Scarlet_Pulse', 'Valkyrie_R', 'Blaze_Note', 'Ruby_Burst'],
-  b: ['Azure_Cap', 'Cobalt_Stream', 'Cyan_Nova', 'Sapphire_B', 'Frost_Beat', 'Indigo_Arc']
+  a: ['Crimson_Cap', 'Red_Aegis', 'Scarlet_Pulse', 'Valkyrie_R', 'Blaze_Note', 'Ruby_Burst', 'Scarlet_Fox', 'Aster'],
+  b: ['Azure_Cap', 'Cobalt_Stream', 'Cyan_Nova', 'Sapphire_B', 'Frost_Beat', 'Indigo_Arc', 'Midnight_Blue', 'Lumen']
 };
 
 export function derive(state: OverlayState, exhibitionRule?: SeriesRule | null) {
@@ -180,7 +181,7 @@ export function derive(state: OverlayState, exhibitionRule?: SeriesRule | null) 
   }));
   const fullRoster = (team: Team): RosterMember[] => demoRosterNames[team].map((name, i) => ({
     team, id: `${team.toUpperCase()}-full-${i + 1}`, slot: i + 1,
-    role: i === 0 ? 'Captain' : `Member #${i + 1}`, syntheticEx: false, placeholder: false,
+    role: i === 0 ? 'Captain' : `Member #${i + 1}`, tier: i, syntheticEx: false, placeholder: false,
     name, osuId: null
   }));
   const hasRoster = (_team: Team) => true;

@@ -1,4 +1,5 @@
 import { followScene } from './presentation.js';
+import { validRosterTier } from '../roster-tiers.js';
 import { exhibitionOf, fixedSeries, targetOf, seriesOf, validSeries, seriesComplete, canShowWinner, canShowDraw, exhibitionProgress, rulesOf, automaticResultEligible } from './rules.js';
 import { migrateSession, synchronizeRecords, settleEx, refundReplayEx } from './records.js';
 export { targetOf, seriesOf, seriesComplete, canShowWinner, exhibitionProgress } from './rules.js';
@@ -123,7 +124,7 @@ function normalizeRoster(roster) {
   return roster.map(p => {
     requireValue(p && text(p.name, 80) && p.name.trim(), '选手姓名无效');
     requireValue(p.osuId == null || (Number.isSafeInteger(p.osuId) && p.osuId > 0), '选手 ID 无效');
-    return { name: p.name.trim(), osuId: p.osuId ?? null };
+    return { name: p.name.trim(), osuId: p.osuId ?? null, ...(validRosterTier(p.tier) ? { tier: p.tier } : {}) };
   });
 }
 
