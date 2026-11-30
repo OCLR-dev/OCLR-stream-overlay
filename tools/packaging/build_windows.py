@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,11 +21,26 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def write_package_zip(stage, version=None):
+    suffix = f'-v{version}' if version else ''
+    result = stage.parent / f'{stage.name}{suffix}.zip'
+    with zipfile.ZipFile(result, 'w', zipfile.ZIP_DEFLATED) as target:
+        for path in sorted(stage.rglob('*')):
+            if path.is_file():
+                target.write(path, path.relative_to(stage.parent))
+    checksum = sha(result)
+    result.with_suffix('.zip.sha256').write_text(f'{checksum}  {result.name}\n', encoding='ascii', newline='\n')
+    return result, checksum
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--node-archive', type=Path)
     parser.add_argument('--go', default='go')
+    parser.add_argument('--version', help='Version suffix for the ZIP and its checksum')
     args = parser.parse_args()
+    if args.version is not None and not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', args.version):
+        parser.error('--version must be a numeric major.minor.patch version')
     subprocess.run(['npm.cmd' if os.name == 'nt' else 'npm', 'run', 'build'], cwd=ROOT, check=True)
     subprocess.run(['npm.cmd' if os.name == 'nt' else 'npm', 'run', 'build:launcher'], cwd=ROOT, check=True)
     out = ROOT / 'release'
@@ -109,13 +125,8 @@ def main():
     (license_dir / 'go-modules.json').write_text(json.dumps(inventory, indent=2)+'\n')
     manifest = {str(p.relative_to(stage)).replace('\\', '/'): sha(p) for p in sorted(stage.rglob('*')) if p.is_file()}
     (stage / 'SHA256SUMS.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False)+'\n', encoding='utf-8')
-    result = out / 'OCLR-Windows-x64.zip'
-    with zipfile.ZipFile(result, 'w', zipfile.ZIP_DEFLATED) as target:
-        for path in sorted(stage.rglob('*')):
-            if path.is_file():
-                target.write(path, str(path.relative_to(out)))
-    (out / 'OCLR-Windows-x64.zip.sha256').write_text(f'{sha(result)}  {result.name}\n')
-    print(json.dumps({'zip': str(result), 'bytes': result.stat().st_size, 'sha256': sha(result), 'build': build}, indent=2))
+    result, checksum = write_package_zip(stage, args.version)
+    print(json.dumps({'zip': str(result), 'bytes': result.stat().st_size, 'sha256': checksum, 'build': build}, indent=2))
 
 
 if __name__ == '__main__':

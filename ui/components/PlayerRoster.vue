@@ -7,9 +7,7 @@ import ScrollingText from './ScrollingText.vue';
 const props = defineProps<{ team: Team }>();
 const { view } = useOverlay();
 
-// Matches the website DraftTierBadge hue palette and fallback.
-const tierHues = [220, 165, 215, 282, 43, 338];
-const tierLabel = (tier?: number) => tier === 0 ? 'Captain' : tier == null ? '' : 'Tier ' + tier;
+const tierLabel = (tier?: number) => tier === 0 ? 'Captain' : tier == null ? '' : `T${tier}`;
 
 type RosterPlayer = { name: string | null; osuId: number | null };
 const players = computed(() => {
@@ -42,9 +40,8 @@ const hideBroken = (event: Event) => {
           <img v-if="player.osuId != null" class="player-avatar" :src="'https://a.ppy.sh/' + player.osuId"
             :alt="displayName(player) + ' 的 osu! 头像'" @error="hideBroken">
           <div class="player-roster-copy">
-            <ScrollingText class="player-name" :text="displayName(player)" motion="bounce" :title="displayName(player)" />
-            <span v-if="player.tier != null" class="player-roster-role" :data-draft-tier="player.tier"
-              :style="{ '--tier-hue': tierHues[player.tier] ?? (player.tier * 137.508) % 360 }">{{ tierLabel(player.tier) }}</span>
+            <ScrollingText class="waiting-player-name" :text="displayName(player)" motion="bounce" :title="displayName(player)" />
+            <span v-if="player.tier != null" class="roster-player-badge">{{ tierLabel(player.tier) }}</span>
           </div>
         </div>
       </Transition>
