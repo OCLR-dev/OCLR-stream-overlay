@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { LayoutDashboard, Settings2, ScrollText, Info, ExternalLink, Copy, Play, FolderOpen, RefreshCw, Power, ChevronRight, Monitor, PanelsTopLeft, ListMusic } from '@lucide/vue';
 import appIcon from '../../assets/oclr-stream.ico';
 import { launcher } from './bridge';
-import type { LauncherState, OverlayRendering } from './bridge';
+import type { LauncherState, OverlayRendering, WindowsVisualEffects } from './bridge';
 import ServiceFrame from './ServiceFrame.vue';
 
 const pages = [
@@ -16,9 +16,9 @@ const pages = [
 ];
 const page = ref('control');
 const showcaseVisited = ref(false);
-const state = ref<LauncherState>({ status: 'starting', notice: '', port: '', address: '', build: '', busy: true, servicePID: 0, tosuPath: '', osuPath: '', osuStablePath: '', tosuStatus: '正在检查', tosuPort: '', canStartTosu: false, portableStorage: false, storagePath: '',
-  visualEffects: { animations: null, transparency: null },
-});
+const state = ref<LauncherState>({ status: 'starting', notice: '', port: '', address: '', build: '', busy: true, servicePID: 0, tosuPath: '', osuPath: '', osuStablePath: '', tosuStatus: '正在检查', tosuPort: '', canStartTosu: false, portableStorage: false, storagePath: '' });
+const unknownVisualEffects: WindowsVisualEffects = { animations: null, transparency: null };
+const visualEffects = ref(unknownVisualEffects);
 const port = ref('');
 const portDirty = ref(false);
 const busy = ref(false);
@@ -34,7 +34,7 @@ const locked = computed(() => busy.value || state.value.busy);
 const running = computed(() => ['ready', 'waiting'].includes(state.value.status));
 const workspace = computed(() => page.value === 'control' || page.value === 'showcase');
 const disabledVisualEffects = computed(() => {
-  const effects = state.value.visualEffects;
+  const effects = visualEffects.value;
   return [
     effects.animations === false ? '动画效果' : '',
     effects.transparency === false ? '透明效果' : '',
@@ -66,9 +66,13 @@ watch([page, () => state.value.status, () => state.value.servicePID], async ([cu
 const statusLabel = computed(() => ({ starting: '正在启动服务', ready: '直播服务已就绪', waiting: '等待服务响应', stopped: '服务已停止', failed: '服务启动失败', stopping: '正在保存比赛' }[state.value.status] || '正在检查服务'));
 const title = computed(() => pages.find(item => item.id === page.value)?.label);
 async function refresh() {
-  const next = await launcher().Snapshot();
+  const [next, effects] = await Promise.all([
+    launcher().Snapshot(),
+    launcher().GetWindowsVisualEffects().catch(() => unknownVisualEffects),
+  ]);
   if (!portDirty.value) port.value = next.port;
   state.value = next;
+  visualEffects.value = effects;
   if (page.value === 'logs') {
     const element = logElement.value;
     const follow = !element || element.scrollHeight - element.scrollTop - element.clientHeight < 30;
@@ -200,8 +204,8 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
           </article>
           <article class="card">
             <h2>Windows 视觉效果</h2>
-            <p>动画效果：{{ visualEffectStatus(state.visualEffects.animations) }}<br />
-              透明效果：{{ visualEffectStatus(state.visualEffects.transparency) }}</p>
+            <p>动画效果：{{ visualEffectStatus(visualEffects.animations) }}<br />
+              透明效果：{{ visualEffectStatus(visualEffects.transparency) }}</p>
             <button :disabled="locked" @click="act(() => launcher().OpenWindowsVisualEffects())">
               <ExternalLink :size="15" />打开 Windows 设置
             </button>

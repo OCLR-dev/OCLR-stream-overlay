@@ -13,7 +13,7 @@ type windowsVisualEffects struct {
 	Transparency *bool `json:"transparency"`
 }
 
-func readWindowsVisualEffects() windowsVisualEffects {
+func (a *Launcher) GetWindowsVisualEffects() windowsVisualEffects {
 	return windowsVisualEffects{
 		Animations:   readWindowsAnimations(),
 		Transparency: readWindowsTransparency(),

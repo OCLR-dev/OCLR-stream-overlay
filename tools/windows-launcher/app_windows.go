@@ -14,22 +14,21 @@ import (
 )
 
 type launcherState struct {
-	Status          string               `json:"status"`
-	Notice          string               `json:"notice"`
-	Port            string               `json:"port"`
-	Address         string               `json:"address"`
-	Build           string               `json:"build"`
-	ServicePID      int                  `json:"servicePID"`
-	Busy            bool                 `json:"busy"`
-	TosuPath        string               `json:"tosuPath"`
-	OsuPath         string               `json:"osuPath"`
-	OsuStablePath   string               `json:"osuStablePath"`
-	TosuStatus      string               `json:"tosuStatus"`
-	TosuPort        string               `json:"tosuPort"`
-	CanStartTosu    bool                 `json:"canStartTosu"`
-	PortableStorage bool                 `json:"portableStorage"`
-	StoragePath     string               `json:"storagePath"`
-	VisualEffects   windowsVisualEffects `json:"visualEffects"`
+	Status          string `json:"status"`
+	Notice          string `json:"notice"`
+	Port            string `json:"port"`
+	Address         string `json:"address"`
+	Build           string `json:"build"`
+	ServicePID      int    `json:"servicePID"`
+	Busy            bool   `json:"busy"`
+	TosuPath        string `json:"tosuPath"`
+	OsuPath         string `json:"osuPath"`
+	OsuStablePath   string `json:"osuStablePath"`
+	TosuStatus      string `json:"tosuStatus"`
+	TosuPort        string `json:"tosuPort"`
+	CanStartTosu    bool   `json:"canStartTosu"`
+	PortableStorage bool   `json:"portableStorage"`
+	StoragePath     string `json:"storagePath"`
 }
 
 // op serializes native actions and child ownership; mu protects UI snapshots.
@@ -53,13 +52,7 @@ func newLauncher(log *diagnostics) *Launcher {
 	return &Launcher{log: log, stop: make(chan struct{}), state: launcherState{Status: "starting", Busy: true, Port: servicePort, Address: base, Build: buildID, TosuStatus: "正在检查", PortableStorage: storage.enabled, StoragePath: path}}
 }
 func (a *Launcher) update(fn func(*launcherState)) { a.mu.Lock(); defer a.mu.Unlock(); fn(&a.state) }
-func (a *Launcher) Snapshot() launcherState {
-	a.mu.Lock()
-	state := a.state
-	a.mu.Unlock()
-	state.VisualEffects = readWindowsVisualEffects()
-	return state
-}
+func (a *Launcher) Snapshot() launcherState        { a.mu.Lock(); defer a.mu.Unlock(); return a.state }
 func (a *Launcher) startup(ctx context.Context) {
 	a.ctx = ctx
 	go func() {
