@@ -124,7 +124,7 @@ const poolGroups = computed(() => {
                   </div>
                   <div class="waiting-player-copy">
                     <div class="waiting-player-meta">
-                      <span class="waiting-player-slot">#{{ String(player.slot).padStart(2, '0') }}</span>
+                      <span class="roster-player-badge">#{{ String(player.slot).padStart(2, '0') }}</span>
                       <span v-if="player.osuId != null" class="waiting-player-uid">UID {{ player.osuId }}</span>
                       <span v-else-if="player.placeholder" class="waiting-player-uid is-muted">待录入</span>
                     </div>
@@ -208,7 +208,7 @@ const poolGroups = computed(() => {
                   </div>
                   <div class="waiting-player-copy">
                     <div class="waiting-player-meta">
-                      <span class="waiting-player-slot">#{{ String(player.slot).padStart(2, '0') }}</span>
+                      <span class="roster-player-badge">#{{ String(player.slot).padStart(2, '0') }}</span>
                       <span v-if="player.osuId != null" class="waiting-player-uid">UID {{ player.osuId }}</span>
                       <span v-else-if="player.placeholder" class="waiting-player-uid is-muted">待录入</span>
                     </div>
