@@ -112,6 +112,13 @@ func TestNativeDialogCaptionIcons(t *testing.T) {
 				t.Run(dialog.title, func(t *testing.T) { checkDialog(t, dialog.title, 7, 7, dialog.show) })
 			}
 			app.service = nil
+			t.Run("选择 OCLR 更新包", func(t *testing.T) {
+				app.installedUpdate = updateTarget{Channel: "preview", Version: "0.4.0"}
+				checkDialog(t, "选择 OCLR 更新包", 2, 0, app.InstallLocalUpdate)
+				if app.closing || app.Snapshot().Busy {
+					t.Fatal("cancelled update left the launcher busy or closing")
+				}
+			})
 			for tool, title := range map[string]string{
 				"tosu": "选择 tosu.exe", "osu": "选择比赛用 osu!Tourney 的 osu!.exe", "osu-stable": "选择 Showcase 用 osu!Stable 的 osu!.exe",
 			} {

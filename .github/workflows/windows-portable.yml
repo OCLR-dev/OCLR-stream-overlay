@@ -52,12 +52,16 @@ jobs:
         run: |
           $version = $env:RELEASE_VERSION
           if (-not $version) { $version = (Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json).version }
-          python tools/packaging/build_windows.py --version $version
+          $options = @('--version', $version, '--build-number', $env:GITHUB_RUN_NUMBER)
+          if ($env:RELEASE_VERSION) { $options += '--stable-release' }
+          python tools/packaging/build_windows.py @options
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "archive=OCLR-Windows-x64-v$version" >> $env:GITHUB_OUTPUT
       - run: npm test
       - name: Verify and test the distributable ZIP
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ inputs.release-version }}
         run: |
           $zip = 'release/${{ steps.bundle.outputs.archive }}.zip'
           $expected, $expectedName = (Get-Content -Raw -LiteralPath "$zip.sha256").Trim() -split '\s+', 2
@@ -67,6 +71,13 @@ jobs:
           $extracted = Join-Path $env:RUNNER_TEMP 'oclr-portable-check'
           Expand-Archive -LiteralPath $zip -DestinationPath $extracted
           $app = Join-Path $extracted 'OCLR-Windows-x64'
+          $manifest = Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $app 'app/portable-build.json') | ConvertFrom-Json
+          $channel = if ($env:RELEASE_VERSION) { 'stable' } else { 'preview' }
+          if ($manifest.label -ne (Split-Path -Leaf $app) -or $manifest.updateChannel -ne $channel -or
+              $manifest.buildNumber -ne [long]$env:GITHUB_RUN_NUMBER -or
+              [IO.Path]::GetFileName($zip) -ne "$($manifest.label)-v$($manifest.version).zip") {
+            throw 'Windows update metadata does not match its ZIP or release channel'
+          }
           python tools/packaging/tourney_skin.py verify (Join-Path $app 'User.osk')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $app 'runtime/node.exe') tools/packaging/verify_windows.mjs $app release/windows-native.json

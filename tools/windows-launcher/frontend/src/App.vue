@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { LayoutDashboard, Settings2, ScrollText, Info, ExternalLink, Copy, Play, FolderOpen, RefreshCw, Power, ChevronRight, Monitor, PanelsTopLeft, ListMusic } from '@lucide/vue';
 import appIcon from '../../assets/oclr-stream.ico';
 import { launcher } from './bridge';
-import type { LauncherState, OverlayRendering, WindowsVisualEffects } from './bridge';
+import type { LauncherState, OverlayRendering, UpdateInfo, WindowsVisualEffects } from './bridge';
 import ServiceFrame from './ServiceFrame.vue';
 
 const pages = [
@@ -24,6 +24,13 @@ const portDirty = ref(false);
 const busy = ref(false);
 const feedback = ref('');
 const error = ref('');
+const updateInfo = ref<UpdateInfo>();
+const updateChecked = ref(false);
+const updateError = ref('');
+const updateActivity = ref<'' | 'info' | 'check' | 'install' | 'local'>('');
+const channelNames: Record<string, string> = {
+  stable: '正式版', preview: '预览版', 'custom-match': 'Custom-Match', 'custom-event': '赛事定制版',
+};
 const overlayRendering = ref<OverlayRendering>();
 const overlayRenderingReadError = ref('');
 const log = ref('');
@@ -46,6 +53,7 @@ function visualEffectStatus(enabled: boolean | null) {
 const frameSession = computed(() => running.value && state.value.servicePID
   ? state.value.address + ':' + state.value.servicePID : '');
 watch(page, value => {
+  if (value === 'about' && !updateInfo.value) void readUpdateInfo();
   if (value === 'showcase') showcaseVisited.value = true;
   error.value = '';
   feedback.value = '';
@@ -73,6 +81,12 @@ async function refresh() {
   if (!portDirty.value) port.value = next.port;
   state.value = next;
   visualEffects.value = effects;
+  if (page.value === 'about' && updateActivity.value === 'install') {
+    try {
+      const progress = await launcher().GetUpdateInfo();
+      if (updateActivity.value === 'install') updateInfo.value = progress;
+    } catch { /* The launcher may already be restarting. */ }
+  }
   if (page.value === 'logs') {
     const element = logElement.value;
     const follow = !element || element.scrollHeight - element.scrollTop - element.clientHeight < 30;
@@ -90,6 +104,35 @@ async function act(action: () => Promise<unknown>, success = '') {
   try { await action(); feedback.value = success; await refresh(); }
   catch (reason) { error.value = reason instanceof Error ? reason.message : String(reason); }
   finally { busy.value = false; }
+}
+async function readUpdateInfo() {
+  if (updateActivity.value) return;
+  updateActivity.value = 'info';
+  updateError.value = '';
+  try { updateInfo.value = await launcher().GetUpdateInfo(); }
+  catch (reason) { updateError.value = reason instanceof Error ? reason.message : String(reason); }
+  finally { updateActivity.value = ''; }
+}
+async function update(action: 'check' | 'install' | 'local') {
+  await act(async () => {
+    updateActivity.value = action;
+    updateError.value = '';
+    try {
+      if (action === 'check') {
+        updateChecked.value = false;
+        updateInfo.value = await launcher().CheckForUpdate();
+        updateChecked.value = true;
+      } else if (action === 'install') {
+        await launcher().InstallUpdate();
+      } else {
+        await launcher().InstallLocalUpdate();
+      }
+    } catch (reason) {
+      updateError.value = reason instanceof Error ? reason.message : String(reason);
+    } finally {
+      updateActivity.value = '';
+    }
+  });
 }
 async function restart() {
   await act(async () => { await launcher().Restart(port.value); const next = await launcher().Snapshot(); if (next.port === String(Number(port.value))) portDirty.value = false; });
@@ -214,7 +257,36 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
           </article>
         </section>
         <section v-else-if="page === 'logs'" class="logs-page" aria-label="本机日志"><div class="section-heading"><h2>最近运行记录</h2><button :disabled="locked" @click="act(() => launcher().OpenLog())"><ExternalLink :size="15" />打开完整日志</button></div><p>遇到启动或连接问题时，可在这里查看原因。</p><pre ref="logElement" tabindex="0" aria-label="最近日志">{{ log || '暂无日志记录。' }}</pre></section>
-        <section v-else class="stack" aria-label="关于 OCLR"><article class="card about"><img class="brand-mark large" :src="appIcon" alt="" width="60" height="60" /><h2>OCLR 直播工作台</h2><p>开源许可 · MIT License<br>© 2026 OCLR Dev Team</p><p>直播控制台和 Showcase 可在本窗口使用。观众画面由 OBS 浏览器源显示。</p><button :disabled="locked" @click="act(() => launcher().OpenProject())">项目主页<ExternalLink :size="16" /></button></article><article class="card"><h3>构建标识</h3><code class="build">{{ state.build || '开发版本' }}</code><small>启动界面：Wails · Vue<br>比赛服务：Node.js</small></article></section>
+        <section v-else class="stack" aria-label="关于 OCLR"><article class="card about"><img class="brand-mark large" :src="appIcon" alt="" width="60" height="60" /><h2>OCLR 直播工作台</h2><p>开源许可 · MIT License<br>© 2026 OCLR Dev Team</p><p>直播控制台和 Showcase 可在本窗口使用。观众画面由 OBS 浏览器源显示。</p><button :disabled="locked" @click="act(() => launcher().OpenProject())">项目主页<ExternalLink :size="16" /></button></article>
+          <article class="card" aria-labelledby="update-heading">
+            <h2 id="update-heading">软件更新</h2>
+            <p v-if="updateInfo">当前版本 <strong>{{ updateInfo.installedVersion || '开发版本' }}</strong><span v-if="channelNames[updateInfo.channel]"> · {{ channelNames[updateInfo.channel] }}</span><span v-if="updateInfo.buildNumber"> · 构建 {{ updateInfo.buildNumber }}</span></p>
+            <p v-if="updateInfo?.local"><template v-if="updateInfo.channel === 'custom-event'">请向赛事主办方获取本赛事的更新包。</template><template v-else-if="updateInfo.channel === 'custom-match' || updateInfo.channel === 'preview'">从 GitHub Actions 下载构建产物，解开外层压缩包。</template>选择本地发行 ZIP 前，请将配套的 <code>.zip.sha256</code> 校验文件放在同一文件夹。</p>
+            <p v-if="updateInfo && !updateInfo.online && !updateInfo.local">此构建未启用程序内更新。</p>
+            <div role="status" aria-live="polite">
+              <p v-if="updateActivity === 'info'">正在读取版本信息…</p>
+              <p v-else-if="updateActivity === 'check'">正在检查更新…</p>
+              <template v-else-if="updateActivity === 'install'">
+                <p v-if="updateInfo && updateInfo.totalBytes > 0 && updateInfo.downloadedBytes < updateInfo.totalBytes" class="update-progress">
+                  <label for="update-download">正在下载更新 · {{ Math.floor(updateInfo.downloadedBytes / updateInfo.totalBytes * 100) }}%</label>
+                  <progress id="update-download" :max="updateInfo.totalBytes" :value="updateInfo.downloadedBytes"></progress>
+                </p>
+                <p v-else-if="updateInfo && updateInfo.totalBytes > 0">下载完成，正在验证并准备安装…</p>
+                <p v-else>正在准备更新，请留意安装确认窗口…</p>
+              </template>
+              <p v-else-if="updateActivity === 'local'">正在选择或验证更新包…</p>
+              <p v-else-if="updateChecked">{{ updateInfo?.latestVersion ? '可更新至 ' + updateInfo.latestVersion : '当前已是最新版本。' }}</p>
+            </div>
+            <p v-if="updateError" class="notice error" role="alert">{{ updateError }}</p>
+            <div class="actions">
+              <button v-if="!updateInfo && updateError" :disabled="locked || !!updateActivity" @click="readUpdateInfo">重新读取版本信息</button>
+              <button v-if="updateInfo?.online" :disabled="locked || !!updateActivity" @click="update('check')"><RefreshCw :size="16" />检查更新</button>
+              <button v-if="updateChecked && updateInfo?.latestVersion" class="primary" :disabled="locked || !!updateActivity" @click="update('install')">下载并安装 {{ updateInfo.latestVersion }}</button>
+              <button v-if="updateInfo?.local && (updateInfo.channel === 'custom-match' || updateInfo.channel === 'preview')" :disabled="locked || !!updateActivity" @click="act(() => launcher().OpenUpdateSource())"><ExternalLink :size="16" />打开 GitHub Actions</button>
+              <button v-if="updateInfo?.local" :disabled="locked || !!updateActivity" @click="update('local')"><FolderOpen :size="16" />从本地 ZIP 更新</button>
+            </div>
+          </article>
+          <article class="card"><h3>构建标识</h3><code class="build">{{ state.build || '开发版本' }}</code><small>启动界面：Wails · Vue<br>比赛服务：Node.js</small></article></section>
       </div>
       <footer role="status"><i :class="state.status" /><span>{{ (state.status === 'ready' && workspace) ? statusLabel : (state.notice || statusLabel) }}</span><span v-if="locked" class="working">处理中…</span></footer>
     </main>

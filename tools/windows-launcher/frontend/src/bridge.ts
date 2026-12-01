@@ -12,7 +12,22 @@ export interface OverlayRendering {
   applied: boolean;
   error: string;
 }
+export interface UpdateInfo {
+  installedVersion: string;
+  channel: string;
+  latestVersion: string;
+  online: boolean;
+  local: boolean;
+  buildNumber: number;
+  downloadedBytes: number;
+  totalBytes: number;
+}
 interface Launcher {
+  GetUpdateInfo(): Promise<UpdateInfo>;
+  CheckForUpdate(): Promise<UpdateInfo>;
+  InstallUpdate(): Promise<void>;
+  InstallLocalUpdate(): Promise<void>;
+  OpenUpdateSource(): Promise<void>;
   Snapshot(): Promise<LauncherState>;
   GetWindowsVisualEffects(): Promise<WindowsVisualEffects>;
   OpenWindowsVisualEffects(): Promise<void>;

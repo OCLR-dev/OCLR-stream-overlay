@@ -22,6 +22,15 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def update_metadata(version, build_number, label, *, stable=False):
+    if build_number < 0:
+        raise ValueError('Build number must be nonnegative')
+    if stable and not version:
+        raise ValueError('Stable packages require a release version')
+    channel = 'stable' if stable else 'preview'
+    return {'version': version or '', 'buildNumber': build_number, 'updateChannel': channel, 'label': label}
+
+
 def write_package_zip(stage, version=None):
     suffix = f'-v{version}' if version else ''
     result = stage.parent / f'{stage.name}{suffix}.zip'
@@ -38,10 +47,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--node-archive', type=Path)
     parser.add_argument('--go', default='go')
-    parser.add_argument('--version', help='Version suffix for the ZIP and its checksum')
+    parser.add_argument('--version', help='Portable version used by the updater and ZIP filename')
+    parser.add_argument('--build-number', type=int, default=0, help='CI run number to order builds of the same version')
+    parser.add_argument('--stable-release', action='store_true', help='Mark an official versioned Windows release')
     args = parser.parse_args()
     if args.version is not None and not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', args.version):
         parser.error('--version must be a numeric major.minor.patch version')
+    package_name = 'OCLR-Windows-x64'
+    update = update_metadata(args.version, args.build_number, package_name, stable=args.stable_release)
     subprocess.run(['npm.cmd' if os.name == 'nt' else 'npm', 'run', 'build'], cwd=ROOT, check=True)
     subprocess.run(['npm.cmd' if os.name == 'nt' else 'npm', 'run', 'build:launcher'], cwd=ROOT, check=True)
     out = ROOT / 'release'
@@ -51,7 +64,7 @@ def main():
         urllib.request.urlretrieve(NODE_URL, archive)
     if sha(archive) != NODE_SHA256:
         raise RuntimeError('Official Windows Node archive SHA256 mismatch')
-    stage = out / 'OCLR-Windows-x64'
+    stage = out / package_name
     if stage.resolve().parent != out.resolve():
         raise RuntimeError('Package staging directory escaped release/')
     if stage.exists():
@@ -76,10 +89,13 @@ def main():
     for path in inputs:
         digest.update(path.name.encode())
         digest.update(path.read_bytes())
+    digest.update(json.dumps(update, sort_keys=True).encode())
     digest.update(NODE_SHA256.encode())
     digest.update(json.dumps(tosu, sort_keys=True).encode())
     build = digest.hexdigest()
-    (app / 'portable-build.json').write_text(json.dumps({'build': build, 'node': NODE_VERSION, 'architecture': 'x64'}, indent=2)+'\n')
+    marker = app / 'portable-build.json'
+    marker.write_text(json.dumps({'build': build, 'node': NODE_VERSION, 'architecture': 'x64', **update}, indent=2)+'\n',
+                      encoding='utf-8')
     runtime = stage / 'runtime'
     runtime.mkdir()
     with zipfile.ZipFile(archive) as source:
@@ -88,7 +104,8 @@ def main():
             (runtime / name).write_bytes(source.read(prefix + name))
     env = dict(os.environ, GOOS='windows', GOARCH='amd64', CGO_ENABLED='0')
     env.setdefault('GOCACHE', str(out / '.go-cache'))
-    subprocess.run([args.go, 'build', '-mod=readonly', '-tags', 'desktop,production', '-trimpath', '-ldflags', f'-H=windowsgui -s -w -X main.buildID={build}',
+    flags = f'-H=windowsgui -s -w -X main.buildID={build} -X main.portableMarkerDigest={sha(marker)}'
+    subprocess.run([args.go, 'build', '-mod=readonly', '-tags', 'desktop,production', '-trimpath', '-ldflags', flags,
                     '-o', str(stage / 'OCLR.exe'), '.'], cwd=ROOT / 'tools/windows-launcher', env=env, check=True)
     shutil.copyfile(ROOT / 'docs/windows-portable.md', stage / '使用说明.txt')
     shutil.copyfile(ROOT / 'docs/verification/desktop-control/README.md', stage / '验证状态.txt')
