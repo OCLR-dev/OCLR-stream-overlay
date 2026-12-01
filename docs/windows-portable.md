@@ -34,7 +34,7 @@
 
 1. 前往 [GitHub Releases](https://github.com/OCLR-dev/OCLR-stream-overlay/releases) 下载最新版 `OCLR-Windows-x64-v<版本>.zip`（可选用同页的 `.zip.sha256` 校验完整性）。
 2. 右键压缩包选择 **「全部解压」**，解压到任意有写入权限的文件夹。
-   - 保持 `OCLR.exe` 与同级的 `app`、`runtime`、`tosu` 文件夹在同一目录，**不要**直接在压缩包内双击，也不要单独把 `OCLR.exe` 拖到桌面（可用右键发送快捷方式）。
+   - 保持 `OCLR.exe`、`User.osk` 与同级的 `app`、`runtime`、`tosu` 文件夹在同一目录，**不要**直接在压缩包内双击，也不要单独把 `OCLR.exe` 拖到桌面（可用右键发送快捷方式）。
 3. 双击 **`OCLR.exe`** 启动，等待窗口自动进入「直播控制台」。
    - **Windows 安全提示**：便携包未签名。若 Windows 提示发布者未知，请先核对官方 GitHub 下载来源及发布页提供的 SHA-256 校验值。
    - **续播提示**：若弹出「继续上次的比赛？」，接着播同一场点 **「继续上场比赛」**；换新场次点 **「存档并开始新比赛」**。
@@ -61,6 +61,7 @@
 比赛房间数据通过同机运行的 `osu!Tourney` 与 `tosu` 自动读取。**请先确保第 2 步已在控制台成功连接 OCLR 授权赛季**，然后按顺序启动：
 
 1. **首次绑定 osu! 路径**：点击窗口顶栏 **「服务」**，在「比赛工具 → osu!Tourney」点击 **「选择 osu!.exe」**，选中用于比赛观战的 `osu!.exe`（确认该 osu! 当前未运行，且平时已登录过账号）。[osu!tourney 官方说明](https://osu.ppy.sh/wiki/en/osu%21_tournament_client/osu%21tourney/Setup)
+   - **安装比赛皮肤**：在同一卡片点击 **「安装 Tourney Skin」**。例如选择 `D:\Tourney\osu!.exe` 时，安装后可在 `D:\Tourney\Skins\User\skin.ini` 找到皮肤配置。已有 `Skins\User` 时，确认后会更新包内同名文件，并保留其余自定义文件。
 2. **一键写入配置并打开 osu!Tourney**：点击窗口顶栏 **「服务」**，在「比赛工具」卡片点击 **「打开 osu!Tourney」**。
    - OCLR 会自动在所选 osu! 目录生成 `tournament.cfg`（默认 `TeamSize = 4`、高度 `1080`、`acronym` 自动填入当前授权赛季如 `OCLR S11`；若替换了旧配置会自动备份为 `tournament.cfg.oclr.bak`）并启动观战客户端。
 3. **打开内置 tosu**：等 osu!Tourney 窗口完全启动后，在「服务」页点击 **「打开 tosu」**。

@@ -10,6 +10,7 @@ import subprocess
 import urllib.request
 import zipfile
 from bundle_tosu import bundle_tosu
+from tourney_skin import SKIN_SOURCE, write_tourney_skin
 
 ROOT = Path(__file__).resolve().parents[2]
 NODE_VERSION = '22.23.4'
@@ -57,6 +58,8 @@ def main():
         shutil.rmtree(stage)
     app = stage / 'app'
     app.mkdir(parents=True)
+    skin = stage / 'User.osk'
+    write_tourney_skin(SKIN_SOURCE, skin)
     tosu = bundle_tosu(stage, out / 'tosu-cache')
     for folder in ['dist', 'server', 'src']:
         shutil.copytree(ROOT / folder, app / folder)
@@ -64,6 +67,7 @@ def main():
     (app / 'package.json').write_text('{"type":"module","private":true,"license":"MIT"}\n', encoding='utf-8')
     digest = hashlib.sha256()
     inputs = sorted(p for p in app.rglob('*') if p.is_file())
+    inputs.append(skin)
     launcher_dir = ROOT / 'tools/windows-launcher'
     inputs += sorted(launcher_dir.glob('*.go'))
     inputs += sorted(launcher_dir.glob('*.syso'))

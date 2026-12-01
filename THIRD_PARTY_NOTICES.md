@@ -1,5 +1,9 @@
 # Third-party notices
 
+## Tourney skin
+
+The bundled `User.osk` contains **User - Clear Skin Ultra + Darker**. Its original `skin.ini` credits **Fatal3ty / niles (mixed skin)** and is included in the archive.
+
 ## Lucide Vue 1.73.0
 
 Source https://github.com/lucide-icons/lucide

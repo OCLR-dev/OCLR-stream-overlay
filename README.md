@@ -6,6 +6,8 @@ Windows 桌面端基于 Wails + Vue 构建（需 Microsoft Edge WebView2 Runtime
 
 Windows 默认将设置和比赛保存在 `%LOCALAPPDATA%\OCLR`。在桌面「设置 → 资料存储」可启用完全便携模式，首次启用会复制现有设置与比赛，后续统一保存在 `OCLR.exe` 同级的 `OCLR-data`。[存储与更新说明](docs/windows-portable.md#资料存储与更新)
 
+Windows 便携包内含比赛皮肤 `User.osk`。在「服务 → 比赛工具 → osu!Tourney」选择比赛客户端的 `osu!.exe`，点击「安装 Tourney Skin」，即可将皮肤安装到该客户端的 `Skins\User`。
+
 ## 开播
 
 1. 从 [GitHub Releases](https://github.com/OCLR-dev/OCLR-stream-overlay/releases) 下载 `OCLR-Windows-x64-v<版本>.zip`，完整解压后双击 `OCLR.exe` 启动桌面控制台。安装、接线与更新见 [Windows 直播员手册](docs/windows-portable.md)。
