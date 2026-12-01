@@ -2,7 +2,6 @@
 import { useOverlay } from '../useOverlay';
 import PovGrid from './PovGrid.vue';
 import MapInfo from './MapInfo.vue';
-import PlayerRoster from './PlayerRoster.vue';
 import { computed } from 'vue';
 import { scoreDifference } from '../scoreDifference';
 import ScoreDifferenceLabel from './ScoreDifferenceLabel.vue';
@@ -35,10 +34,6 @@ const actualLead = computed(() => {
           :enabled="state.scene === 'playing' && view.showPlayingScores" />
         <ScoreDifferenceLabel side="right" :difference="scoreBar"
           :enabled="state.scene === 'playing' && view.showPlayingScores" />
-      </div>
-      <div class="playing-rosters" aria-label="当前游戏捕获槽位选手">
-        <PlayerRoster team="a" playing />
-        <PlayerRoster team="b" playing />
       </div>
       <MapInfo />
     </footer>

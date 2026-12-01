@@ -3,8 +3,8 @@ import { useStableScoreLead } from './useStableScoreLead.ts';
 
 type Difference = { delta: number | null; scale: number };
 
-// Each side owns its timer and the last confirmed presentation. The outgoing
-// label keeps its number and endpoint while the other side starts confirming.
+// Each side owns its last visible presentation. The outgoing label keeps its
+// number and endpoint while the other side immediately starts fading in.
 export function useScoreDifferenceLabel(
   side: 'left' | 'right',
   difference: () => Difference,
