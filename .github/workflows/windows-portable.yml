@@ -46,7 +46,7 @@ jobs:
       - run: npm run build:launcher
       - name: Test Wails launcher lifecycle, preferences and tosu detection
         working-directory: tools/windows-launcher
-        run: go test ./...
+        run: go test -tags desktop,production ./...
       - name: Build Windows package
         if: github.event_name != 'pull_request' || github.base_ref != 'test/custom-match'
         id: bundle

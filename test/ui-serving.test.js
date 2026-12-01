@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { get } from 'node:http';
@@ -27,6 +27,8 @@ test('built UI serves only generated files and never exposes source, credentials
   await writeFile(join(dist, 'assets/index-Ab12.js'), 'export const demo = true;');
   await writeFile(join(dist, 'assets/violet-CD34.svg'), '<svg/>');
   await writeFile(join(dist, 'assets/season-Ab12.webp'), Buffer.from('RIFF-test-logo'));
+  const appIcon = await readFile(new URL('../tools/windows-launcher/assets/oclr-stream.ico', import.meta.url));
+  await writeFile(join(dist, 'assets/oclr-stream-Ab12.ico'), appIcon);
   const config = { port: 0, mode: 'anonymous' };
   let upstreamRequests = 0;
   const server = createOverlayServer(config, async () => { upstreamRequests += 1; throw new Error('UNEXPECTED_API_CALL'); }, dist);
@@ -48,6 +50,10 @@ test('built UI serves only generated files and never exposes source, credentials
   const logo = await fetch(`${base}/assets/season-Ab12.webp`);
   assert.equal(logo.status, 200);
   assert.equal(logo.headers.get('content-type'), 'image/webp');
+  const icon = await fetch(`${base}/assets/oclr-stream-Ab12.ico`);
+  assert.equal(icon.status, 200);
+  assert.equal(icon.headers.get('content-type'), 'image/vnd.microsoft.icon');
+  assert.deepEqual(Buffer.from(await icon.arrayBuffer()), appIcon);
   for (const path of ['/.env.local', '/assets/%2e%2e%2f.env.local', '/assets/../.env.local', '/assets/missing.js', '/ui/model.ts', '/server/config.js', '/package.json', '/not-a-scene']) {
     const response = await fetch(base + path);
     assert.equal(response.status, 404, path);
