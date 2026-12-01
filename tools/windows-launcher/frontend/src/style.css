@@ -463,6 +463,10 @@ input {
 .about button {
   margin-top:10px
 }
+.update-progress progress {
+  width:min(100%,320px);
+  accent-color:#bd9bea
+}
 .build {
   display:block;
   overflow-wrap:anywhere;
