@@ -11,9 +11,11 @@ const { view } = useOverlay();
 
 type RosterPlayer = { name: string | null; osuId: number | null };
 const players = computed(() => props.playing ? view.value.roster(props.team) : view.value.fullRoster(props.team));
+// Use the displayed squad, not transient room presence, to keep the layout stable.
+const cardLayout = computed(() => !props.playing && players.value.length > 0 && players.value.length <= 4);
 const compact = computed(() => !props.playing && players.value.length >= 7);
-const columns = computed(() => props.playing ? view.value.count : Math.min(4, Math.ceil(players.value.length / 2)));
-const rows = computed(() => props.playing ? 1 : Math.ceil(players.value.length / columns.value));
+const columns = computed(() => props.playing ? view.value.count : cardLayout.value ? players.value.length : Math.max(1, Math.min(4, Math.ceil(players.value.length / 2))));
+const rows = computed(() => props.playing || cardLayout.value ? 1 : Math.ceil(players.value.length / columns.value));
 const displayName = (player: RosterPlayer) =>
   player.name?.trim() || (player.osuId != null ? String(player.osuId) : '未知');
 const initial = (player: RosterPlayer) => [...displayName(player)][0]?.toUpperCase();
@@ -23,7 +25,7 @@ const hideBroken = (event: Event) => {
 </script>
 
 <template>
-  <div class="roster-grid" :data-roster="team" :data-compact="compact" :data-dense="players.length > 8"
+  <div class="roster-grid" :data-roster="team" :data-layout="cardLayout ? 'cards' : 'strips'" :data-compact="compact" :data-dense="players.length > 8"
     :style="{ '--roster-columns': columns, '--roster-rows': rows }"
     :aria-label="view.names[team] + (playing ? ' 当前捕获槽位' : ' 队伍完整名单')">
     <article v-for="player in players" :key="player.id" class="player-card" :class="{ 'is-present': player.present }"

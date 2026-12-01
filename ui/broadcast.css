@@ -1598,6 +1598,47 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 .roster-grid[data-dense='true'] .player-identity .player-avatar { width: 18px; border-width: 1px; font-size: 11px; }
 .roster-grid[data-dense='true'] .waiting-player-name { font-size: 12px; }
 .roster-grid[data-dense='true'] .player-roster-copy .roster-player-badge { height: 15px; padding-inline: 2px; font-size: 10px; }
+/* Small squads return to portrait cards, without changing the footer or chat
+   footprint. Each team chooses independently; room presence only changes tint. */
+.roster-footer .roster-grid[data-layout='cards'] {
+  grid-template: minmax(0, 1fr) / repeat(var(--roster-columns), minmax(0, 128px));
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+}
+.roster-footer .roster-grid[data-layout='cards'] .player-card:nth-child(n) {
+  width: 100%;
+  height: auto;
+  max-height: 128px;
+  aspect-ratio: 1;
+}
+.roster-footer .roster-grid[data-layout='cards'] .player-identity {
+  display: grid;
+  grid-template: auto auto / minmax(0, 1fr);
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 6px;
+}
+.roster-footer .roster-grid[data-layout='cards'] .player-identity .player-avatar {
+  /* Share one cell so the image still covers its fallback without adding a row. */
+  position: relative;
+  grid-area: 1 / 1;
+  top: auto;
+  left: auto;
+  width: 40%;
+  max-width: 50px;
+  transform: none;
+  font-size: 22px;
+}
+.roster-footer .roster-grid[data-layout='cards'] .player-roster-copy {
+  grid-area: 2 / 1;
+  width: 100%;
+  gap: 3px;
+}
+.roster-footer .roster-grid[data-layout='cards'] .waiting-player-name { font-size: 16px; text-align: center; }
+.roster-footer .roster-grid[data-layout='cards'] .roster-player-badge { height: 18px; padding: 0 6px; font-size: 12px; }
+
 /* Keep the Playing identity ribbon below y=900 and between the two unchanged
    OBS chat rectangles. The capture holes and Playing/Ranking geometry stay put. */
 .playing-rosters { position: absolute; top: 20px; left: 460px; right: 460px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; height: 48px; }

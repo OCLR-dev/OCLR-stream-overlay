@@ -22,6 +22,30 @@ export function rosterMemberPresent(member: Pick<RosterMember, 'osuId'>, observe
   return validUid(member.osuId) && observed.some(player => player.osuId === member.osuId);
 }
 
+// Saved lists describe the full squad. Room observations only supply a display
+// list when no saved members exist; they never replace or append to that squad.
+export function displayRoster(team: Team, members: ReturnType<typeof teamRosterSource>, observed: RoomPlayer[]): RosterMember[] {
+  const side = team === 'a' ? 'left' : 'right';
+  const seen = new Set<number>();
+  const live = members.length ? [] : observed
+    .filter(player => player.side === side && validUid(player.osuId))
+    .sort((a, b) => (a.ipcId ?? Number.MAX_SAFE_INTEGER) - (b.ipcId ?? Number.MAX_SAFE_INTEGER))
+    .filter(player => {
+      if (seen.has(player.osuId!)) return false;
+      seen.add(player.osuId!);
+      return true;
+    });
+  const list = members.length ? members : live;
+  return list.map((member, index) => ({
+    team, id: members.length ? `${team}-full-${index + 1}` : `${team}-live-${member.osuId}`, slot: index + 1,
+    role: '', syntheticEx: false, placeholder: false,
+    name: member.name?.trim() || (member.osuId != null ? String(member.osuId) : '未知'),
+    osuId: member.osuId ?? null,
+    tier: members.length ? members[index]?.tier : undefined,
+    present: rosterMemberPresent(member, observed),
+  }));
+}
+
 // IPC IDs, not array order or the number of occupied clients, identify capture
 // slots. EX hides the last slot on each side but keeps the regular right offset.
 export function playingRoster(team: Team, regularCount: number, count: number, observed: RoomPlayer[], members: ReturnType<typeof teamRosterSource>): RosterMember[] {

@@ -10,7 +10,7 @@ import { presentMatchChat } from './matchChat';
 import { mapParameterMode } from './mapParameters';
 import { buildDemoRecapRounds, buildRecapRounds, isChampionshipRound } from './victoryDisplay';
 import { currentPoolEntry } from '../src/playing-layout.js';
-import { observedRoomPlayers, playingRoster, rosterMemberPresent, teamRosterSource } from './rosterDisplay';
+import { displayRoster, observedRoomPlayers, playingRoster, teamRosterSource } from './rosterDisplay';
 
 export function createOverlay(shared = false) {
   const state = reactive(parseLocation(shared ? '' : location.search, shared ? '' : location.hash));
@@ -91,18 +91,11 @@ export function createOverlay(shared = false) {
     const roster = (team: Team): RosterMember[] => shared
       ? playingRoster(team, Number.parseInt(state.mode, 10), base.count, observed, waitingRoster(team))
       : base.roster(team);
+    const availableRoster = (team: Team) => displayRoster(team, waitingRoster(team), observed);
     const fullRoster = (team: Team): RosterMember[] => {
       if (!shared) return base.fullRoster(team);
-      const list = waitingRoster(team);
-      if (list.length > 0) {
-        return list.map((member, i) => ({
-          team, id: `${team}-full-${i + 1}`, slot: i + 1,
-          role: '', tier: member.tier, syntheticEx: false, placeholder: false,
-          name: member.name?.trim() || (member.osuId != null ? String(member.osuId) : '未知'),
-          osuId: member.osuId ?? null,
-          present: rosterMemberPresent(member, observed),
-        }));
-      }
+      const list = availableRoster(team);
+      if (list.length > 0) return list;
       const regularCount = Number.parseInt(state.mode, 10) || 4;
       return Array.from({ length: regularCount }, (_, i) => ({
         team, id: `${team}-slot-${i + 1}`, slot: i + 1,
@@ -110,7 +103,7 @@ export function createOverlay(shared = false) {
         name: null, osuId: null,
       }));
     };
-    const hasRoster = (team: Team) => !shared || waitingRoster(team).length > 0;
+    const hasRoster = (team: Team) => !shared || availableRoster(team).length > 0;
     const poolName = shared
       ? (s?.match.poolId && (envelope?.catalog?.pools?.find(p => p.id === s.match.poolId)?.name ||
         envelope?.live.streaming?.data?.mappools?.find(p => p.id === s.match.poolId)?.name)) || `${base.meta.label}图池`

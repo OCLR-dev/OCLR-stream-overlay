@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { observedRoomPlayers, playingRoster, rosterMemberPresent, teamRosterSource, tierLabel, tierTone } from '../ui/rosterDisplay.ts';
+import { displayRoster, observedRoomPlayers, playingRoster, rosterMemberPresent, teamRosterSource, tierLabel, tierTone } from '../ui/rosterDisplay.ts';
 import type { Envelope, RoomPlayer } from '../ui/session.ts';
 
 const client = (ipcId: number, osuId: number | null, side: 'left' | 'right', name: string | null = `Live ${osuId}`): RoomPlayer => ({ ipcId, osuId, side, name });
@@ -32,6 +32,61 @@ test('full roster source preserves all registered or manual members independentl
   assert.equal(teamRosterSource({ id: 'a', name: 'A', roster, registeredRoster: [] }).length, 20);
   assert.equal(teamRosterSource({ id: 'a', name: 'A', roster }).length, 20);
   assert.deepEqual(teamRosterSource(undefined), []);
+  const observed = [client(0, 999, 'left')];
+  assert.deepEqual(displayRoster('a', teamRosterSource({ id: 'a', name: 'A', roster, registeredRoster }), observed).map(p => p.osuId), registeredRoster.map(p => p.osuId));
+  assert.deepEqual(displayRoster('a', teamRosterSource({ id: 'a', name: 'A', roster, registeredRoster: [] }), observed).map(p => p.osuId), roster.map(p => p.osuId));
+});
+
+test('display roster prefers the entire saved squad, including name-only members, over live occupants', () => {
+  const members = Array.from({ length: 20 }, (_, i) => ({ name: `Saved ${i}`, osuId: i ? i : null, tier: i }));
+  const observed = [client(0, 1, 'left', 'Live alias'), client(1, 999, 'left', 'Outsider')];
+  const saved = displayRoster('a', members, observed);
+  assert.equal(saved.length, 20);
+  assert.deepEqual(saved.map(p => p.osuId), members.map(p => p.osuId));
+  assert.equal(saved[0]!.name, 'Saved 0');
+  assert.equal(saved[0]!.tier, 0);
+  assert.equal(saved[1]!.name, 'Saved 1');
+  assert.deepEqual(saved.filter(p => p.present).map(p => p.osuId), [1]);
+  assert.deepEqual(displayRoster('a', members, []).map(p => p.id), saved.map(p => p.id));
+  const nameOnly = displayRoster('a', [{ name: 'Only a name', osuId: null }], observed);
+  assert.equal(nameOnly.length, 1);
+  assert.equal(nameOnly[0]!.name, 'Only a name');
+  assert.equal(nameOnly[0]!.present, false);
+});
+
+test('missing saved squad falls back per team to unique current occupants in IPC order, without padding or inferred Tier', () => {
+  const observed = [client(5, 55, 'right'), client(2, 22, 'left'), client(4, 44, 'right', ' '), client(0, 11, 'left'), client(1, 11, 'left'), client(3, 0, 'left')];
+  observed.push({ ipcId: 6, osuId: 66, name: 'Unassigned', side: null });
+  const before = structuredClone(observed);
+  const a = displayRoster('a', [], observed);
+  const b = displayRoster('b', [], observed);
+  assert.deepEqual(observed, before, 'source observations are never sorted in place');
+  assert.deepEqual(a.map(p => p.osuId), [11, 22]);
+  assert.deepEqual(b.map(p => p.osuId), [44, 55]);
+  assert.deepEqual(b.map(p => p.name), ['44', 'Live 55']);
+  assert.ok([...a, ...b].every(p => p.present && !p.placeholder && p.tier === undefined));
+  assert.deepEqual(displayRoster('a', [{ name: 'Manual', osuId: 99 }], observed).map(p => p.osuId), [99]);
+  assert.deepEqual(displayRoster('b', [], observed).map(p => p.osuId), [44, 55]);
+  assert.deepEqual(displayRoster('a', [], [observed[0]!]), []);
+  assert.deepEqual(displayRoster('a', [], observed.slice().reverse()).map(p => p.id), a.map(p => p.id));
+});
+
+test('room fallback vanishes on stale, disconnect, missing frame or zero UID, but saved squad survives', () => {
+  const members = [{ name: 'Saved', osuId: 42, tier: 2 }];
+  const current = observedRoomPlayers(envelope(1, [client(0, 42, 'left')]), 'synced');
+  assert.equal(displayRoster('a', [], current).length, 1);
+  for (const observed of [
+    observedRoomPlayers(envelope(1, [client(0, 42, 'left')], 'stale'), 'synced'),
+    observedRoomPlayers(envelope(1, [client(0, 42, 'left')]), 'disconnected'),
+    observedRoomPlayers(envelope(1, [client(0, 0, 'left')]), 'synced'),
+    observedRoomPlayers(null, 'synced'),
+  ]) {
+    assert.deepEqual(displayRoster('a', [], observed), []);
+    const saved = displayRoster('a', members, observed);
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0]!.tier, 2);
+    assert.equal(saved[0]!.present, false);
+  }
 });
 
 test('playing clients occupy fixed IPC slots, not roster order, sparse-array order or UID order', () => {
@@ -82,6 +137,8 @@ test('scene components render all members and live slot identities without mount
   const cards = read('ui/components/PlayerRoster.vue');
   assert.match(cards, /props\.playing \? view\.value\.roster\(props.team\) : view\.value\.fullRoster\(props.team\)/);
   assert.doesNotMatch(cards, /length: 8|slice\(0, 8\)/);
+  assert.match(cards, /const cardLayout = computed\(\(\) => !props\.playing && players\.value\.length > 0 && players\.value\.length <= 4\)/);
+  assert.match(cards, /:data-layout="cardLayout \? 'cards' : 'strips'"/);
   assert.match(cards, /'is-present': player.present/);
   assert.match(cards, /v-if="player.osuId == null" data-default-avatar/);
   const victory = read('ui/components/VictoryScene.vue');

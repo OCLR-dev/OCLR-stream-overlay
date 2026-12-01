@@ -9,7 +9,9 @@ import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
-const out = fileURLToPath(new URL('../../docs/verification/roster-presence/', import.meta.url));
+const rosterSourceRun = process.argv.includes('--roster-source');
+const smallRosterRun = rosterSourceRun || process.argv.includes('--small-rosters');
+const out = fileURLToPath(new URL(rosterSourceRun ? '../../docs/verification/roster-source/' : smallRosterRun ? '../../docs/verification/small-roster-cards/' : '../../docs/verification/roster-presence/', import.meta.url));
 const store = new SessionStore();
 const command = (type, payload = {}) => store.command({ id: crypto.randomUUID(), version: store.state.version, type, payload });
 const roster = (count, offset = 0) => Array.from({ length: count }, (_, i) => ({ name: i === 1 ? 'Very_Long_Username_名字测试' : `选手 ${i + 1}`, osuId: 1000 + offset + i, tier: i === count - 1 ? 100 : i }));
@@ -79,21 +81,60 @@ try {
   };
   const clients = () => [{ ipcId: 0, side: 'left', osuId: 1000, name: '当前队长' }, { ipcId: 2, side: 'left', osuId: 1002, name: '当前 T2' }, { ipcId: 4, side: 'right', osuId: 1100, name: '蓝队长' }, { ipcId: 5, side: 'right', osuId: 1101, name: '蓝 T1' }];
   await setLive(1, clients());
-  for (const count of [6, 8, 12, 20]) {
+  for (const count of smallRosterRun ? [1, 2, 3, 4, 5, 6, 8, 12, 20] : [6, 8, 12, 20]) {
     store.state.match.teams = teams(count);
     for (const scene of ['waiting', 'mappool', 'roll']) {
       store.state.scene = scene; await publish();
       const root = `[data-scene-panel="${scene}"]`;
       const card = scene === 'waiting' ? '.waiting-player-card' : '.player-card';
       await until(`document.querySelectorAll('${root} ${card}').length === ${count * 2}`, `${scene} ${count}: complete squad renders`);
-      assert.equal(await evaluate(`document.querySelectorAll('${root} ${card}.is-present').length`), 4);
+      const capturedMembers = 2 + Number(count >= 2) + Number(count >= 3);
+      assert.equal(await evaluate(`document.querySelectorAll('${root} ${card}.is-present').length`), capturedMembers);
       const overflow = await evaluate(`([...document.querySelectorAll('${root} ${card}')].filter(e=>{const r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect();return r.left<p.left-1||r.right>p.right+1||r.top<p.top-1||r.bottom>p.bottom+1||r.height<10}).length)`);
       assert.equal(overflow, 0, `${scene} ${count} cards remain inside roster bounds`);
       const alignments = await evaluate(`([...document.querySelectorAll('${root} .roster-player-badge')].map(e=>{const n=e.parentElement.querySelector('.waiting-player-name').getBoundingClientRect(), b=e.getBoundingClientRect();return {left:b.right<=n.left+1,below:b.top>=n.bottom-1}}))`);
       assert.ok(alignments.every(a => count >= 7 ? a.left : a.below), `${scene} ${count} Tier position`);
-      report.checks.push({ scene, membersPerTeam: count, capturedMembers: 4, cardsInsideBounds: true, tierAlignment: count >= 7 ? 'left-of-name' : 'below-name' });
-      if ((scene === 'waiting' && [6, 8, 20].includes(count)) || (scene === 'mappool' && [8, 20].includes(count))) await shot(`${scene}-${count}.png`);
+      if (scene !== 'waiting') {
+        assert.equal(await evaluate(`document.querySelector('${root} .roster-grid').dataset.layout`), count <= 4 ? 'cards' : 'strips');
+        if (count <= 4) {
+          const geometry = await evaluate(`([...document.querySelectorAll('${root} .player-card')].map(e=>{const r=e.getBoundingClientRect(),a=e.querySelector('.player-avatar').getBoundingClientRect(),n=e.querySelector('.waiting-player-name').getBoundingClientRect();return {square:Math.abs(r.width-r.height)<1,limited:r.width<=128.1,gap:n.top-a.bottom,centered:Math.abs(a.x+a.width/2-r.x-r.width/2)<1}}))`);
+          assert.ok(geometry.every(g => g.square && g.limited && Math.abs(g.gap-8)<1 && g.centered), `${scene} ${count}: square cards up to 128px, centered avatars with 8px text gap`);
+          const before = await evaluate(`([...document.querySelectorAll('${root} .player-card')].map(e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]}))`);
+          await setLive(1, []);
+          assert.deepEqual(await evaluate(`([...document.querySelectorAll('${root} .player-card')].map(e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]}))`), before, 'room presence never changes card geometry');
+          await setLive(1, clients());
+        }
+      }
+      report.checks.push({ scene, membersPerTeam: count, capturedMembers, cardsInsideBounds: true, tierAlignment: count >= 7 ? 'left-of-name' : 'below-name' });
+      if (smallRosterRun ? scene === 'mappool' && [1, 2, 3, 4, 5, 8].includes(count) : (scene === 'waiting' && [6, 8, 20].includes(count)) || (scene === 'mappool' && [8, 20].includes(count))) await shot(`${scene}-${count}.png`);
     }
+  }
+  if (smallRosterRun) {
+    for (const [left, right] of [[3, 8], [4, 5], [1, 4]]) {
+      store.state.match.teams = { a: teams(left).a, b: teams(right).b };
+      store.state.match.mode = '3v3'; store.state.scene = 'roll'; await publish();
+      for (const [team, count] of [['a', left], ['b', right]]) {
+        const selector = `[data-scene-panel="roll"] .roster-grid[data-roster="${team}"]`;
+        assert.equal(await evaluate(`document.querySelector('${selector}').dataset.layout`), count <= 4 ? 'cards' : 'strips');
+        assert.equal(await evaluate(`document.querySelectorAll('${selector} .player-card').length`), count);
+        assert.ok(await evaluate(`([...document.querySelectorAll('${selector} .player-card')].every(e=>{const r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect();return r.left>=p.left-1&&r.right<=p.right+1&&r.top>=p.top-1&&r.bottom<=p.bottom+1}))`));
+      }
+      report.checks.push({ scene: 'roll', mixedSquads: [left, right], mode: '3v3', independentLayoutsInsideBounds: true });
+      if (left === 3) await shot('roll-mixed-3-8.png');
+    }
+    for (const count of [1, 2, 3, 4]) {
+      store.state.match.teams = teams(count);
+      for (const team of Object.values(store.state.match.teams)) {
+        team.roster = team.roster.map((player, i) => ({ ...player, tier: null, osuId: i === 0 ? null : player.osuId }));
+      }
+      store.state.scene = 'mappool'; await publish();
+      const root = '[data-scene-panel="mappool"]';
+      assert.equal(await evaluate(`document.querySelectorAll('${root} .roster-player-badge').length`), 0);
+      assert.ok(await evaluate(`([...document.querySelectorAll('${root} .player-card')].every(e=>{const r=e.getBoundingClientRect(),a=e.querySelector('.player-avatar').getBoundingClientRect(),n=e.querySelector('.waiting-player-name').getBoundingClientRect(),img=e.querySelector('img.player-avatar'),i=img?.getBoundingClientRect();return Math.abs(r.width-r.height)<1&&r.width<=128.1&&a.height>0&&Math.abs(n.top-a.bottom-8)<1&&Math.abs(a.x+a.width/2-r.x-r.width/2)<1&&(!i||(Math.abs(i.x-a.x)<1&&Math.abs(i.y-a.y)<1))}))`), `no Tier ${count}: same 8px text gap, fallback and image share one avatar cell`);
+      report.checks.push({ scene: 'mappool', membersPerTeam: count, tier: null, avatarTextGap: 8, squareCardsUpTo128px: true, fallbackAndImageShareCell: true });
+      if (count === 3) await shot('mappool-3-no-tier.png');
+    }
+    store.state.match.mode = '4v4';
   }
   for (const count of [6, 8, 20]) for (const winner of [null, 'a', 'b']) {
     store.state.match.teams = teams(count); store.state.scene = 'victory'; store.state.winner = winner;
@@ -113,6 +154,68 @@ try {
     report.checks.push({ scene: 'victory', winner, membersPerTeam: count, completeSquad: true, tierAlignment: true, staleClearsHighlights: true });
   }
   store.state.winner = null;
+  if (rosterSourceRun) {
+    store.state.match.mode = '4v4';
+    for (const scene of ['waiting', 'mappool', 'roll', 'victory']) {
+      store.state.scene = scene;
+      const card = scene === 'waiting' ? '.waiting-player-card' : scene === 'victory' ? '.victory-dual-card' : '.player-card';
+      const readCards = team => evaluate(`([...document.querySelectorAll('[data-scene-panel="${scene}"] ${card}[data-team="${team}"]')].map(e=>({name:e.querySelector('.waiting-player-name,.victory-dual-name').title,uid:e.querySelector('img.player-avatar')?.getAttribute('src').split('/').pop()||null,present:e.classList.contains('is-present'),tier:!!e.querySelector('.roster-player-badge')})))`);
+      store.state.match.teams = teams(20);
+      if (!store.state.match.custom) {
+        for (const team of Object.values(store.state.match.teams)) {
+          team.registeredRoster = team.roster;
+          team.roster = [];
+        }
+      }
+      await setLive(1, clients());
+      for (const [team, offset] of [['a', 0], ['b', 100]]) {
+        const cards = await readCards(team);
+        assert.deepEqual(cards.map(p => p.name), roster(20, offset).map(p => p.name), `${scene}: saved full squad is never replaced by live aliases`);
+        assert.equal(cards.filter(p => p.present).length, 2);
+        assert.ok(cards.every(p => p.tier));
+      }
+      report.checks.push({ scene, savedSource: store.state.match.custom ? 'manual' : 'registered', allTwentyMembersPreserved: true });
+
+      store.state.match.teams = teams(0);
+      await setLive(1, [...clients().reverse(), { ipcId: 1, side: 'left', osuId: 1000, name: '重复观测' }, { ipcId: 6, side: null, osuId: 9999, name: '未知侧' }]);
+      for (const [team, ids, names] of [['a', ['1000', '1002'], ['当前队长', '当前 T2']], ['b', ['1100', '1101'], ['蓝队长', '蓝 T1']]]) {
+        const cards = await readCards(team);
+        assert.deepEqual(cards.map(p => p.uid), ids, `${scene}: empty squad falls back to unique players on its own side in IPC order`);
+        assert.deepEqual(cards.map(p => p.name), names);
+        assert.ok(cards.every(p => p.present && !p.tier));
+      }
+      report.checks.push({ scene, noSavedLists: true, currentPlayersOnly: true, sidesAndIpcOrder: true, noDuplicateUidOrInferredTier: true });
+      if (scene === 'mappool') await shot('mappool-live-fallback.png');
+
+      await setLive(1, clients(), 'stale');
+      for (const team of ['a', 'b']) {
+        const cards = await readCards(team);
+        assert.equal(cards.length, scene === 'victory' ? 0 : 4);
+        assert.ok(cards.every(p => !p.present && p.uid === null && !p.tier));
+      }
+      report.checks.push({ scene, staleClearsFallback: true, placeholdersNotTreatedAsRealMembers: true });
+
+      store.state.match.teams.a.roster = [{ name: '仅姓名手工队员', osuId: null, tier: 2 }];
+      await setLive(1, clients());
+      assert.deepEqual(await readCards('a'), [{ name: '仅姓名手工队员', uid: null, present: false, tier: true }]);
+      assert.deepEqual((await readCards('b')).map(p => p.uid), ['1100', '1101']);
+      report.checks.push({ scene, nameOnlyManualListWins: true, otherTeamUsesLiveFallback: true });
+      if (scene === 'mappool') await shot('mappool-mixed-sources.png');
+
+      await setLive(1, clients(), 'stale');
+      assert.deepEqual(await readCards('a'), [{ name: '仅姓名手工队员', uid: null, present: false, tier: true }]);
+      assert.equal((await readCards('b')).filter(p => p.uid !== null).length, 0);
+      report.checks.push({ scene, stalePreservesManualList: true, staleRemovesOtherTeamLiveFallback: true });
+
+      store.state.match.teams = teams(0);
+      await setLive(1, [{ ipcId: 0, side: 'left', osuId: 2000, name: '替换后选手' }]);
+      assert.deepEqual(await readCards('a'), [{ name: '替换后选手', uid: '2000', present: true, tier: false }]);
+      assert.equal((await readCards('b')).filter(p => p.uid !== null).length, 0);
+      await setLive(1, []);
+      for (const team of ['a', 'b']) assert.equal((await readCards(team)).filter(p => p.uid !== null).length, 0);
+      report.checks.push({ scene, replacementFrameUsesOnlyCurrentPlayers: true, emptyFrameClearsFallback: true });
+    }
+  }
   store.state.match.teams = teams(8); store.state.scene = 'playing';
   const captures = `([...document.querySelectorAll('[data-playfield] [data-game-capture]')].map(e=>{const r=e.getBoundingClientRect();return {id:e.getAttribute('data-game-capture'),x:r.x,y:r.y,w:r.width,h:r.height}}))`;
   for (const mode of ['3v3', '4v4']) for (const source of ['4x3', '16x9']) for (const ex of [null, 'a']) {
