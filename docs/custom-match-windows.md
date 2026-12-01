@@ -5,7 +5,7 @@
 ## 1. 下载、解压与启动
 
 1. 从赛事组织者领取便携包，或在 [Custom-Match 的 GitHub Actions](https://github.com/OCLR-dev/OCLR-stream-overlay/actions/workflows/windows-portable.yml?query=branch%3Atest%2Fcustom-match+event%3Apush) 打开最新成功的 Windows 打包记录，下载 `OCLR-Custom-Match-Windows-x64` 产物。
-2. 将产物内带版本号的 `OCLR-Custom-Match-Windows-x64-v<版本>.zip` 完整解压到一个文件夹，保留随包的 `tosu/` 等目录，双击 **OCLR-Custom-Match.exe**。如提示缺少 WebView2，安装 Microsoft Edge WebView2 Runtime 后重新打开。
+2. 将产物内带版本号的 `OCLR-Custom-Match-Windows-x64-v<版本>.zip` 完整解压到一个文件夹，保留与 **OCLR-Custom-Match.exe** 同级的 `User.osk` 和随包的 `tosu/` 等目录，再双击启动器。如提示缺少 WebView2，安装 Microsoft Edge WebView2 Runtime 后重新打开。
 3. 等「服务」页显示就绪，再切到比赛控制台。启动器可最小化，浏览器也可通过 `http://127.0.0.1:3011/control` 打开控制台。
 
 ## 2. 录入本场比赛和 BP
@@ -23,7 +23,7 @@
 
 ## 3. 连接赛事客户端和 tosu
 
-1. 在桌面「服务 → 比赛工具 → osu!Tourney」点击「选择 osu!.exe」，选中用于比赛观战的 `osu!.exe`。启动 osu!tourney 并进入本场房间，再在桌面「服务」打开 tosu。
+1. 在桌面「服务 → 比赛工具 → osu!Tourney」点击「选择 osu!.exe」，选中用于比赛观战的 `osu!.exe`。需要安装比赛皮肤时，在同一卡片点击「安装 Tourney Skin」。例如选择 `D:\Tourney\osu!.exe` 后，安装位置为 `D:\Tourney\Skins\User\skin.ini`。已有皮肤时，确认后会更新包内同名文件，并保留其余自定义文件。启动 osu!tourney 并进入本场房间，再在桌面「服务」打开 tosu。
 2. 在「比赛配置 → 游戏数据」核对连接。Windows 新会话默认跟随启动器检测的本机 tosu，旧会话沿用保存的连接方式。如使用手填地址，随包 tosu 的默认地址是 `ws://127.0.0.1:24050/websocket/v2`。
 3. 在比赛现场确认房间左右队伍、Now Playing 和连接状态。开播前用一局测试核对开打、比分及结算。需要人工补做时，按裁判核对的动作或赛果处理。
 
@@ -60,7 +60,7 @@
 
 ## 下载与定制打包
 
-推送到 `test/custom-match` 后，GitHub Actions 按该次推送的提交构建通用包，并上传 ZIP、SHA-256 与原生验收报告。也可在 Actions 手动选择 `test/custom-match` 重新打包。
+推送到 `test/custom-match` 后，GitHub Actions 按该次推送的提交构建通用包，并上传 ZIP、SHA-256 与原生验收报告。CI 将 `assets/tourney-skin/User/` 打包成根目录含有 `skin.ini` 的 `User.osk`，随便携包分发，也可从同次 Actions 构建单独下载。也可在 Actions 手动选择 `test/custom-match` 重新打包。
 
 维护者可在具备 Node.js、Python 和 Go 的环境打包。
 
