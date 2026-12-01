@@ -45,7 +45,8 @@
 
 - 直播结束先停止录制，再退出启动器。再次打开会恢复已保存的比赛。退出确认框标题栏显示启动器的 Liru 图标。
 - 启动器检测 Windows 的动画效果和透明效果。若有关闭的项目，直播控制台和 Showcase 会提示并提供前往 Windows 设置的按钮。启动器的「设置 → Windows 视觉效果」也可查看两个开关的实时状态。
-- 更新时，先退出旧启动器，再把新版解压到新目录。默认赛事数据在 `%LOCALAPPDATA%\OCLR\CustomMatchTest`，启动器设置在同级的 `CustomMatchTestLauncher`。备份时先退出，再复制这两个目录。
+- 下播后打开「关于」，选择从本地 ZIP 安装更新。通用版从本页开头的 GitHub Actions 下载最新成功构建，解开 Actions 的外层压缩包，把发行 ZIP 和同名的 `.zip.sha256` 留在同一目录，再选择里面的发行 ZIP。赛事定制版请使用主办方提供的配套文件。启动器核对版本与赛事模板，确认后会保存比赛、关闭服务并重启。
+- 旧版启动器没有更新入口，首次升级请先退出，将新版解压到新目录。默认赛事数据在 `%LOCALAPPDATA%\OCLR\CustomMatchTest`，启动器设置在同级的 `CustomMatchTestLauncher`。备份时先退出，再复制这两个目录。
 - 可在桌面「设置 → 资料存储」启用完全便携模式。第一次复制现有资料后重新打开启动器。移动或更新时，连同程序旁的 `OCLR-portable` 和 `OCLR-data` 一起搬迁。启用后，程序目录中的工具路径使用相对地址。
 
 ## 常见问题
@@ -62,14 +63,14 @@
 
 推送到 `test/custom-match` 后，GitHub Actions 按该次推送的提交构建通用包，并上传 ZIP、SHA-256 与原生验收报告。CI 将 `assets/tourney-skin/User/` 打包成根目录含有 `skin.ini` 的 `User.osk`，随便携包分发，也可从同次 Actions 构建单独下载。也可在 Actions 手动选择 `test/custom-match` 重新打包。
 
-维护者可在具备 Node.js、Python 和 Go 的环境打包。
+维护者可在具备 Node.js、Python 和 Go 的环境打包。分发给直播员时指定版本，并将生成的 ZIP 和 `.zip.sha256` 一起提供。发布下一次更新时递增 `--version`，或在同一版本下递增 `--build-number`。
 
 ```sh
-python tools/packaging/build_windows.py --custom-match
+python tools/packaging/build_windows.py --custom-match --version 0.1.0 --build-number 1
 ```
 
 需要预装赛事配置时，传入 `--custom-config` 及所需 ZIP 名称。模板只用于首次创建会话。以下以 MP5 演练包为例。
 
 ```sh
-python tools/packaging/build_windows.py --custom-config configs/mp5-xronicle-swiss-2.json --package-name MP5-Xronicle-Windows-x64
+python tools/packaging/build_windows.py --custom-config configs/mp5-xronicle-swiss-2.json --package-name MP5-Xronicle-Windows-x64 --version 1.0.0
 ```

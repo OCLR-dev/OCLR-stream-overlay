@@ -22,6 +22,23 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def update_metadata(version, build_number, label, *, stable=False, custom=False, config=None):
+    if build_number < 0:
+        raise ValueError('Build number must be nonnegative')
+    if stable and not version:
+        raise ValueError('Stable packages require a release version')
+    channel = 'stable' if stable else 'preview'
+    if custom:
+        if stable:
+            raise ValueError('Custom-Match packages cannot use the stable release channel')
+        channel = 'custom-match' if label == 'OCLR-Custom-Match-Windows-x64' and config is None else 'custom-event'
+    metadata = {'version': version or '', 'buildNumber': build_number, 'updateChannel': channel, 'label': label}
+    if config is not None:
+        canonical = json.dumps(config, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+        metadata['templateHash'] = hashlib.sha256(canonical.encode('utf-8')).hexdigest()
+    return metadata
+
+
 def write_package_zip(stage, version=None):
     suffix = f'-v{version}' if version else ''
     result = stage.parent / f'{stage.name}{suffix}.zip'
@@ -38,7 +55,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--node-archive', type=Path)
     parser.add_argument('--go', default='go')
-    parser.add_argument('--version', help='Version suffix for the ZIP and its checksum')
+    parser.add_argument('--version', help='Portable version used by the updater and ZIP filename')
+    parser.add_argument('--build-number', type=int, default=0, help='CI run number to order builds of the same version')
+    parser.add_argument('--stable-release', action='store_true', help='Mark an official versioned Windows release')
     parser.add_argument('--custom-match', action='store_true', help='Build a Custom-Match package for any event')
     parser.add_argument('--custom-config', type=Path, help='Build the isolated custom-match package with this template')
     parser.add_argument('--package-name', help='Explicit output folder and ZIP label')
@@ -49,11 +68,14 @@ def main():
     if args.package_name and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,119}', args.package_name):
         raise RuntimeError('Invalid package name')
     custom = args.custom_match or bool(args.custom_config)
+    config = None
     if args.custom_config:
         config = json.loads(args.custom_config.read_text(encoding='utf-8'))
         if config.get('format') != 'custom-match-config-v1':
             raise RuntimeError('Invalid custom match configuration')
     package_name = args.package_name or ('OCLR-Custom-Match-Windows-x64' if custom else 'OCLR-Windows-x64')
+    update = update_metadata(args.version, args.build_number, package_name, stable=args.stable_release,
+                             custom=custom, config=config)
     subprocess.run(['npm.cmd' if os.name == 'nt' else 'npm', 'run', 'build'], cwd=ROOT, check=True)
     subprocess.run(['npm.cmd' if os.name == 'nt' else 'npm', 'run', 'build:launcher'], cwd=ROOT, check=True)
     out = ROOT / 'release'
@@ -92,13 +114,15 @@ def main():
         digest.update(path.read_bytes())
     if custom:
         digest.update(b'custom-match')
+    digest.update(json.dumps(update, sort_keys=True).encode())
     digest.update(NODE_SHA256.encode())
     digest.update(json.dumps(tosu, sort_keys=True).encode())
     build = digest.hexdigest()
-    manifest = {'build': build, 'node': NODE_VERSION, 'architecture': 'x64'}
+    manifest = {'build': build, 'node': NODE_VERSION, 'architecture': 'x64', **update}
     if custom:
-        manifest.update(kind='custom-match', label=package_name, template=bool(args.custom_config))
-    (app / 'portable-build.json').write_text(json.dumps(manifest, indent=2)+'\n')
+        manifest.update(kind='custom-match', template=bool(args.custom_config))
+    marker = app / 'portable-build.json'
+    marker.write_text(json.dumps(manifest, indent=2)+'\n', encoding='utf-8')
     runtime = stage / 'runtime'
     runtime.mkdir()
     with zipfile.ZipFile(archive) as source:
@@ -107,7 +131,7 @@ def main():
             (runtime / name).write_bytes(source.read(prefix + name))
     env = dict(os.environ, GOOS='windows', GOARCH='amd64', CGO_ENABLED='0')
     env.setdefault('GOCACHE', str(out / '.go-cache'))
-    flags = f'-H=windowsgui -s -w -X main.buildID={build}'
+    flags = f'-H=windowsgui -s -w -X main.buildID={build} -X main.portableMarkerDigest={sha(marker)}'
     executable = 'OCLR.exe'
     if custom:
         flags += ' -X main.servicePort=3011 -X main.entryScript=custom-portable.js -X main.dataSubdir=CustomMatchTest'

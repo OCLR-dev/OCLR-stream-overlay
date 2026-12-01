@@ -60,9 +60,9 @@ jobs:
           $package = 'OCLR-Windows-x64'
           if ($env:OCLR_CUSTOM_BUILD -eq 'true') {
             $package = 'OCLR-Custom-Match-Windows-x64'
-            python tools/packaging/build_windows.py --custom-match --version $version
+            python tools/packaging/build_windows.py --custom-match --version $version --build-number $env:GITHUB_RUN_NUMBER
           } else {
-            python tools/packaging/build_windows.py --version $version
+            python tools/packaging/build_windows.py --version $version --build-number $env:GITHUB_RUN_NUMBER
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "name=$package" >> $env:GITHUB_OUTPUT
@@ -92,6 +92,13 @@ jobs:
           $extracted = Join-Path $env:RUNNER_TEMP 'oclr-portable-check'
           Expand-Archive -LiteralPath $zip -DestinationPath $extracted
           $app = Join-Path $extracted $package
+          $manifest = Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $app 'app/portable-build.json') | ConvertFrom-Json
+          $channel = if ($env:OCLR_CUSTOM_BUILD -eq 'true') { 'custom-match' } else { 'preview' }
+          if ($manifest.label -ne (Split-Path -Leaf $app) -or $manifest.updateChannel -ne $channel -or
+              $manifest.buildNumber -ne [long]$env:GITHUB_RUN_NUMBER -or
+              [IO.Path]::GetFileName($zip) -ne "$($manifest.label)-v$($manifest.version).zip") {
+            throw 'Windows update metadata does not match its ZIP or release channel'
+          }
           python tools/packaging/tourney_skin.py verify (Join-Path $app 'User.osk')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $app 'runtime/node.exe') tools/packaging/verify_windows.mjs $app release/windows-native.json
