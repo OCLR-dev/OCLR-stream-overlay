@@ -120,7 +120,7 @@ test('Tier labels and colors are metadata, never inferred from slot number or te
   assert.deepEqual([undefined, 0, 1, 2, 3, 4, 100].map(tierTone), ['default', 'captain', 'gold', 'silver', 'bronze', 'default', 'default']);
 });
 
-test('scene components render all members and live slot identities without mounting identity over capture holes', () => {
+test('roster scenes render all members while Playing keeps the original map card without player identities', () => {
   const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
   const cards = read('ui/components/PlayerRoster.vue');
   assert.match(cards, /props\.playing \? view\.value\.roster\(props.team\) : view\.value\.fullRoster\(props.team\)/);
@@ -135,7 +135,13 @@ test('scene components render all members and live slot identities without mount
   const waiting = read('ui/components/WaitingScene.vue');
   assert.doesNotMatch(waiting, /view\.arrived|rosterRole|data-arrival-state/);
   assert.match(waiting, /TierBadge :tier="player.tier"/);
-  assert.match(read('ui/components/ArenaScene.vue'), /<PlayerRoster team="a" playing/);
+  const arena = read('ui/components/ArenaScene.vue');
+  assert.doesNotMatch(arena, /PlayerRoster|playing-rosters|player-avatar|TierBadge/);
+  assert.match(arena, /<PovGrid\s*\/>/);
+  assert.match(arena, /<MapInfo\s*\/>/);
+  const css = read('ui/broadcast.css');
+  assert.doesNotMatch(css, /playing-rosters|\.playing-footer\s*(?:>\s*)?\.(?:map-row|current-map|map-sub|map-params)/);
+  assert.match(css, /\.map-row\s*\{[^}]*height: var\(--stream-chat-height\);[^}]*margin-top: var\(--stream-chat-top\);/);
   assert.doesNotMatch(read('ui/components/PovGrid.vue'), /player-avatar|TierBadge/);
   assert.match(read('ui/components/OperatorConsole.vue'), /formatRosterInput\(value\.match\.teams\.a\.roster\)/);
 });

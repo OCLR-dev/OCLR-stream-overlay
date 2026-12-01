@@ -11,7 +11,7 @@ Windows 便携包内含比赛皮肤 `User.osk`。在「服务 → 比赛工具 �
 ## 开播
 
 1. 从 [GitHub Actions](https://github.com/OCLR-dev/OCLR-stream-overlay/actions/workflows/windows-portable.yml?query=branch%3Atest%2Fcustom-match+event%3Apush) 下载最新成功运行的 `OCLR-Custom-Match-Windows-x64` 产物，完整解压后双击 `OCLR-Custom-Match.exe` 启动桌面控制台。安装、接线与更新见 [Windows 使用说明](docs/custom-match-windows.md)。
-2. 在「比赛配置 → 本场资料」录入赛事标题、阶段名称、奇数 BO（1–31）、红蓝队名及完整名单、本场图池与 BP 规则。名单每行填写 `用户名,UID,Tier`，UID 和 Tier 可留空。等待、Roll、图池与 Winner 展示完整名单，按 UID 高亮当前房间成员。见 [配置步骤与 BP 格式](docs/custom-match.md)。
+2. 在「比赛配置 → 本场资料」录入赛事标题、阶段名称、奇数 BO（1–31）、红蓝队名及完整名单、本场图池与 BP 规则。名单每行填写 `用户名,UID,Tier`，UID 和 Tier 可留空。等待、Roll、图池与 Winner 展示完整名单，按 UID 高亮当前房间成员。Playing 展示游戏捕获、比分和完整高度的谱面卡。见 [配置步骤与 BP 格式](docs/custom-match.md)。
 3. 在「游戏数据」确认 tosu 与赛事客户端连接，在「OBS」配置比赛场景与弹幕源，并在 OBS 节目画面（Program）与混音器中核对游戏捕获、弹幕和声音。Windows 比赛预设默认启用应用音频源，匹配到唯一的 osu!tourney Client 0 后自动收音。连接 OBS 后，控制台右侧实时显示节目画面、推流与录制状态，并在切至休息场景时提供返场按钮；未连接时显示「Overlay 预览」。
 
 | 用途 | 默认本机地址 |
