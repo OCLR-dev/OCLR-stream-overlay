@@ -122,6 +122,8 @@
 .operator button.operator-reset { border-color: #bb7388; color: #ffd0dc; }
 .operator-initialize-dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 24px; border: 1px solid var(--op-line); border-radius: 8px; background: var(--op-panel); color: #f3eeff; overflow: auto; }
 .operator-initialize-dialog::backdrop { background: #080411b3; }
+.operator-initialize-dialog h2 { display: flex; align-items: center; gap: 8px; }
+.operator-initialize-dialog h2::before { content: ''; flex: 0 0 24px; height: 24px; background: url('../tools/windows-launcher/assets/oclr-stream.ico') center / contain no-repeat; }
 .operator-initialize-dialog form { display: grid; gap: 16px; }
 .operator-initialize-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
 .operator .operator-initialize-error { min-height: 1.6em; color: #ffd0dc; }

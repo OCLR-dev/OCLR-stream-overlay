@@ -51,7 +51,10 @@ func call(d *syscall.LazyDLL, n string, args ...uintptr) uintptr {
 	v, _, _ := d.NewProc(n).Call(args...)
 	return v
 }
-func message(s string) { call(user, "MessageBoxW", 0, ptr(s), ptr("OCLR 直播服务"), 0x10) }
+func message(s string) {
+	defer startDialogIcons()()
+	call(user, "MessageBoxW", 0, ptr(s), ptr("OCLR 直播服务"), 0x10)
+}
 func open(s string) {
 	if call(shell, "ShellExecuteW", 0, ptr("open"), ptr(s), 0, 0, 1) <= 32 {
 		message("无法打开，请重试：" + s)
@@ -154,6 +157,7 @@ func runLauncher() int {
 	messages.DownloadPage = "即将打开 Microsoft 官方下载页面。"
 	webviewStarted := time.Now()
 	var schedulePrune sync.Once
+	defer startDialogIcons()()
 	e = wails.Run(&options.App{
 		Title: "OCLR 直播服务", Width: 1280, Height: 840, MinWidth: 760, MinHeight: 560,
 		BackgroundColour: options.NewRGB(18, 16, 29), AssetServer: &assetserver.Options{Assets: assets},
