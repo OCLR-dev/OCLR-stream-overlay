@@ -15,15 +15,33 @@ test('lead fill grows with the actual difference and mirrors sides without movin
   assert.equal(scoreDifference('0', "10'000'000").scale, 1);
 });
 
-test('absolute score differences use equal pixel increments even as both team totals grow', () => {
-  const early = scoreDifference("43'000", "40'000");
-  const later = scoreDifference("430'000", "400'000");
-  assert.ok(Math.abs(later.scale - early.scale * 10) < 1e-12, 'same relative lead must still grow with the point difference');
+test('length follows a square-root scale rather than a linear or logarithmic scale', () => {
+  for (const [delta, expected] of [[1, 0.001], [100, 0.01], [10_000, 0.1], [250_000, 0.5], [810_000, 0.9]] as const) {
+    const actual = scoreDifference('0', String(delta)).scale;
+    assert.ok(Math.abs(actual - expected) < 1e-12, `square-root length for ${delta}`);
+    assert.ok(actual > delta / 1_000_000, 'small differences are more visible than on a linear scale');
+  }
+  const steps = [10_000, 40_000, 90_000].map(delta => scoreDifference('0', String(delta)).scale);
+  assert.ok(Math.abs((steps[1]! - steps[0]!) - (steps[2]! - steps[1]!)) < 1e-12,
+    'equally spaced square roots produce equal length increments');
+});
+
+test('length depends only on the absolute difference and grows with diminishing increments', () => {
   assert.equal(scoreDifference("1'021'500", "1'000'000").scale, scoreDifference("21'500", '0').scale);
-  const steps = [21500, 22000, 22500].map(delta => scoreDifference(String(1_000_000 + delta), "1'000'000").scale);
-  assert.ok(Math.abs((steps[1]! - steps[0]!) - (steps[2]! - steps[1]!)) < 1e-12);
-  assert.equal(scoreDifference("1'250'000", "1'000'000").scale, -1);
-  assert.equal(scoreDifference("1'000'000", "1'250'000").scale, 1);
+  const steps = [0, 1, 10, 1_000, 10_000, 21_500, 22_000, 22_500, 250_000, 999_999]
+    .map(delta => scoreDifference('0', String(delta)).scale);
+  assert.ok(steps.every((value, index) => index === 0 || value > steps[index - 1]!));
+  const lengths = [21_500, 22_000, 22_500].map(delta => scoreDifference('0', String(delta)).scale);
+  assert.ok(lengths[1]! - lengths[0]! > lengths[2]! - lengths[1]!, 'equal score increments grow more slowly at larger differences');
+  assert.ok(scoreDifference('0', '250000').scale < 1, 'the old 250k limit no longer fills the track');
+});
+
+test('one million fills either half-track and larger differences clamp only the length', () => {
+  for (const delta of [1_000_000, 1_000_001, 2_000_000, Number.MAX_SAFE_INTEGER]) {
+    assert.deepEqual(scoreDifference(String(delta), '0'), { delta, scale: -1 });
+    assert.deepEqual(scoreDifference('0', String(delta)), { delta: -delta, scale: 1 });
+  }
+  assert.ok(scoreDifference('0', '999999').scale < 1);
 });
 
 test('unknown totals clear the fill and stay distinct from a real zero', () => {
