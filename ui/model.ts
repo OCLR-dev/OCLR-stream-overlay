@@ -158,6 +158,7 @@ export interface RosterMember {
   role: string;
   syntheticEx: boolean;
   placeholder?: boolean;
+  present?: boolean;
   tier?: number;
   name: string | null;
   osuId: number | null;
@@ -179,13 +180,13 @@ export function derive(state: OverlayState, exhibitionRule?: SeriesRule | null) 
     role: ex ? `T${i + 2}` : ['Captain', 'T1', 'T2', 'T3'][i]!, syntheticEx: ex, name: null as string | null,
     osuId: null as number | null
   }));
+  const arrived = (team: Team) => state.arrival === 'both' || state.arrival === team;
   const fullRoster = (team: Team): RosterMember[] => demoRosterNames[team].map((name, i) => ({
     team, id: `${team.toUpperCase()}-full-${i + 1}`, slot: i + 1,
     role: i === 0 ? 'Captain' : `Member #${i + 1}`, tier: i, syntheticEx: false, placeholder: false,
-    name, osuId: null
+    name, osuId: null, present: arrived(team)
   }));
   const hasRoster = (_team: Team) => true;
-  const arrived = (team: Team) => state.arrival === 'both' || state.arrival === team;
   const orderLabel = (value: 'unknown' | Team) => value === 'unknown' ? '未确认' : teamNames[value];
   const rematchLabel = (value: OverlayState['rematchA']) => value === 'used' ? '已用' : value === 'available' ? '可确认' : '未确认';
   const resultTotal = (values: number[]) => formatTeamScore(values.slice(0, count).reduce((sum, n) => sum + n, 0));

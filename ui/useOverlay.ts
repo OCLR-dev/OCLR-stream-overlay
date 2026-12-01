@@ -11,6 +11,7 @@ import { presentMatchChat } from './matchChat';
 import { mapParameterMode } from './mapParameters';
 import { buildDemoRecapRounds, buildRecapRounds, isChampionshipRound } from './victoryDisplay';
 import { currentPoolEntry } from '../src/playing-layout.js';
+import { displayRoster, observedRoomPlayers, playingRoster } from './rosterDisplay';
 
 export function createOverlay(shared = false) {
   const state = reactive(parseLocation(shared ? '' : location.search, shared ? '' : location.hash));
@@ -86,22 +87,16 @@ export function createOverlay(shared = false) {
     const names = s ? { a: s.match.teams.a.name, b: s.match.teams.b.name } : shared ? { a: '左队待设置', b: '右队待设置' } : teamNames;
     const round = s?.rounds.find(r => r.id === s.currentRoundId);
     const recordedMap = !s?.warmup && s?.pool.find(e => e.id === round?.entryId) || null;
-    const roster = (team: Team) => shared ? Array.from({ length: base.count }, (_, i) => ({
-      team, id: `${team}-${i + 1}`, slot: i + 1, role: '', syntheticEx: false,
-      name: s?.ex.team ? null : s?.match.teams[team].roster[i]?.name || null,
-      osuId: s?.ex.team ? null : s?.match.teams[team].roster[i]?.osuId ?? null
-    })) : base.roster(team);
+    const observed = observedRoomPlayers(envelope, sessionClient?.connection.value);
+    const waitingRoster = (team: Team) => s?.match.teams[team].roster ?? [];
+    const roster = (team: Team): RosterMember[] => shared
+      ? playingRoster(team, Number.parseInt(state.mode, 10), base.count, observed, waitingRoster(team))
+      : base.roster(team);
+    const availableRoster = (team: Team) => displayRoster(team, waitingRoster(team), observed);
     const fullRoster = (team: Team): RosterMember[] => {
       if (!shared) return base.fullRoster(team);
-      const list = s?.match.teams[team].roster || [];
-      if (list.length > 0) {
-        return list.map((member, i) => ({
-          team, id: `${team}-full-${i + 1}`, slot: i + 1,
-          role: '', syntheticEx: false, placeholder: false,
-          name: member.name?.trim() || (member.osuId != null ? String(member.osuId) : '未知'),
-          osuId: member.osuId ?? null,
-        }));
-      }
+      const list = availableRoster(team);
+      if (list.length > 0) return list;
       const regularCount = Number.parseInt(state.mode, 10) || 4;
       return Array.from({ length: regularCount }, (_, i) => ({
         team, id: `${team}-slot-${i + 1}`, slot: i + 1,
@@ -109,13 +104,14 @@ export function createOverlay(shared = false) {
         name: null, osuId: null,
       }));
     };
-    const hasRoster = (team: Team) => !shared || (s?.match.teams[team].roster.length || 0) > 0;
+    const hasRoster = (team: Team) => !shared || availableRoster(team).length > 0;
     const meta = s?.match.custom ? matchFormat(s.match) : base.meta;
     const seriesTarget = s?.match.custom ? meta.target ? `${meta.format} · 先 ${meta.target}` : '先赢目标待配置' : base.seriesTarget;
     const poolName = shared
       ? (s?.match.poolId && envelope?.catalog?.pools?.find(p => p.id === s.match.poolId)?.name) || `${meta.label}图池`
       : base.poolName;
-    const arrived = (team: Team) => shared ? s?.arrived[team] || false : base.arrived(team);
+    const presentCount = (team: Team) => fullRoster(team).filter(player => player.present).length;
+    const arrived = (team: Team) => presentCount(team) > 0;
     const bound = liveRoom(envelope, sessionClient?.connection.value);
     const liveMap = state.scene === 'playing' || bound ? liveBeatmap(envelope, sessionClient?.connection.value) : null;
     const currentMap = state.scene === 'playing' ? livePlayingMap(envelope, sessionClient?.connection.value, recordedMap) || recordedMap : recordedMap;
@@ -147,7 +143,7 @@ export function createOverlay(shared = false) {
         .filter(id => pool.some(e => e.id === id && e.status === 'banned' && e.actionTeam === team));
       return pool.find(e => e.id === ids[index]) || null;
     };
-    return { ...base, meta, brand: s?.match.custom ? s.match.title : null, seriesTarget, rosterSlots: !!s?.match.custom, shared, warmup: !!s?.warmup, names, roster, fullRoster, hasRoster, poolName, players: (['a', 'b'] as const).flatMap(roster), arrived,
+    return { ...base, meta, brand: s?.match.custom ? s.match.title : null, seriesTarget, rosterSlots: !!s?.match.custom, shared, warmup: !!s?.warmup, names, roster, fullRoster, hasRoster, poolName, players: (['a', 'b'] as const).flatMap(roster), arrived, presentCount,
       ready: (team: Team) => shared ? s?.ready[team] || false : false,
       orderLabel: (value: string) => value === 'a' || value === 'b' ? names[value] : '未确认',
       banText: (team: Team, index: 0 | 1) => {
@@ -177,12 +173,12 @@ export function createOverlay(shared = false) {
       recapRounds, series,
       hasSeriesAdjustment: shared ? ((s?.seriesAdjustment?.a || 0) !== 0 || (s?.seriesAdjustment?.b || 0) !== 0) : false,
       roll: s?.roll || null, title: s?.match.title || 'OCLR S11',
-      season: s?.match.edition?.match(/^s\d+$/) ? s.match.edition.toUpperCase() : 'S11',
+      season,
       chat: shared ? presentMatchChat(liveRoomChat(envelope, sessionClient?.connection.value).slice(-100),
         envelope?.live.tosu.data?.tourney?.players || [], base.count * 2) : [],
       sourceStatus: shared ? envelope?.live.tosu.status || '未连接' : 'demo',
-      arrivalCount: shared ? (['a', 'b'] as const).filter(arrived).length * base.count : base.arrivalCount,
-      commentary: shared ? '本机播出记录 · 实际名单由直播员核对' : base.commentary,
+      arrivalCount: presentCount('a') + presentCount('b'),
+      commentary: '高亮仅表示 tosu 当前捕获到该 UID，不代表下一图上场名单。',
       exLabel: shared && s?.ex.team ? `EX · ${names[s.ex.team]}开启` : base.exLabel,
       roomIpc: bound?.ipcState ?? null,
       connection: sessionClient?.connection.value || 'demo'
