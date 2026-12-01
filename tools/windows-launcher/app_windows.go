@@ -147,6 +147,7 @@ func (a *Launcher) begin() error {
 }
 func (a *Launcher) end() { a.update(func(s *launcherState) { s.Busy = false }); a.op.Unlock() }
 func (a *Launcher) confirm(title, body string) bool {
+	defer startDialogIcons()()
 	// Windows returns canonical button IDs; the OS localizes their captions.
 	answer, err := wruntime.MessageDialog(a.ctx, wruntime.MessageDialogOptions{Type: wruntime.QuestionDialog, Title: title, Message: body, Buttons: []string{"Yes", "No"}, DefaultButton: "No", CancelButton: "No"})
 	return err == nil && answer == "Yes"
@@ -557,9 +558,7 @@ func (a *Launcher) beforeClose(context.Context) bool {
 		a.op.Unlock()
 		return true
 	}
-	if a.service != nil && !a.service.exited() && !withExitDialogIcon(func() bool {
-		return a.confirm(exitDialogTitle, "退出会停止 OBS 网页输出。比赛记录会保留，下次启动会恢复。确定退出？")
-	}) {
+	if a.service != nil && !a.service.exited() && !a.confirm("退出 OCLR", "退出会停止 OBS 网页输出。比赛记录会保留，下次启动会恢复。确定退出？") {
 		a.op.Unlock()
 		return true
 	}

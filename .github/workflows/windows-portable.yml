@@ -42,7 +42,7 @@ jobs:
       - run: npm run build:launcher
       - name: Test Wails launcher lifecycle, preferences and tosu detection
         working-directory: tools/windows-launcher
-        run: go test ./...
+        run: go test -tags desktop,production ./...
       - name: Build Windows package
         id: bundle
         shell: pwsh
