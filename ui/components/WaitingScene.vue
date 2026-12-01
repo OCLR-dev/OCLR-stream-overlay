@@ -5,6 +5,8 @@ import { useOverlay } from '../useOverlay';
 import { modColorStyle } from '../modColors';
 import { customWaitingPoolRule } from '../poolDisplay';
 import type { RosterMember, Team } from '../model';
+import { tierLabel } from '../rosterDisplay';
+import TierBadge from './TierBadge.vue';
 
 const { state, view, session } = useOverlay();
 const poolRule = computed(() => {
@@ -33,10 +35,9 @@ const hideBroken = (event: Event) => {
   if (event.target instanceof HTMLImageElement) event.target.hidden = true;
 };
 
-const teamStatus = (team: Team) =>
-  view.value.ready(team) ? 'ready' : view.value.arrived(team) ? 'arrived' : 'waiting';
-const teamStatusLabel = (team: Team) =>
-  view.value.ready(team) ? '已就绪' : view.value.arrived(team) ? '已到场' : '等待到场';
+const teamStatus = (team: Team) => view.value.ready(team) ? 'ready' : 'waiting';
+const teamStatusLabel = (team: Team) => view.value.ready(team) ? '已就绪' : '等待就绪';
+const presenceLabel = (player: RosterMember) => player.present ? 'tosu 已捕获 · 房间内' : 'tosu 未捕获';
 
 const rosterDensity = (total: number) => {
   if (total <= 4) return 'hero';
@@ -106,10 +107,10 @@ const poolGroups = computed(() => {
           <div class="waiting-roster-grid" :data-density="rosterDensity(view.fullRoster('a').length)"
             :data-count="view.fullRoster('a').length" data-roster="a">
             <article v-for="player in view.fullRoster('a')" :key="player.id" class="waiting-player-card"
-              :class="[view.arrived('a') ? 'is-arrived' : 'is-waiting', { 'is-placeholder': player.placeholder }]"
+              :class="{ 'is-present': player.present, 'is-placeholder': player.placeholder }"
               data-team="a" :data-slot="player.slot" :data-player-id="player.id"
-              :data-arrival-state="view.arrived('a') ? 'arrived' : 'waiting'"
-              :aria-label="`${view.names.a}，${displayName(player)}，#${player.slot}，${teamStatusLabel('a')}`">
+              :data-present="!!player.present" :title="presenceLabel(player)"
+              :aria-label="`${view.names.a}，${displayName(player)}，${tierLabel(player.tier)}，${presenceLabel(player)}`">
               <Transition name="player-swap" mode="out-in">
                 <div class="waiting-player-identity" :key="`${player.osuId ?? 'anonymous'}:${displayName(player)}`">
                   <div class="player-card-bg" aria-hidden="true">
@@ -123,12 +124,14 @@ const poolGroups = computed(() => {
                       :alt="`${displayName(player)} 的 osu! 头像`" @error="hideBroken">
                   </div>
                   <div class="waiting-player-copy">
+                    <div class="waiting-player-name-row">
+                      <p class="waiting-player-name" :title="displayName(player)">{{ displayName(player) }}</p>
+                      <TierBadge :tier="player.tier" />
+                    </div>
                     <div class="waiting-player-meta">
-                      <span class="roster-player-badge">#{{ String(player.slot).padStart(2, '0') }}</span>
                       <span v-if="player.osuId != null" class="waiting-player-uid">UID {{ player.osuId }}</span>
                       <span v-else-if="player.placeholder" class="waiting-player-uid is-muted">待录入</span>
                     </div>
-                    <p class="waiting-player-name" :title="displayName(player)">{{ displayName(player) }}</p>
                   </div>
                 </div>
               </Transition>
@@ -161,15 +164,15 @@ const poolGroups = computed(() => {
             </dl>
           </section>
 
-          <section class="readiness-card" aria-label="双方到场与就绪状态">
+          <section class="readiness-card" aria-label="房间观测与双方就绪状态">
             <div class="waiting-card-head">
-              <span class="readiness-kicker">TEAM STATUS · 到场与就绪</span>
+              <span class="readiness-kicker">TEAM STATUS · 房间与就绪</span>
             </div>
             <div class="waiting-arrival-list">
               <div v-for="team in (['a', 'b'] as const)" :key="team" class="waiting-arrival-row" :data-team="team"
                 :data-status="teamStatus(team)">
                 <span class="waiting-arrival-team" :title="view.names[team]">{{ view.names[team] }}</span>
-                <span class="waiting-arrival-roster">{{ view.hasRoster(team) ? `${view.fullRoster(team).length}人` : '待核对' }}</span>
+                <span class="waiting-arrival-roster">{{ view.hasRoster(team) ? `捕获 ${view.presentCount(team)}/${view.fullRoster(team).length} 人` : '名单待核对' }}</span>
                 <strong class="waiting-arrival-state">{{ teamStatusLabel(team) }}</strong>
               </div>
             </div>
@@ -190,10 +193,10 @@ const poolGroups = computed(() => {
           <div class="waiting-roster-grid" :data-density="rosterDensity(view.fullRoster('b').length)"
             :data-count="view.fullRoster('b').length" data-roster="b">
             <article v-for="player in view.fullRoster('b')" :key="player.id" class="waiting-player-card"
-              :class="[view.arrived('b') ? 'is-arrived' : 'is-waiting', { 'is-placeholder': player.placeholder }]"
+              :class="{ 'is-present': player.present, 'is-placeholder': player.placeholder }"
               data-team="b" :data-slot="player.slot" :data-player-id="player.id"
-              :data-arrival-state="view.arrived('b') ? 'arrived' : 'waiting'"
-              :aria-label="`${view.names.b}，${displayName(player)}，#${player.slot}，${teamStatusLabel('b')}`">
+              :data-present="!!player.present" :title="presenceLabel(player)"
+              :aria-label="`${view.names.b}，${displayName(player)}，${tierLabel(player.tier)}，${presenceLabel(player)}`">
               <Transition name="player-swap" mode="out-in">
                 <div class="waiting-player-identity" :key="`${player.osuId ?? 'anonymous'}:${displayName(player)}`">
                   <div class="player-card-bg" aria-hidden="true">
@@ -207,12 +210,14 @@ const poolGroups = computed(() => {
                       :alt="`${displayName(player)} 的 osu! 头像`" @error="hideBroken">
                   </div>
                   <div class="waiting-player-copy">
+                    <div class="waiting-player-name-row">
+                      <p class="waiting-player-name" :title="displayName(player)">{{ displayName(player) }}</p>
+                      <TierBadge :tier="player.tier" />
+                    </div>
                     <div class="waiting-player-meta">
-                      <span class="roster-player-badge">#{{ String(player.slot).padStart(2, '0') }}</span>
                       <span v-if="player.osuId != null" class="waiting-player-uid">UID {{ player.osuId }}</span>
                       <span v-else-if="player.placeholder" class="waiting-player-uid is-muted">待录入</span>
                     </div>
-                    <p class="waiting-player-name" :title="displayName(player)">{{ displayName(player) }}</p>
                   </div>
                 </div>
               </Transition>

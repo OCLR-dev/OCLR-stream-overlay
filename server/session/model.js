@@ -136,7 +136,8 @@ function normalizeTeams(teams) {
     result[team] = { id: value.id || null, name: value.name.trim(), roster: value.roster.map(p => {
       requireValue(p && text(p.name, 80) && p.name.trim(), '选手姓名无效');
       requireValue(p.osuId == null || (Number.isSafeInteger(p.osuId) && p.osuId > 0), '选手 ID 无效');
-      return { name: p.name.trim(), osuId: p.osuId ?? null };
+      requireValue(p.tier == null || (Number.isInteger(p.tier) && p.tier >= 0 && p.tier <= 100), '选手 Tier 无效，请填写 0（队长）或 1–100 的整数，未知请留空');
+      return { name: p.name.trim(), osuId: p.osuId ?? null, ...(p.tier == null ? {} : { tier: p.tier }) };
     }) };
   }
   requireValue(!result.a.id || result.a.id !== result.b.id, '左右队伍不能相同');
@@ -824,7 +825,7 @@ function applyCommand(s, command) {
         s.match.provenance = 'manual';
       } else if (field === 'pool') { updatePool(s, value); s.match.provenance = 'manual'; }
       else throw new Error('设置字段无效');
-      return `已同步${{ stageName: '阶段名称', bestOf: 'BO', title: '比赛标题', mode: '常规人数', source: '游戏源比例', 'team-name': '队名', roster: '上场名单', pool: '本场图池' }[field]}，保留比赛进度与记录`;
+      return `已同步${{ stageName: '阶段名称', bestOf: 'BO', title: '比赛标题', mode: '常规人数', source: '游戏源比例', 'team-name': '队名', roster: '队伍名单', pool: '本场图池' }[field]}，保留比赛进度与记录`;
     }
     case 'confirm-room-map': {
       requireValue(p.ifCurrentRoundId === s.currentRoundId && !s.paused && !s.incident &&
@@ -910,6 +911,11 @@ function applyCommand(s, command) {
       if (command.type === 'setup' && s.bpFlow?.mode !== 'roll') { s.action = null; s.queue = []; }
       return '保存本场队伍与图池';
     }
+    case 'ready':
+      requireValue(side(p.team), '就绪队伍无效');
+      requireValue(typeof p.ready === 'boolean', '就绪状态无效');
+      s.ready[p.team] = p.ready;
+      return '更新就绪';
     case 'arrival':
       requireValue(side(p.team) && typeof p.arrived === 'boolean' && typeof p.ready === 'boolean', '到场状态无效');
       requireValue(!p.ready || p.arrived, '未到场不能标记就绪');

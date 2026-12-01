@@ -1,0 +1,519 @@
+{
+  "synthetic": true,
+  "mode": "custom-match",
+  "environment": "darwin / v26.12.0",
+  "checks": [
+    {
+      "scene": "waiting",
+      "membersPerTeam": 1,
+      "capturedMembers": 2,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "mappool",
+      "membersPerTeam": 1,
+      "capturedMembers": 2,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "roll",
+      "membersPerTeam": 1,
+      "capturedMembers": 2,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "waiting",
+      "membersPerTeam": 2,
+      "capturedMembers": 3,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "mappool",
+      "membersPerTeam": 2,
+      "capturedMembers": 3,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "roll",
+      "membersPerTeam": 2,
+      "capturedMembers": 3,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "waiting",
+      "membersPerTeam": 3,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "mappool",
+      "membersPerTeam": 3,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "roll",
+      "membersPerTeam": 3,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "waiting",
+      "membersPerTeam": 4,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "mappool",
+      "membersPerTeam": 4,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "roll",
+      "membersPerTeam": 4,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "waiting",
+      "membersPerTeam": 5,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "mappool",
+      "membersPerTeam": 5,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "roll",
+      "membersPerTeam": 5,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "waiting",
+      "membersPerTeam": 6,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "mappool",
+      "membersPerTeam": 6,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "roll",
+      "membersPerTeam": 6,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "below-name"
+    },
+    {
+      "scene": "waiting",
+      "membersPerTeam": 8,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "left-of-name"
+    },
+    {
+      "scene": "mappool",
+      "membersPerTeam": 8,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "left-of-name"
+    },
+    {
+      "scene": "roll",
+      "membersPerTeam": 8,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "left-of-name"
+    },
+    {
+      "scene": "waiting",
+      "membersPerTeam": 12,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "left-of-name"
+    },
+    {
+      "scene": "mappool",
+      "membersPerTeam": 12,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "left-of-name"
+    },
+    {
+      "scene": "roll",
+      "membersPerTeam": 12,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "left-of-name"
+    },
+    {
+      "scene": "waiting",
+      "membersPerTeam": 20,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "left-of-name"
+    },
+    {
+      "scene": "mappool",
+      "membersPerTeam": 20,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "left-of-name"
+    },
+    {
+      "scene": "roll",
+      "membersPerTeam": 20,
+      "capturedMembers": 4,
+      "cardsInsideBounds": true,
+      "tierAlignment": "left-of-name"
+    },
+    {
+      "scene": "roll",
+      "mixedSquads": [
+        3,
+        8
+      ],
+      "mode": "3v3",
+      "independentLayoutsInsideBounds": true
+    },
+    {
+      "scene": "roll",
+      "mixedSquads": [
+        4,
+        5
+      ],
+      "mode": "3v3",
+      "independentLayoutsInsideBounds": true
+    },
+    {
+      "scene": "roll",
+      "mixedSquads": [
+        1,
+        4
+      ],
+      "mode": "3v3",
+      "independentLayoutsInsideBounds": true
+    },
+    {
+      "scene": "mappool",
+      "membersPerTeam": 1,
+      "tier": null,
+      "avatarTextGap": 8,
+      "squareCardsUpTo128px": true,
+      "fallbackAndImageShareCell": true
+    },
+    {
+      "scene": "mappool",
+      "membersPerTeam": 2,
+      "tier": null,
+      "avatarTextGap": 8,
+      "squareCardsUpTo128px": true,
+      "fallbackAndImageShareCell": true
+    },
+    {
+      "scene": "mappool",
+      "membersPerTeam": 3,
+      "tier": null,
+      "avatarTextGap": 8,
+      "squareCardsUpTo128px": true,
+      "fallbackAndImageShareCell": true
+    },
+    {
+      "scene": "mappool",
+      "membersPerTeam": 4,
+      "tier": null,
+      "avatarTextGap": 8,
+      "squareCardsUpTo128px": true,
+      "fallbackAndImageShareCell": true
+    },
+    {
+      "scene": "victory",
+      "winner": null,
+      "membersPerTeam": 6,
+      "completeSquad": true,
+      "tierAlignment": true,
+      "staleClearsHighlights": true
+    },
+    {
+      "scene": "victory",
+      "winner": "a",
+      "membersPerTeam": 6,
+      "completeSquad": true,
+      "tierAlignment": true,
+      "staleClearsHighlights": true
+    },
+    {
+      "scene": "victory",
+      "winner": "b",
+      "membersPerTeam": 6,
+      "completeSquad": true,
+      "tierAlignment": true,
+      "staleClearsHighlights": true
+    },
+    {
+      "scene": "victory",
+      "winner": null,
+      "membersPerTeam": 8,
+      "completeSquad": true,
+      "tierAlignment": true,
+      "staleClearsHighlights": true
+    },
+    {
+      "scene": "victory",
+      "winner": "a",
+      "membersPerTeam": 8,
+      "completeSquad": true,
+      "tierAlignment": true,
+      "staleClearsHighlights": true
+    },
+    {
+      "scene": "victory",
+      "winner": "b",
+      "membersPerTeam": 8,
+      "completeSquad": true,
+      "tierAlignment": true,
+      "staleClearsHighlights": true
+    },
+    {
+      "scene": "victory",
+      "winner": null,
+      "membersPerTeam": 20,
+      "completeSquad": true,
+      "tierAlignment": true,
+      "staleClearsHighlights": true
+    },
+    {
+      "scene": "victory",
+      "winner": "a",
+      "membersPerTeam": 20,
+      "completeSquad": true,
+      "tierAlignment": true,
+      "staleClearsHighlights": true
+    },
+    {
+      "scene": "victory",
+      "winner": "b",
+      "membersPerTeam": 20,
+      "completeSquad": true,
+      "tierAlignment": true,
+      "staleClearsHighlights": true
+    },
+    {
+      "scene": "waiting",
+      "savedSource": "manual",
+      "allTwentyMembersPreserved": true
+    },
+    {
+      "scene": "waiting",
+      "noSavedLists": true,
+      "currentPlayersOnly": true,
+      "sidesAndIpcOrder": true,
+      "noDuplicateUidOrInferredTier": true
+    },
+    {
+      "scene": "waiting",
+      "staleClearsFallback": true,
+      "placeholdersNotTreatedAsRealMembers": true
+    },
+    {
+      "scene": "waiting",
+      "nameOnlyManualListWins": true,
+      "otherTeamUsesLiveFallback": true
+    },
+    {
+      "scene": "waiting",
+      "stalePreservesManualList": true,
+      "staleRemovesOtherTeamLiveFallback": true
+    },
+    {
+      "scene": "waiting",
+      "replacementFrameUsesOnlyCurrentPlayers": true,
+      "emptyFrameClearsFallback": true
+    },
+    {
+      "scene": "mappool",
+      "savedSource": "manual",
+      "allTwentyMembersPreserved": true
+    },
+    {
+      "scene": "mappool",
+      "noSavedLists": true,
+      "currentPlayersOnly": true,
+      "sidesAndIpcOrder": true,
+      "noDuplicateUidOrInferredTier": true
+    },
+    {
+      "scene": "mappool",
+      "staleClearsFallback": true,
+      "placeholdersNotTreatedAsRealMembers": true
+    },
+    {
+      "scene": "mappool",
+      "nameOnlyManualListWins": true,
+      "otherTeamUsesLiveFallback": true
+    },
+    {
+      "scene": "mappool",
+      "stalePreservesManualList": true,
+      "staleRemovesOtherTeamLiveFallback": true
+    },
+    {
+      "scene": "mappool",
+      "replacementFrameUsesOnlyCurrentPlayers": true,
+      "emptyFrameClearsFallback": true
+    },
+    {
+      "scene": "roll",
+      "savedSource": "manual",
+      "allTwentyMembersPreserved": true
+    },
+    {
+      "scene": "roll",
+      "noSavedLists": true,
+      "currentPlayersOnly": true,
+      "sidesAndIpcOrder": true,
+      "noDuplicateUidOrInferredTier": true
+    },
+    {
+      "scene": "roll",
+      "staleClearsFallback": true,
+      "placeholdersNotTreatedAsRealMembers": true
+    },
+    {
+      "scene": "roll",
+      "nameOnlyManualListWins": true,
+      "otherTeamUsesLiveFallback": true
+    },
+    {
+      "scene": "roll",
+      "stalePreservesManualList": true,
+      "staleRemovesOtherTeamLiveFallback": true
+    },
+    {
+      "scene": "roll",
+      "replacementFrameUsesOnlyCurrentPlayers": true,
+      "emptyFrameClearsFallback": true
+    },
+    {
+      "scene": "victory",
+      "savedSource": "manual",
+      "allTwentyMembersPreserved": true
+    },
+    {
+      "scene": "victory",
+      "noSavedLists": true,
+      "currentPlayersOnly": true,
+      "sidesAndIpcOrder": true,
+      "noDuplicateUidOrInferredTier": true
+    },
+    {
+      "scene": "victory",
+      "staleClearsFallback": true,
+      "placeholdersNotTreatedAsRealMembers": true
+    },
+    {
+      "scene": "victory",
+      "nameOnlyManualListWins": true,
+      "otherTeamUsesLiveFallback": true
+    },
+    {
+      "scene": "victory",
+      "stalePreservesManualList": true,
+      "staleRemovesOtherTeamLiveFallback": true
+    },
+    {
+      "scene": "victory",
+      "replacementFrameUsesOnlyCurrentPlayers": true,
+      "emptyFrameClearsFallback": true
+    },
+    {
+      "mode": "3v3",
+      "source": "4x3",
+      "ex": false,
+      "occupiedSlots": 4,
+      "captureGeometryAndNodesStableInRanking": true
+    },
+    {
+      "mode": "3v3",
+      "source": "4x3",
+      "ex": true,
+      "occupiedSlots": 3,
+      "captureGeometryAndNodesStableInRanking": true
+    },
+    {
+      "mode": "3v3",
+      "source": "16x9",
+      "ex": false,
+      "occupiedSlots": 4,
+      "captureGeometryAndNodesStableInRanking": true
+    },
+    {
+      "mode": "3v3",
+      "source": "16x9",
+      "ex": true,
+      "occupiedSlots": 3,
+      "captureGeometryAndNodesStableInRanking": true
+    },
+    {
+      "mode": "4v4",
+      "source": "4x3",
+      "ex": false,
+      "occupiedSlots": 4,
+      "captureGeometryAndNodesStableInRanking": true
+    },
+    {
+      "mode": "4v4",
+      "source": "4x3",
+      "ex": true,
+      "occupiedSlots": 4,
+      "captureGeometryAndNodesStableInRanking": true
+    },
+    {
+      "mode": "4v4",
+      "source": "16x9",
+      "ex": false,
+      "occupiedSlots": 4,
+      "captureGeometryAndNodesStableInRanking": true
+    },
+    {
+      "mode": "4v4",
+      "source": "16x9",
+      "ex": true,
+      "occupiedSlots": 4,
+      "captureGeometryAndNodesStableInRanking": true
+    },
+    {
+      "missingFrameClearsIdentity": true,
+      "staleSourceClearsHighlights": true
+    },
+    {
+      "readyCheckboxSubmitsIndependentCommand": true
+    }
+  ],
+  "runtimeErrors": []
+}
