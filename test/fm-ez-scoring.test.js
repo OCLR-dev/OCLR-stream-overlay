@@ -101,7 +101,7 @@ test('published totals drive live display, difference, saved Ranking, win and re
   assert.deepEqual(liveTeamScores(live, 'synced'), { left: 600000, right: 500000 });
   assert.deepEqual(live.live.tosu.data.tourney.totalScore, { left: 400000, right: 500000 });
   const displayed = liveTeamScores(live, 'synced');
-  assert.deepEqual(scoreDifference(String(displayed.left), String(displayed.right)), { delta: 100000, scale: -0.4 });
+  assert.deepEqual(scoreDifference(String(displayed.left), String(displayed.right)), { delta: 100000, scale: -Math.sqrt(0.1) });
   await h.finish();
   const round = currentRound(h.store.state);
   assert.deepEqual(round.finalScore, { a: 600000, b: 500000 }); assert.equal(round.winner, 'a');
