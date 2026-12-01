@@ -33,6 +33,10 @@ git push origin release/windows
 - Windows 构建、测试、ZIP 校验和原生启动验证继续全部执行；通过后才发布正式 Release，并更新 GitHub 的 Latest 版本。
 - GitHub Release 的源码 SHA、标签归属及已有产物检查保持有效，不覆盖指向其他提交的版本标签。
 
+## Tourney 皮肤
+
+Windows CI 将 `assets/tourney-skin/User/` 下的文件打包为 `User.osk`，归档根目录直接包含 `skin.ini`。便携包将它放在 `OCLR.exe` 同级，Actions 同时提供独立的 Tourney Skin 构建产物。
+
 ## 随包 tosu
 
 每次 Windows 打包通过 GitHub latest release API 重新解析 tosu 的最新正式版，下载匹配 Windows x64 的 ZIP，校验 GitHub 提供的 SHA-256，并检查 exe 的 AMD64 格式。下载缓存按内容摘要识别，不缓存版本选择；查询或校验失败时构建失败，不回退旧版。

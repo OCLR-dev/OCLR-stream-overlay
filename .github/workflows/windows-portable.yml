@@ -37,7 +37,7 @@ jobs:
           go-version: '1.27.3'
           cache: false
       - run: npm ci
-      - name: Test latest tosu selection and archive validation
+      - name: Test packaging, Tourney skin and tosu selection
         run: python -m unittest discover -s tools/packaging -p "test_*.py"
       - run: npm run build:launcher
       - name: Test Wails launcher lifecycle, preferences and tosu detection
@@ -67,8 +67,17 @@ jobs:
           $extracted = Join-Path $env:RUNNER_TEMP 'oclr-portable-check'
           Expand-Archive -LiteralPath $zip -DestinationPath $extracted
           $app = Join-Path $extracted 'OCLR-Windows-x64'
+          python tools/packaging/tourney_skin.py verify (Join-Path $app 'User.osk')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $app 'runtime/node.exe') tools/packaging/verify_windows.mjs $app release/windows-native.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload standalone Tourney skin
+        uses: actions/upload-artifact@v6
+        with:
+          name: OCLR-Tourney-Skin-${{ inputs.commit || github.sha }}
+          path: release/OCLR-Windows-x64/User.osk
+          if-no-files-found: error
+          overwrite: true
       - uses: actions/upload-artifact@v6
         id: package
         with:
