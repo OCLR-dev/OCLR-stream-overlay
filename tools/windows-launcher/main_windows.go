@@ -78,6 +78,20 @@ func focusLauncher(class string) bool {
 }
 
 func runLauncher() int {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "--apply-update":
+			return runPortableUpdateHelper(os.Args[2:])
+		case "--recover-update":
+			if err := recoverUpdateAfterExit(os.Args[2:]); err != nil {
+				message("无法恢复中断的更新：" + err.Error())
+				return 1
+			}
+			return 0
+		case "--finish-update":
+			finishPortableUpdateCleanup(os.Args[2:])
+		}
+	}
 	exe, err := os.Executable()
 	if err == nil {
 		storage, err = detectStorage(filepath.Dir(exe))
@@ -108,6 +122,12 @@ func runLauncher() int {
 		if !headless && !focusLauncher(windowClass) {
 			open(base + "/control")
 		}
+		return 0
+	}
+	if recovering, err := resumeInterruptedUpdate(filepath.Dir(exe), filepath.Base(exe)); err != nil {
+		message("无法恢复中断的更新：" + err.Error())
+		return 1
+	} else if recovering {
 		return 0
 	}
 	log := launcherDiagnostics()

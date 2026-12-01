@@ -34,22 +34,36 @@ type launcherState struct {
 // op serializes native actions and child ownership; mu protects UI snapshots.
 // No bound method accepts an executable path, command, or URL from JavaScript.
 type Launcher struct {
-	ctx              context.Context
-	op               sync.Mutex
-	mu               sync.Mutex
-	state            launcherState
-	activePID        int      // protected by mu
-	service          *backend // protected by op
-	log              *diagnostics
-	closing          bool
-	quitAllowed      bool
-	selectedTosuPath string // explicit preference only, protected by op
-	stop             chan struct{}
+	ctx                 context.Context
+	op                  sync.Mutex
+	mu                  sync.Mutex
+	state               launcherState
+	activePID           int      // protected by mu
+	service             *backend // protected by op
+	log                 *diagnostics
+	closing             bool
+	quitAllowed         bool
+	selectedTosuPath    string             // explicit preference only, protected by op
+	installedUpdate     updateTarget       // immutable package identity
+	updateCandidate     *officialUpdate    // written under op and mu, read under either
+	downloadedBytes     int64              // protected by mu
+	downloadTotal       int64              // protected by mu
+	cancelUpdateRequest context.CancelFunc // protected by mu
+	closeAfterUpdate    bool               // protected by mu
+	stop                chan struct{}
 }
 
 func newLauncher(log *diagnostics) *Launcher {
 	path, _ := storage.root()
-	return &Launcher{log: log, stop: make(chan struct{}), state: launcherState{Status: "starting", Busy: true, Port: servicePort, Address: base, Build: buildID, TosuStatus: "正在检查", PortableStorage: storage.enabled, StoragePath: path}}
+	return &Launcher{
+		log:             log,
+		installedUpdate: installedLauncherUpdate(),
+		stop:            make(chan struct{}),
+		state: launcherState{
+			Status: "starting", Busy: true, Port: servicePort, Address: base, Build: buildID,
+			TosuStatus: "正在检查", PortableStorage: storage.enabled, StoragePath: path,
+		},
+	}
 }
 func (a *Launcher) update(fn func(*launcherState)) { a.mu.Lock(); defer a.mu.Unlock(); fn(&a.state) }
 func (a *Launcher) Snapshot() launcherState        { a.mu.Lock(); defer a.mu.Unlock(); return a.state }
@@ -548,6 +562,12 @@ func (a *Launcher) OpenProject() { open("https://github.com/OCLR-dev/OCLR-stream
 func (a *Launcher) Quit()        { wruntime.Quit(a.ctx) }
 func (a *Launcher) beforeClose(context.Context) bool {
 	if !a.op.TryLock() {
+		a.mu.Lock()
+		if a.cancelUpdateRequest != nil {
+			a.closeAfterUpdate = true
+			a.cancelUpdateRequest()
+		}
+		a.mu.Unlock()
 		return true
 	}
 	if a.quitAllowed {
