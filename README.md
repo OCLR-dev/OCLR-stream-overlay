@@ -6,6 +6,8 @@ Windows 桌面端基于 Wails + Vue 构建（需 Microsoft Edge WebView2 Runtime
 
 Windows 默认将比赛保存在 `%LOCALAPPDATA%\OCLR\CustomMatchTest`（启动器设置位于同级 `CustomMatchTestLauncher`）。在桌面「设置 → 资料存储」可启用完全便携模式，首次启用会复制现有资料，后续统一保存在 `OCLR-Custom-Match.exe` 同级的 `OCLR-data`。[更新与存储说明](docs/custom-match-windows.md#更新与存储)
 
+Windows 便携包内含比赛皮肤 `User.osk`。在「服务 → 比赛工具 → osu!Tourney」选择比赛客户端的 `osu!.exe`，点击「安装 Tourney Skin」，即可将皮肤安装到该客户端的 `Skins\User`。
+
 ## 开播
 
 1. 从 [GitHub Actions](https://github.com/OCLR-dev/OCLR-stream-overlay/actions/workflows/windows-portable.yml?query=branch%3Atest%2Fcustom-match+event%3Apush) 下载最新成功运行的 `OCLR-Custom-Match-Windows-x64` 产物，完整解压后双击 `OCLR-Custom-Match.exe` 启动桌面控制台。安装、接线与更新见 [Windows 使用说明](docs/custom-match-windows.md)。

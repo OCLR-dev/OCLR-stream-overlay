@@ -23,6 +23,7 @@ interface Launcher {
   ChooseTool(kind: 'tosu' | 'osu' | 'osu-stable'): Promise<void>;
   StartTosu(): Promise<void>;
   StartOsuStable(): Promise<void>;
+  InstallTourneySkin(): Promise<void>;
   Tourney(launch: boolean): Promise<void>;
   OpenBrowser(destination: string, edition: string): Promise<void>;
   CopyAddresses(all: boolean): Promise<void>;
