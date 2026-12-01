@@ -349,7 +349,7 @@ test('streaming accepts absent/null image versions and rejects malformed image k
   }
 });
 
-test('streaming import keeps published roles bound to the registered roster through lineup changes', async () => {
+test('streaming imports published roles and manual lineup changes replace only that team’s registered roster', async () => {
   const publicTeams = {
     meta: { apiVersion: '1' },
     data: [
@@ -423,7 +423,8 @@ test('streaming import keeps published roles bound to the registered roster thro
     payload: { field: 'roster', team: 'a', value: lineup } });
   const restored = new SessionStore({ state: JSON.parse(JSON.stringify(store.state)) });
   assert.deepEqual(restored.state.match.teams.a.roster, lineup);
-  assert.deepEqual(restored.state.match.teams.a.registeredRoster, a.registeredRoster);
+  assert.equal(Object.hasOwn(restored.state.match.teams.a, 'registeredRoster'), false);
+  assert.equal(restored.state.match.provenance, 'manual');
   assert.deepEqual(restored.state.match.teams.b.registeredRoster, b.registeredRoster);
   playersAvailable = false;
   const fallback = await s.importTaskCommand({ id: 'import-without-player-directory', version: store.state.version, fixtureId: id(1) });

@@ -2,6 +2,7 @@
 import { useOverlay } from '../useOverlay';
 import PovGrid from './PovGrid.vue';
 import MapInfo from './MapInfo.vue';
+import PlayerRoster from './PlayerRoster.vue';
 import { computed } from 'vue';
 import { scoreDifference } from '../scoreDifference';
 import { formatTeamScore } from '../scoreFormat';
@@ -33,6 +34,10 @@ const actualLead = computed(() => {
         <span class="score-tip" :style="{ transform: `translateX(${scoreBar.scale * 100}%)`, opacity: scoreBar.scale === 0 ? 0 : 1 }" aria-hidden="true"></span>
         <span class="score-caption">SCORE DIFFERENCE / 实时分差</span>
         <strong v-show="view.showPlayingScores" class="score-delta">{{ difference }}</strong>
+      </div>
+      <div class="playing-rosters" aria-label="当前游戏捕获槽位选手">
+        <PlayerRoster team="a" playing />
+        <PlayerRoster team="b" playing />
       </div>
       <MapInfo />
     </footer>

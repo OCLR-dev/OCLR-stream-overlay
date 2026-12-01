@@ -158,6 +158,7 @@ export interface RosterMember {
   role: string;
   syntheticEx: boolean;
   placeholder?: boolean;
+  present?: boolean;
   tier?: number;
   name: string | null;
   osuId: number | null;

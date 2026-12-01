@@ -4,6 +4,7 @@ import { vEmphasize } from '../motion';
 import { useOverlay } from '../useOverlay';
 import { modColorStyle } from '../modColors';
 import TeamFlag from './TeamFlag.vue';
+import TierBadge from './TierBadge.vue';
 import {
   dualRosterDensity,
   heroRosterDensity,
@@ -187,6 +188,9 @@ const orderSummary = (team: Team) => {
               v-for="player in winnerRoster"
               :key="player.id"
               class="victory-player-card"
+              :class="{ 'is-present': player.present }" :data-present="!!player.present"
+              :data-tier-compact="winnerRoster.length >= 7"
+              :title="player.present ? 'tosu 已捕获 · 房间内' : 'tosu 未捕获'"
               :data-team="view.winnerTeam"
               :data-slot="player.slot"
               :data-player-id="player.id"
@@ -217,8 +221,9 @@ const orderSummary = (team: Team) => {
                     @error="hideBroken"
                   >
                 </div>
-                <div class="victory-player-plate">
+                <div class="victory-player-plate victory-tier-copy">
                   <p class="victory-player-name" :title="displayName(player)">{{ displayName(player) }}</p>
+                  <TierBadge :tier="player.tier" :compact="winnerRoster.length >= 7" />
                 </div>
               </div>
             </article>
@@ -299,6 +304,9 @@ const orderSummary = (team: Team) => {
                 v-for="player in teamRoster(team)"
                 :key="player.id"
                 class="victory-dual-card"
+                :class="{ 'is-present': player.present }" :data-present="!!player.present"
+                :data-tier-compact="teamRoster(team).length >= 7"
+                :title="player.present ? 'tosu 已捕获 · 房间内' : 'tosu 未捕获'"
                 :data-team="team"
                 :data-slot="player.slot"
               >
@@ -328,7 +336,10 @@ const orderSummary = (team: Team) => {
                       <span v-if="view.rosterSlots" class="victory-player-slot">{{ rosterSlot(player) }}</span>
                       <span v-if="player.osuId != null" class="victory-player-uid">UID {{ player.osuId }}</span>
                     </div>
-                    <p class="victory-dual-name" :title="displayName(player)">{{ displayName(player) }}</p>
+                    <div class="victory-tier-copy">
+                      <p class="victory-dual-name" :title="displayName(player)">{{ displayName(player) }}</p>
+                      <TierBadge :tier="player.tier" :compact="teamRoster(team).length >= 7" />
+                    </div>
                   </div>
                 </div>
               </article>

@@ -16,6 +16,7 @@ import { modColorStyle } from '../modColors';
 import { useMotionReady } from '../motion';
 import { consoleNowPlaying, liveRoom, liveTeamScores, createPlayingScoreDisplay } from '../liveScores';
 import { formatRosterInput, parseRosterInput } from '../rosterInput';
+import { teamRosterSource } from '../rosterDisplay';
 import { formatTeamScore } from '../scoreFormat';
 import '../control.css';
 
@@ -155,7 +156,7 @@ const recordingPrevious = computed(() => !!resultRound.value && resultRound.valu
 const panel = computed(() => normalizeScene(s.value?.scene));
 const scorePanel = computed(() => panel.value === 'playing');
 const lastBp = computed(() => s.value?.bp?.retract);
-const panelHeading = computed(() => s.value?.warmup ? 'Warm-up · 热身' : ({ waiting: '到场与就绪', roll: 'Roll 点数与先手', mappool: '图池 Ban / Pick', playing: '比分与赛果', victory: '全场胜方', pause: '暂停管理' }[panel.value]));
+const panelHeading = computed(() => s.value?.warmup ? 'Warm-up · 热身' : ({ waiting: '队伍名单与就绪', roll: 'Roll 点数与先手', mappool: '图池 Ban / Pick', playing: '比分与赛果', victory: '全场胜方', pause: '暂停管理' }[panel.value]));
 const scenes = [['waiting', '等待'], ['roll', 'Roll / 先手'], ['mappool', '图池 / BP'], ['playing', 'Playing'], ['victory', 'Winner']] as const;
 const form = reactive({ title: 'OCLR S11', a: '', b: '', rosterA: '', rosterB: '', pool: '', mode: '4v4', source: '4x3' });
 const rollForm = reactive({ a: '', b: '', winner: '', pickFirst: '', banFirst: '' });
@@ -299,7 +300,7 @@ watch(s, value => {
   if (nextMatchKey !== matchKey) {
     matchKey = nextMatchKey;
     const fields = { title: value.match.title, a: value.match.teams.a.name, b: value.match.teams.b.name,
-      rosterA: formatRosterInput(value.match.teams.a.roster), rosterB: formatRosterInput(value.match.teams.b.roster),
+      rosterA: formatRosterInput(teamRosterSource(value.match.teams.a)), rosterB: formatRosterInput(teamRosterSource(value.match.teams.b)),
       pool: value.pool.map(e => `${e.label} ${e.beatmapId} ${e.title}`).join('\n'), mode: value.match.mode, source: value.match.source };
     for (const [key, field] of Object.entries(fields)) {
       if (!dirtySettings.has(key)) (form as Record<string, string>)[key] = field;
@@ -599,11 +600,20 @@ const showBanCorrection = () => {
     section?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
   });
 };
-async function openSetupTab(tab: 'game' | 'obs') {
+async function openSetupTab(tab: 'match' | 'game' | 'obs') {
   settings.value = true;
   diagnostics.value = false;
   setupTab.value = tab;
   await nextTick();
+  if (tab === 'match') {
+    const rosterSettings = document.getElementById('team-roster-settings') as HTMLDetailsElement | null;
+    if (rosterSettings) {
+      rosterSettings.open = true;
+      rosterSettings.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+      rosterSettings.querySelector('summary')?.focus({ preventScroll: true });
+      return;
+    }
+  }
   document.getElementById(`setup-tab-${tab}`)?.focus();
 }
 function poolCardView(id: string) {
@@ -881,10 +891,10 @@ const operationTime = (value: string) => new Date(value).toLocaleTimeString('zh-
             <label>右队<ControlSelect v-model="selection.rightTeamId" @change="scheduleSetting('import', true)"><option value="">请选择</option><option v-for="t in catalog?.teams" :key="t.id!" :value="t.id">{{ t.name }}</option></ControlSelect></label>
           </div><p role="status">{{ settingMessages.import || '选择完整资料后立即使用；不改变已有比赛进度。' }}</p>
         </details>
-        <details><summary>手动编辑队伍、名单与图池 <span>左 {{ s.match.teams.a.roster.length }} 人 · 右 {{ s.match.teams.b.roster.length }} 人 · 图池 {{ s.pool.length }} 张</span></summary>
+        <details id="team-roster-settings"><summary>手动编辑队伍、名单与图池 <span>左 {{ teamRosterSource(s.match.teams.a).length }} 人 · 右 {{ teamRosterSource(s.match.teams.b).length }} 人 · 图池 {{ s.pool.length }} 张</span></summary>
           <div class="setup-teams">
-            <div><label>左队名称<input v-model="form.a" :readonly="automaticTeamNames" aria-label="左队名称" maxlength="80" required @input="scheduleSetting('a')" @blur="dirtySettings.has('a') && scheduleSetting('a', true)"><span class="operator-hint" aria-live="polite">{{ settingMessages.a || (automaticTeamNames ? '从 tosu 房间左队自动读取' : '') }}</span></label><label>左队上场名单 · 每行「用户名,UID」<textarea v-model="form.rosterA" aria-label="左队上场名单 · 每行「用户名,UID」" @input="scheduleSetting('rosterA')" @blur="dirtySettings.has('rosterA') && scheduleSetting('rosterA', true)" rows="4" placeholder="Alice,12345（UID 可省略）"></textarea><span class="operator-hint" aria-live="polite">{{ settingMessages.rosterA || '用户名可省略；只有 UID 时用 UID 作名称' }}</span></label></div>
-            <div><label>右队名称<input v-model="form.b" :readonly="automaticTeamNames" aria-label="右队名称" maxlength="80" required @input="scheduleSetting('b')" @blur="dirtySettings.has('b') && scheduleSetting('b', true)"><span class="operator-hint" aria-live="polite">{{ settingMessages.b || (automaticTeamNames ? '从 tosu 房间右队自动读取' : '') }}</span></label><label>右队上场名单 · 每行「用户名,UID」<textarea v-model="form.rosterB" aria-label="右队上场名单 · 每行「用户名,UID」" @input="scheduleSetting('rosterB')" @blur="dirtySettings.has('rosterB') && scheduleSetting('rosterB', true)" rows="4" placeholder="Alice,12345（UID 可省略）"></textarea><span class="operator-hint" aria-live="polite">{{ settingMessages.rosterB || '用户名可省略；只有 UID 时用 UID 作名称' }}</span></label></div>
+            <div><label>左队名称<input v-model="form.a" :readonly="automaticTeamNames" aria-label="左队名称" maxlength="80" required @input="scheduleSetting('a')" @blur="dirtySettings.has('a') && scheduleSetting('a', true)"><span class="operator-hint" aria-live="polite">{{ settingMessages.a || (automaticTeamNames ? '从 tosu 房间左队自动读取' : '') }}</span></label><label>左队名单 · 每行「用户名,UID,tier（可选）」<textarea v-model="form.rosterA" aria-label="左队名单 · 每行「用户名,UID,tier（可选）」" @input="scheduleSetting('rosterA')" @blur="dirtySettings.has('rosterA') && scheduleSetting('rosterA', true)" rows="4" placeholder="Alice,12345,C&#10;Bob,67890,t1"></textarea><span class="operator-hint" aria-live="polite">{{ settingMessages.rosterA || '完整队伍名单；用户名和 UID 可省略，只有 UID 时用 UID 作名称。可选第三列 tier：C/Cap/captain/队长/0 为队长，1–100、t1、tier1 为分档；UID 用于房间匹配高亮。' }}</span></label></div>
+            <div><label>右队名称<input v-model="form.b" :readonly="automaticTeamNames" aria-label="右队名称" maxlength="80" required @input="scheduleSetting('b')" @blur="dirtySettings.has('b') && scheduleSetting('b', true)"><span class="operator-hint" aria-live="polite">{{ settingMessages.b || (automaticTeamNames ? '从 tosu 房间右队自动读取' : '') }}</span></label><label>右队名单 · 每行「用户名,UID,tier（可选）」<textarea v-model="form.rosterB" aria-label="右队名单 · 每行「用户名,UID,tier（可选）」" @input="scheduleSetting('rosterB')" @blur="dirtySettings.has('rosterB') && scheduleSetting('rosterB', true)" rows="4" placeholder="Alice,12345,C&#10;Bob,67890,t1"></textarea><span class="operator-hint" aria-live="polite">{{ settingMessages.rosterB || '完整队伍名单；用户名和 UID 可省略，只有 UID 时用 UID 作名称。可选第三列 tier：C/Cap/captain/队长/0 为队长，1–100、t1、tier1 为分档；UID 用于房间匹配高亮。' }}</span></label></div>
             <label>本场图池 · 每行「标签 谱面ID 标题」<textarea v-model="form.pool" aria-label="本场图池 · 每行「标签 谱面ID 标题」" @input="scheduleSetting('pool')" @blur="dirtySettings.has('pool') && scheduleSetting('pool', true)" rows="7" placeholder="HD2 谱面ID 标题" spellcheck="false"></textarea><span class="operator-hint" aria-live="polite">{{ settingMessages.pool }}</span></label>
           </div><p>文字输入停顿后自动同步；无效内容保留在输入框并显示原因，播出继续使用上一次有效设置。名单与图池修改会标为人工资料。</p>
         </details>
@@ -1013,8 +1023,9 @@ const operationTime = (value: string) => new Date(value).toLocaleTimeString('zh-
               <p>热身仅影响显示，比赛记录与房间观测继续。可在顶部工具栏关闭 Warm-up，或在右侧切换画面。</p>
             </div>
             <div v-else-if="panel === 'waiting'" class="operator-action-stack">
-              <div class="operator-two"><div v-for="team in (['a', 'b'] as const)" :key="team" class="operator-team-status" :data-team="team"><h3>{{ names[team] }}</h3><label class="operator-check"><input type="checkbox" :checked="s.arrived[team]" :disabled="disabled" :data-unavailable="connection !== 'synced'" @change="run('arrival', { team, arrived: !s.arrived[team], ready: false })">已到场</label><label class="operator-check"><input type="checkbox" :checked="s.ready[team]" :disabled="disabled || !s.arrived[team]" :data-unavailable="connection !== 'synced' || !s.arrived[team]" @change="run('arrival', { team, arrived: true, ready: !s.ready[team] })">已就绪</label></div></div>
-              <button class="operator-primary" :disabled="disabled" :data-unavailable="connection !== 'synced'" @click="display('roll')">开始 Roll →</button>
+              <p class="operator-hint">展示完整队伍名单，按 UID 自动高亮 tosu 房间中的选手；未填写 UID 的队员不参与匹配。就绪状态单独由导播确认，不影响名单高亮。</p>
+              <div class="operator-two"><div v-for="team in (['a', 'b'] as const)" :key="team" class="operator-team-status" :data-team="team"><h3>{{ names[team] }}</h3><label class="operator-check"><input type="checkbox" :checked="s.ready[team]" :disabled="disabled" :data-unavailable="connection !== 'synced'" @change="run('ready', { team, ready: ($event.target as HTMLInputElement).checked })">已就绪</label></div></div>
+              <div class="operator-inline"><button @click="openSetupTab('match')">核对队伍名单</button><button class="operator-primary" :disabled="disabled" :data-unavailable="connection !== 'synced'" @click="display('roll')">开始 Roll →</button></div>
             </div>
             <div v-else-if="panel === 'roll'" class="operator-action-stack">
               <div class="operator-two"><label>{{ names.a }} Roll<input v-model="rollForm.a" type="number" min="0" step="1" @input="scheduleSetting('roll-a')" @blur="dirtySettings.has('roll-a') && scheduleSetting('roll-a', true)"></label><label>{{ names.b }} Roll<input v-model="rollForm.b" type="number" min="0" step="1" @input="scheduleSetting('roll-b')" @blur="dirtySettings.has('roll-b') && scheduleSetting('roll-b', true)"></label></div>
