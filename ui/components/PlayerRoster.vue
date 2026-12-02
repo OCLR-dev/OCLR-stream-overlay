@@ -46,7 +46,7 @@ const hideBroken = (event: Event) => {
           <img v-if="player.osuId != null" class="player-avatar" :src="'https://a.ppy.sh/' + player.osuId"
             :alt="displayName(player) + ' 的 osu! 头像'" @error="hideBroken">
           <div class="player-roster-copy">
-            <RosterPlayerName :text="displayName(player)" />
+            <RosterPlayerName class="waiting-player-name" :text="displayName(player)" />
             <TierBadge :tier="player.tier" />
           </div>
         </div>
