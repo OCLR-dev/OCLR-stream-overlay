@@ -16,6 +16,8 @@ const source = computed(() => props.snapshot.live.streaming);
 const currentTask = computed(() => props.snapshot.session.match.provenance === 'oclr-streaming' &&
   props.snapshot.session.match.fixtureId === source.value?.data?.nextFixture?.id);
 const connectionSettings = ref(false);
+const switchDialog = ref<HTMLDialogElement>();
+const switchTarget = ref<{ matchId: string; fixtureId: string; name: string }>();
 function localTime(value: string | null | undefined, date = false) {
   if (!value || !Number.isFinite(Date.parse(value))) return date ? '时间待定' : '尚无更新';
   return new Intl.DateTimeFormat('zh-CN', date ? { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' } :
@@ -32,7 +34,7 @@ const validEdition = computed(() => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(edition.va
 const accessUrl = computed(() => `https://oclr.org/streaming/${validEdition.value ? edition.value : 's11'}`);
 const status = computed(() => ({ ready: '已连接，直播任务自动更新', connecting: '正在读取直播任务', stale: '连接中断，本场记录保留，任务待更新', unauthorized: '授权已失效，请重新登录 OCLR', error: '无法读取此赛季或任务，请重新连接', disconnected: '尚未登录 OCLR 直播授权' }[source.value?.status || 'disconnected']));
 async function act(action: string, extra: Record<string, unknown> = {}) {
-  if (pending.value && action !== 'disconnect') return;
+  if (pending.value && action !== 'disconnect') return false;
   if (action === 'disconnect') stopPopup();
   pendingAction.value = action; pending.value = true; message.value = '';
   const input = tokenInput.value;
@@ -42,8 +44,36 @@ async function act(action: string, extra: Record<string, unknown> = {}) {
   try {
     await streamingRequest(payload);
     message.value = action === 'import' ? '已使用直播任务；请核对阶段、人数和上场名单。' : action === 'disconnect' ? '已断开，本场记录保留；如需撤销凭证，请到网站操作。' : '';
-  } catch (error) { message.value = error instanceof Error ? error.message : '操作失败，请重试'; }
-  finally { pending.value = false; }
+    return true;
+  } catch (error) {
+    message.value = error instanceof Error ? error.message : '操作失败，请重试';
+    return false;
+  } finally { pending.value = false; }
+}
+function useSelectedTask() {
+  const fixture = source.value?.data?.nextFixture;
+  if (!fixture || currentTask.value || props.disabled || pending.value) return;
+  if (!props.snapshot.streamingImportNeedsInitialization) {
+    void act('import');
+    return;
+  }
+  message.value = '';
+  switchTarget.value = {
+    matchId: props.snapshot.session.id,
+    fixtureId: fixture.id,
+    name: fixture.label,
+  };
+  switchDialog.value?.showModal();
+}
+async function confirmSwitch() {
+  const target = switchTarget.value;
+  if (!target || props.disabled || pending.value) return;
+  if (props.snapshot.session.id !== target.matchId || source.value?.status !== 'ready' ||
+      source.value.data?.nextFixture?.id !== target.fixtureId) {
+    message.value = '比赛或所选直播任务已变化，请取消后重新选择。';
+    return;
+  }
+  if (await act('import', { fixtureId: target.fixtureId, confirmedMatchId: target.matchId })) switchDialog.value?.close();
 }
 </script>
 <template>
@@ -74,9 +104,8 @@ async function act(action: string, extra: Record<string, unknown> = {}) {
         <p v-if="source.data?.nextFixture?.exhibition">表演赛 · {{ exhibitionFormat(source.data?.stage?.scoringRules) }}<template v-if="source.data?.stage?.playersPerTeam"> · {{ source.data.stage.playersPerTeam }}v{{ source.data.stage.playersPerTeam }}</template></p>
         <p v-else>{{ source.data?.stage?.roundName || source.data?.nextFixture?.roundName || '阶段待核对' }}</p>
         <p v-if="!source.data?.stage?.scoringRules" class="operator-hint">{{ source.data?.nextFixture?.exhibition ? '赛制待核对，可播出并人工记分。' : '赛制待核对，载入后请检查阶段与人数。' }}</p>
-        <div class="streaming-task-action"><span v-if="currentTask" class="status-good"><Check :size="16" aria-hidden="true" />本场正在使用</span><button v-else class="operator-primary" :disabled="disabled || pending" @click="act('import')">使用所选直播任务<ArrowRight :size="16" aria-hidden="true" /></button><span class="operator-hint">{{ localTime(source.updatedAt) }} 更新</span></div>
+        <div class="streaming-task-action"><span v-if="currentTask" class="status-good"><Check :size="16" aria-hidden="true" />本场正在使用</span><button v-else class="operator-primary" :disabled="disabled || pending" @click="useSelectedTask">使用所选直播任务<ArrowRight :size="16" aria-hidden="true" /></button><span class="operator-hint">{{ localTime(source.updatedAt) }} 更新</span></div>
       </div>
-      <p v-if="!currentTask" class="operator-hint">换场前请在「管理比赛记录」初始化并存档；载入后核对上场名单。</p>
     </template>
     <p v-else-if="source?.status === 'ready'">目前没有已指派且公开的直播任务。</p>
     <div v-if="source?.status === 'ready' && (source.hasMore || source.afterFixtureId)" class="operator-inline">
@@ -84,7 +113,19 @@ async function act(action: string, extra: Record<string, unknown> = {}) {
       <button v-if="source.hasMore" :disabled="disabled || pending" @click="act('page', { afterFixtureId: source.tasks?.at(-1)?.nextFixture.id })">查看更多任务</button>
     </div>
     <p v-if="snapshot.session.match.provenance === 'oclr-streaming' && source?.status !== 'ready'" class="operator-hint">本场使用此前确认的资料；授权来源当前不可用。</p>
-    <p v-if="message" role="status">{{ message }}</p>
+    <p v-if="message && !switchTarget" role="status">{{ message }}</p>
+    <dialog ref="switchDialog" class="operator-initialize-dialog" aria-labelledby="switch-task-title"
+      aria-describedby="switch-task-description" @close="switchTarget = undefined" @cancel="pending && $event.preventDefault()">
+      <form @submit.prevent="confirmSwitch">
+        <h2 id="switch-task-title">初始化本场并换场？</h2>
+        <p id="switch-task-description">当前比赛会先存档，然后初始化并载入「{{ switchTarget?.name }}」。</p>
+        <div class="operator-initialize-actions">
+          <button type="button" autofocus :disabled="pending" @click="switchDialog?.close()">取消</button>
+          <button type="submit" class="operator-primary" :disabled="disabled || pending">{{ pending ? '正在换场…' : '存档并载入' }}</button>
+        </div>
+        <p v-if="message" role="alert">{{ message }}</p>
+      </form>
+    </dialog>
   </section>
 </template>
 

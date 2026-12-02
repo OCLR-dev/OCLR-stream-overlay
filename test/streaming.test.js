@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { StreamingSource, validateStreaming } from '../server/streaming.js';
 import { createOverlayServer, readBoundedJson } from '../server/app.js';
 import { SessionStore } from '../server/session/store.js';
@@ -252,6 +255,61 @@ test('initialize archives match domain and permits explicit next import without 
   await store.command({ id: 'initialize', version: 1, type: 'next-match', payload: {} });
   await store.command(s.importCommand({ id: 'second', version: 2, fixtureId: id(1) }));
   assert.equal(store.state.match.fixtureId, id(1)); assert.ok(store.snapshot().session.canUndo);
+});
+
+test('confirmed task switch archives and imports as one transition, with no reset on rejection', async t => {
+  let selectedFixture = id(1);
+  const { s } = source(async url => {
+    const body = fixture();
+    body.data.nextFixture.id = selectedFixture;
+    return response(new URL(url).search ? empty() : body);
+  });
+  await s.connect({ edition: 's11', token });
+  const dir = await mkdtemp(join(tmpdir(), 'oclr-stream-task-switch-'));
+  const file = join(dir, 'session.json');
+  const store = new SessionStore({ file });
+  t.after(async () => { await store.close(); await rm(dir, { recursive: true, force: true }); });
+  assert.equal(store.snapshot().streamingImportNeedsInitialization, false);
+  await store.command(s.importCommand({ id: 'first', version: 0, fixtureId: selectedFixture }));
+  const before = structuredClone(store.state);
+  assert.equal(store.snapshot().streamingImportNeedsInitialization, true);
+  assert.equal(store.state.match.fixtureId, id(1));
+
+  selectedFixture = id(42);
+  await s.connect({ edition: 's11', token });
+  const useTask = confirmedMatchId => s.importCommand({ id: 'switch', version: before.version, fixtureId: selectedFixture, confirmedMatchId });
+  await assert.rejects(store.command(useTask()), /先初始化并存档/);
+  await assert.rejects(store.command(useTask('previous-match')), /比赛已切换/);
+  const staleVersion = { ...useTask(before.id), version: before.version - 1 };
+  await assert.rejects(store.command(staleVersion), /会话已被其他操作更新/);
+  assert.throws(() => s.importCommand({ fixtureId: id(1), confirmedMatchId: before.id }), /有效的直播任务/);
+  const bad = useTask(before.id);
+  bad.payload.teams = { ...bad.payload.teams, a: { ...bad.payload.teams.a, name: '' } };
+  await assert.rejects(store.command(bad), /双方队名/);
+  assert.deepEqual(store.state, before);
+
+  const archivePath = join(dir, 'archive', `${before.id}-${before.version}.json`);
+  await assert.rejects(readFile(archivePath), { code: 'ENOENT' });
+  const archive = store.archive.bind(store);
+  store.archive = async () => { throw new Error('synthetic archive failure'); };
+  await assert.rejects(store.command(useTask(before.id)), /synthetic archive failure/);
+  assert.deepEqual(store.state, before);
+  store.archive = archive;
+
+  const request = useTask(before.id);
+  await store.command(request);
+  assert.notEqual(store.state.id, before.id);
+  assert.equal(store.state.version, before.version + 1);
+  assert.equal(store.state.match.fixtureId, id(42));
+  assert.equal(store.state.scene, 'waiting');
+  assert.deepEqual(JSON.parse(await readFile(archivePath, 'utf8')), before);
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).match.fixtureId, id(42));
+  await store.command(request);
+  assert.equal(store.state.version, before.version + 1);
+
+  await store.command({ id: 'undo-switch', version: store.state.version, type: 'undo', payload: {} });
+  assert.equal(store.state.id, before.id);
+  assert.deepEqual(store.state.match, before.match);
 });
 
 test('one-time automatic handoff validates state and edition, rejects replay and cancellation', async () => {

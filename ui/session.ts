@@ -67,6 +67,7 @@ export interface RoomReview {
   unavailableReason?: string | null; entryId: string | null; roomLabel: string; preparedLabel: string | null;
 }
 export interface Envelope {
+  streamingImportNeedsInitialization?: boolean;
   roomReview?: RoomReview | null;
   startupChoice?: string | null;
   session: Session; persistence: string;
