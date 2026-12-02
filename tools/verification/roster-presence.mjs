@@ -160,8 +160,13 @@ try {
     const expected = count * (winner ? 1 : 2);
     await until(`document.querySelectorAll('${card}').length === ${expected}`, `Winner ${winner} ${count}: full squad`);
     assert.equal(await evaluate(`document.querySelectorAll('${card}.is-present').length`), winner ? 2 : 4);
-    const aligned = await evaluate(`([...document.querySelectorAll('${card} .roster-player-badge')].every(e=>{const n=e.parentElement.querySelector('.victory-player-name,.victory-dual-name').getBoundingClientRect(),b=e.getBoundingClientRect();return ${count >= 7} ? b.right<=n.left+1 : b.top>=n.bottom-1}))`);
+    const aligned = await evaluate(`([...document.querySelectorAll('${card} .roster-player-badge')].every(e=>{const n=e.closest('${card}').querySelector('.roster-player-name').getBoundingClientRect(),b=e.getBoundingClientRect();return b.top>=n.bottom-1}))`);
     assert.ok(aligned, `Winner ${winner} ${count} Tier position`);
+    await until(`([...document.querySelectorAll('${card} .roster-player-name-text')].every(e=>e.getBoundingClientRect().width<=e.parentElement.getBoundingClientRect().width))`, `Winner ${winner} ${count}: complete IDs fit`);
+    if (!winner) {
+      const grids = await evaluate(`([...document.querySelectorAll('.victory-dual-grid')].map(grid=>{const style=getComputedStyle(grid);return {cols:style.gridTemplateColumns.split(' ').length,rows:style.gridTemplateRows.split(' ').length}}))`);
+      assert.deepEqual(grids, Array(2).fill({ cols: 2, rows: Math.max(4, Math.ceil(count / 2)) }));
+    }
     const overflow = await evaluate(`([...document.querySelectorAll('${card}')].some(e=>{const r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect();return r.left<p.left-1||r.right>p.right+1||r.top<p.top-1||r.bottom>p.bottom+1||r.bottom>900}))`);
     assert.equal(overflow, false, `Winner ${winner} ${count} stays inside stage`);
     if (count === 20 && winner !== 'b') await shot(`winner-${winner || 'pending'}-${count}.png`);

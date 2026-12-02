@@ -57,7 +57,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <span ref="viewport" class="waiting-player-name" :title="text">
+  <span ref="viewport" class="roster-player-name" :title="text">
     <span ref="label" class="roster-player-name-text">{{ text }}</span>
   </span>
 </template>
