@@ -95,11 +95,11 @@ try {
       const badgeToLeft = scene === 'waiting' && count >= 7;
       const alignments = await evaluate(`([...document.querySelectorAll('${root} .roster-player-badge')].map(e=>{const n=e.parentElement.querySelector('.waiting-player-name').getBoundingClientRect(), b=e.getBoundingClientRect();return {left:b.right<=n.left+1,below:b.top>=n.bottom-1}}))`);
       assert.ok(alignments.every(a => badgeToLeft ? a.left : a.below), `${scene} ${count} Tier position`);
+          await until(`([...document.querySelectorAll('${root} .roster-player-name-text')].every(e=>e.getBoundingClientRect().width<=e.parentElement.getBoundingClientRect().width))`, `${scene} ${count}: complete static IDs fit`);
       if (scene !== 'waiting') {
         const badges = await evaluate(`([...document.querySelectorAll('${root} .player-card .roster-player-badge')].map(e=>{const b=e.getBoundingClientRect(),r=e.closest('.player-card').getBoundingClientRect();return {inside:b.top>=r.top&&b.bottom<=r.bottom,text:e.textContent}}))`);
         assert.ok(badges.every(badge => badge.inside), `${scene} ${count}: second row fits inside the card`);
         assert.equal(badges.filter(badge => badge.text === 'Captain').length, count > 1 ? 2 : 0);
-        await until(`([...document.querySelectorAll('${root} .roster-player-name-text')].every(e=>e.getBoundingClientRect().width<=e.parentElement.getBoundingClientRect().width))`, `${scene} ${count}: complete static IDs fit`);
         if (count === 8) {
           const sizes = await evaluate(`([...document.querySelectorAll('${root} .roster-player-name-text')].map(e=>({long:e.parentElement.title==='Very_Long_Username_名字测试',font:parseFloat(getComputedStyle(e).fontSize),base:parseFloat(getComputedStyle(e.parentElement).fontSize),animation:getComputedStyle(e).animationName})))`);
           assert.ok(sizes.every(name => name.animation === 'none' && (name.long ? name.font < name.base : name.font === name.base)), 'long IDs shrink while short IDs retain the standard size');

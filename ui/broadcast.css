@@ -1565,8 +1565,8 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   min-width: 0;
 }
 .roster-footer .player-roster-copy { align-items: flex-start; }
-.roster-footer .waiting-player-name { font-size: 16px; text-align: left; text-overflow: clip; }
-.roster-player-name { display: block; width: 100%; }
+.roster-footer .waiting-player-name { font-size: 16px; text-align: left; }
+.roster-player-name { display: block; width: 100%; text-overflow: clip; }
 .roster-player-name-text { display: inline-block; letter-spacing: .02em; }
 .roster-footer .player-roster-copy .roster-player-badge { height: 16px; padding: 0 5px; font-size: 11px; }
 /* Presence is per UID in the latest live tosu frame, never team readiness. */

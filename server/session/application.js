@@ -192,12 +192,13 @@ export class SessionApplication {
       }
       if (next !== this.state) {
         // Archive before replacing the match, without exposing local files over HTTP.
-        if (command.type === 'next-match') await this.archive();
+        const switchedMatch = command.type === 'next-match' || (command.type === 'import-streaming' && next.id !== this.state.id);
+        if (switchedMatch) await this.archive();
         const reset = continuity(next) !== continuity(this.state);
         const changedAction = next.action?.id !== this.state.action?.id || next.auto.bp !== this.state.auto.bp;
         const changedResults = next.auto.results !== this.state.auto.results;
         await this.save(next, { allowPickScene: !['undo', 'replay', 'referee-replay', 'resume', 'resolve-incident'].includes(command.type) });
-        if (command.type === 'next-match') this.startupChoice = null;
+        if (switchedMatch) this.startupChoice = null;
         if (command.type === 'set-series' && !next.incident && !next.paused && currentRound(next)?.resultSource === 'series-correction') {
           this.live.note = '系列比分已确认，本图已处理；自动流程等待下一图，无需再单独记胜';
         }

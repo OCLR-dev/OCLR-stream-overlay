@@ -75,6 +75,12 @@ export function restoreAutomation(state) {
 
 export const currentRound = s => s.rounds.find(r => r.id === s.currentRoundId) || null;
 export const entryOf = (s, id) => s.pool.find(e => e.id === id);
+
+export function streamingImportNeedsInitialization(s) {
+  return !(!s.match.fixtureId && !s.pool.length && !s.rounds.length && !s.bpHistory?.length && !s.action && !s.queue.length &&
+    s.phase === 'arrival' && s.scene === 'waiting' && !s.paused && !s.incident && s.roll.a === null && s.roll.b === null && !s.roll.winner && !s.roll.pickFirst && !s.roll.banFirst &&
+    !s.poolMarks?.length && SIDES.every(t => !s.bans[t].some(Boolean) && seriesOf(s)[t] === 0));
+}
 const domain = s => ({ warmup: false, poolMarks: [], poolChoice: null, ...Object.fromEntries(Object.entries(s).filter(([key]) => !['version', 'history', 'undo', 'commandIds'].includes(key))) });
 
 function holdRound(s, kind, reason, source = 'manual') {
@@ -765,10 +771,11 @@ function applyCommand(s, command) {
       return built ? '已同步 Roll，按独立先 Ban / 先 Pick 自动建立 BP 当前动作与后续顺序' : '已同步 Roll 点数与先手，保留当前局、BP 和比分；后续有误可在手动调整中修正';
     }
     case 'import-streaming': {
-      requireValue(!s.match.fixtureId && !s.pool.length && !s.rounds.length && !s.bpHistory?.length && !s.action && !s.queue.length &&
-        s.phase === 'arrival' && s.scene === 'waiting' && !s.paused && !s.incident && s.roll.a === null && s.roll.b === null && !s.roll.winner && !s.roll.pickFirst && !s.roll.banFirst &&
-        !s.poolMarks?.length && SIDES.every(t => !s.bans[t].some(Boolean) && seriesOf(s)[t] === 0),
-      '请先初始化并存档本场，再使用下一场资料');
+      requireValue(p.confirmedMatchId === undefined || p.confirmedMatchId === s.id, '比赛已切换，请重新确认后再载入直播任务');
+      if (streamingImportNeedsInitialization(s)) {
+        requireValue(p.confirmedMatchId === s.id, '请先初始化并存档本场，再使用下一场资料');
+        applyCommand(s, { type: 'next-match' });
+      }
       p.source = s.match.source; p.stage ??= s.match.stage; p.mode ??= s.match.mode;
     } // fall through: same validated setup transition, guarded atomically above
     case 'update-setup':

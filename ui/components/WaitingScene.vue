@@ -5,6 +5,7 @@ import { useOverlay } from '../useOverlay';
 import { modColorStyle } from '../modColors';
 import type { RosterMember, Team } from '../model';
 import { tierLabel } from '../rosterDisplay';
+import RosterPlayerName from './RosterPlayerName.vue';
 import TierBadge from './TierBadge.vue';
 
 const { state, view } = useOverlay();
@@ -120,7 +121,7 @@ const poolGroups = computed(() => {
                   </div>
                   <div class="waiting-player-copy">
                     <div class="waiting-player-name-row">
-                      <p class="waiting-player-name" :title="displayName(player)">{{ displayName(player) }}</p>
+                      <RosterPlayerName class="waiting-player-name" :text="displayName(player)" />
                       <TierBadge :tier="player.tier" />
                     </div>
                     <div class="waiting-player-meta">
@@ -206,7 +207,7 @@ const poolGroups = computed(() => {
                   </div>
                   <div class="waiting-player-copy">
                     <div class="waiting-player-name-row">
-                      <p class="waiting-player-name" :title="displayName(player)">{{ displayName(player) }}</p>
+                      <RosterPlayerName class="waiting-player-name" :text="displayName(player)" />
                       <TierBadge :tier="player.tier" />
                     </div>
                     <div class="waiting-player-meta">

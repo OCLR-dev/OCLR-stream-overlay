@@ -220,6 +220,7 @@ export class StreamingSource {
       return { ...team, ...(registeredRoster ? { registeredRoster } : {}) };
     };
     return { id: input.id, version: input.version, type: 'import-streaming', payload: {
+      confirmedMatchId: input.confirmedMatchId,
       title: `${edition.toUpperCase()} · ${f.label}`.slice(0,160), edition, fixtureId: f.id, roundName: data.stage?.roundName || f.roundName,
       mode: players ? `${players}v${players}` : null, poolId: data.mappools[0]?.id || null, provenance: 'oclr-streaming',
       teams: { a: withRegisteredRoster(f.home), b: withRegisteredRoster(f.away) },
