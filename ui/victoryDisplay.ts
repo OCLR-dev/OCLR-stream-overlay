@@ -5,7 +5,6 @@ import { formatTeamScore } from './scoreFormat.ts';
 export type DemoWinner = 'pending' | 'a' | 'b' | 'draw';
 
 export type HeroRosterDensity = 'hero-wide' | 'hero-row' | 'grid-4' | 'grid-6' | 'grid-ultra';
-export type DualRosterDensity = 'dual-2x2' | 'dual-3x2' | 'dual-4x2' | 'dual-dense' | 'dual-ultra';
 
 export interface VictoryRecapItem {
   id: string;
@@ -144,12 +143,8 @@ export function heroRosterDensity(count: number): HeroRosterDensity {
   return 'grid-ultra';
 }
 
-export function dualRosterDensity(count: number): DualRosterDensity {
-  if (count <= 4) return 'dual-2x2';
-  if (count <= 6) return 'dual-3x2';
-  if (count <= 8) return 'dual-4x2';
-  if (count <= 12) return 'dual-dense';
-  return 'dual-ultra';
+export function dualRosterRows(redCount: number, blueCount: number) {
+  return Math.max(4, Math.ceil(Math.max(redCount, blueCount) / 2));
 }
 
 export function recapStripDensity(count: number): 'spacious' | 'compact' | 'ultra' | 'dense' {

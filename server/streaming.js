@@ -205,6 +205,7 @@ export class StreamingSource {
       tiedMapPolicy: data.stage?.tiedMapPolicy ?? null, autoResults: data.stage?.autoResults ?? false,
     } : null;
     return { id: input.id, version: input.version, type: 'import-streaming', payload: {
+      confirmedMatchId: input.confirmedMatchId,
       title: `${edition.toUpperCase()} · ${f.label}`.slice(0,160), edition, fixtureId: f.id,
       mode: players ? `${players}v${players}` : null, poolId: data.mappools[0]?.id || null, provenance: 'oclr-streaming', teams: { a: f.home, b: f.away },
       pool: data.mappools[0]?.entries || [], stage: exhibition ? 'exhibition' : rules ? rules.wins === 7 ? 'final' : data.stage.kind === 'group' ? 'group' : 'elimination' : null,

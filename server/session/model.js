@@ -82,6 +82,12 @@ export function newCustomSession(options = {}) {
 
 export const currentRound = s => s.rounds.find(r => r.id === s.currentRoundId) || null;
 export const entryOf = (s, id) => s.pool.find(e => e.id === id);
+
+export function streamingImportNeedsInitialization(s) {
+  return !(!s.match.fixtureId && !s.pool.length && !s.rounds.length && !s.bpHistory?.length && !s.action && !s.queue.length &&
+    s.phase === 'arrival' && s.scene === 'waiting' && !s.paused && !s.incident && s.roll.a === null && s.roll.b === null && !s.roll.winner && !s.roll.pickFirst && !s.roll.banFirst &&
+    !s.poolMarks?.length && SIDES.every(t => !s.bans[t].some(Boolean) && seriesOf(s)[t] === 0));
+}
 const domain = s => ({ warmup: false, poolMarks: [], poolChoice: null, ...Object.fromEntries(Object.entries(s).filter(([key]) => !['version', 'history', 'undo', 'commandIds'].includes(key))) });
 
 function holdRound(s, kind, reason, source = 'manual') {
@@ -883,10 +889,11 @@ function applyCommand(s, command) {
     }
     case 'import-streaming': {
       requireValue(!s.match.custom, '自定义赛事不接入 OCLR 直播任务');
-      requireValue(!s.match.fixtureId && !s.pool.length && !s.rounds.length && !s.bpHistory?.length && !s.action && !s.queue.length &&
-        s.phase === 'arrival' && s.scene === 'waiting' && !s.paused && !s.incident && s.roll.a === null && s.roll.b === null && !s.roll.winner && !s.roll.pickFirst && !s.roll.banFirst &&
-        !s.poolMarks?.length && SIDES.every(t => !s.bans[t].some(Boolean) && seriesOf(s)[t] === 0),
-      '请先初始化并存档本场，再使用下一场资料');
+      requireValue(p.confirmedMatchId === undefined || p.confirmedMatchId === s.id, '比赛已切换，请重新确认后再载入直播任务');
+      if (streamingImportNeedsInitialization(s)) {
+        requireValue(p.confirmedMatchId === s.id, '请先初始化并存档本场，再使用下一场资料');
+        applyCommand(s, { type: 'next-match' });
+      }
       p.source = s.match.source; p.stage ??= s.match.stage; p.mode ??= s.match.mode;
     } // fall through: same validated setup transition, guarded atomically above
     case 'update-setup':

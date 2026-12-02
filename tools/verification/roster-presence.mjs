@@ -15,7 +15,7 @@ const out = await mkdtemp(join(await realpath(tmpdir()), 'oclr-custom-roster-che
 console.log('Writing browser results to', out);
 const store = new SessionStore({ state: newCustomSession() });
 const command = (type, payload = {}) => store.command({ id: crypto.randomUUID(), version: store.state.version, type, payload });
-const roster = (count, offset = 0) => Array.from({ length: count }, (_, i) => ({ name: i === 1 ? 'Very_Long_Username_名字测试' : `选手 ${i + 1}`, osuId: 1000 + offset + i, tier: i === count - 1 ? 100 : i }));
+const roster = (count, offset = 0) => Array.from({ length: count }, (_, i) => ({ name: i === 1 ? 'WWWWWWWWWWWWWWW' : `选手 ${i + 1}`, osuId: 1000 + offset + i, tier: i === count - 1 ? 100 : i }));
 const teams = count => ({ a: { id: 'synthetic-a', name: '合成红队 · 完整名单测试', roster: roster(count) }, b: { id: 'synthetic-b', name: '合成蓝队', roster: roster(count, 100) } });
 await command('continue-match', { startupChoice: store.startupChoice });
 await command('setting', { field: 'title', value: '合成名单回归 · 非真实赛事' });
@@ -100,20 +100,37 @@ try {
       assert.equal(await evaluate(`document.querySelectorAll('${root} ${card}.is-present').length`), capturedMembers);
       const overflow = await evaluate(`([...document.querySelectorAll('${root} ${card}')].filter(e=>{const r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect();return r.left<p.left-1||r.right>p.right+1||r.top<p.top-1||r.bottom>p.bottom+1||r.height<10}).length)`);
       assert.equal(overflow, 0, `${scene} ${count} cards remain inside roster bounds`);
-      const alignments = await evaluate(`([...document.querySelectorAll('${root} .roster-player-badge')].map(e=>{const n=e.parentElement.querySelector('.waiting-player-name').getBoundingClientRect(), b=e.getBoundingClientRect();return {left:b.right<=n.left+1,below:b.top>=n.bottom-1}}))`);
-      assert.ok(alignments.every(a => count >= 7 ? a.left : a.below), `${scene} ${count} Tier position`);
-      if (scene !== 'waiting') {
+      if (scene === 'waiting') {
+        const badges = await evaluate(`([...document.querySelectorAll('${root} .waiting-player-meta .roster-player-badge')].map(badge=>{
+          const card=badge.closest('.waiting-player-card'), name=card.querySelector('.waiting-player-name').getBoundingClientRect(),
+            meta=badge.parentElement.getBoundingClientRect(), bounds=card.getBoundingClientRect();
+          return {below:meta.top>=name.bottom-1,inside:meta.bottom<=bounds.bottom+1};
+        }))`);
+        assert.equal(badges.length, count * 2);
+        assert.ok(badges.every(badge=>badge.below&&badge.inside), `${scene} ${count}: Captain/Tier is on the second line`);
+      } else {
+        const cards = await evaluate(`([...document.querySelectorAll('${root} .player-card')].map(card=>{
+          const name=card.querySelector('.player-roster-id'),text=name.firstElementChild,top=card.querySelector('.player-roster-top'),
+            badge=top.querySelector('.roster-player-badge'),avatar=top.querySelector('.player-avatar');
+          const bounds=card.getBoundingClientRect(),r=name.getBoundingClientRect(),a=avatar.getBoundingClientRect(),b=badge?.getBoundingClientRect();
+          return {font:getComputedStyle(text).fontSize,text:text.textContent,full:text.getBoundingClientRect().width<=r.width,
+            secondRow:a.bottom<=r.top&&(!b||(b.bottom<=r.top&&a.right<=b.left)),
+            inside:a.top>=bounds.top&&r.bottom<=bounds.bottom,captain:badge?.textContent==='Captain'};
+        }))`);
+        assert.ok(cards.every(card => card.font === '12px' && card.full && card.secondRow && card.inside), `${scene} ${count}: avatar and Tier above a full, fixed-size ID`);
+        assert.equal(cards.filter(card => card.captain).length, count > 1 ? 2 : 0);
+        if (count > 1) assert.equal(cards.filter(card => card.text === 'WWWWWWWWWWWWWWW').length, 2);
         assert.equal(await evaluate(`document.querySelector('${root} .roster-grid').dataset.layout`), count <= 4 ? 'cards' : 'strips');
         if (count <= 4) {
-          const geometry = await evaluate(`([...document.querySelectorAll('${root} .player-card')].map(e=>{const r=e.getBoundingClientRect(),a=e.querySelector('.player-avatar').getBoundingClientRect(),n=e.querySelector('.waiting-player-name').getBoundingClientRect();return {square:Math.abs(r.width-r.height)<1,limited:r.width<=128.1,gap:n.top-a.bottom,centered:Math.abs(a.x+a.width/2-r.x-r.width/2)<1}}))`);
-          assert.ok(geometry.every(g => g.square && g.limited && Math.abs(g.gap-8)<1 && g.centered), `${scene} ${count}: square cards up to 128px, centered avatars with 8px text gap`);
+          const geometry = await evaluate(`([...document.querySelectorAll('${root} .player-card')].map(e=>{const r=e.getBoundingClientRect(),a=e.querySelector('.player-avatar').getBoundingClientRect(),n=e.querySelector('.player-roster-id').getBoundingClientRect();return {square:Math.abs(r.width-r.height)<1,limited:r.width<=128.1,gap:n.top-a.bottom,centered:Math.abs(e.querySelector('.player-roster-top').getBoundingClientRect().x+e.querySelector('.player-roster-top').getBoundingClientRect().width/2-r.x-r.width/2)<1}}))`);
+          assert.ok(geometry.every(g => g.square && g.limited && Math.abs(g.gap-8)<1 && g.centered), `${scene} ${count}: square cards up to 128px, centered first row with 8px text gap`);
           const before = await evaluate(`([...document.querySelectorAll('${root} .player-card')].map(e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]}))`);
           await setLive(1, []);
           assert.deepEqual(await evaluate(`([...document.querySelectorAll('${root} .player-card')].map(e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]}))`), before, 'room presence never changes card geometry');
           await setLive(1, clients());
         }
       }
-      report.checks.push({ scene, membersPerTeam: count, capturedMembers, cardsInsideBounds: true, tierAlignment: count >= 7 ? 'left-of-name' : 'below-name' });
+      report.checks.push({ scene, membersPerTeam: count, capturedMembers, cardsInsideBounds: true, tierAlignment: scene === 'waiting' ? 'below-name' : 'above-name' });
       if (smallRosterRun ? scene === 'mappool' && [1, 2, 3, 4, 5, 8].includes(count) : (scene === 'waiting' && [6, 8, 20].includes(count)) || (scene === 'mappool' && [8, 20].includes(count))) await shot(`${scene}-${count}.png`);
     }
   }
@@ -138,7 +155,7 @@ try {
       store.state.scene = 'mappool'; await publish();
       const root = '[data-scene-panel="mappool"]';
       assert.equal(await evaluate(`document.querySelectorAll('${root} .roster-player-badge').length`), 0);
-      assert.ok(await evaluate(`([...document.querySelectorAll('${root} .player-card')].every(e=>{const r=e.getBoundingClientRect(),a=e.querySelector('.player-avatar').getBoundingClientRect(),n=e.querySelector('.waiting-player-name').getBoundingClientRect(),img=e.querySelector('img.player-avatar'),i=img?.getBoundingClientRect();return Math.abs(r.width-r.height)<1&&r.width<=128.1&&a.height>0&&Math.abs(n.top-a.bottom-8)<1&&Math.abs(a.x+a.width/2-r.x-r.width/2)<1&&(!i||(Math.abs(i.x-a.x)<1&&Math.abs(i.y-a.y)<1))}))`), `no Tier ${count}: same 8px text gap, fallback and image share one avatar cell`);
+      assert.ok(await evaluate(`([...document.querySelectorAll('${root} .player-card')].every(e=>{const r=e.getBoundingClientRect(),a=e.querySelector('.player-avatar').getBoundingClientRect(),n=e.querySelector('.player-roster-id').getBoundingClientRect(),img=e.querySelector('img.player-avatar'),i=img?.getBoundingClientRect();return Math.abs(r.width-r.height)<1&&r.width<=128.1&&a.height>0&&Math.abs(n.top-a.bottom-8)<1&&Math.abs(a.x+a.width/2-r.x-r.width/2)<1&&(!i||(Math.abs(i.x-a.x)<1&&Math.abs(i.y-a.y)<1))}))`), `no Tier ${count}: same 8px text gap, fallback and image share one avatar cell`);
       report.checks.push({ scene: 'mappool', membersPerTeam: count, tier: null, avatarTextGap: 8, squareCardsUpTo128px: true, fallbackAndImageShareCell: true });
       if (count === 3) await shot('mappool-3-no-tier.png');
     }
@@ -151,8 +168,12 @@ try {
     const expected = count * (winner ? 1 : 2);
     await until(`document.querySelectorAll('${card}').length === ${expected}`, `Winner ${winner} ${count}: full squad`);
     assert.equal(await evaluate(`document.querySelectorAll('${card}.is-present').length`), winner ? 2 : 4);
-    const aligned = await evaluate(`([...document.querySelectorAll('${card} .roster-player-badge')].every(e=>{const n=e.parentElement.querySelector('.victory-player-name,.victory-dual-name').getBoundingClientRect(),b=e.getBoundingClientRect();return ${count >= 7} ? b.right<=n.left+1 : b.top>=n.bottom-1}))`);
+    const aligned = await evaluate(`([...document.querySelectorAll('${card} .roster-player-badge')].every(e=>{const n=e.closest('${card}').querySelector('.roster-player-name').getBoundingClientRect(),b=e.getBoundingClientRect();return b.top>=n.bottom-1}))`);
     assert.ok(aligned, `Winner ${winner} ${count} Tier position`);
+    if (!winner) {
+      const grids = await evaluate(`([...document.querySelectorAll('.victory-dual-grid')].map(grid=>{const style=getComputedStyle(grid);return {cols:style.gridTemplateColumns.split(' ').length,rows:style.gridTemplateRows.split(' ').length}}))`);
+      assert.deepEqual(grids, Array(2).fill({ cols: 2, rows: Math.max(4, Math.ceil(count / 2)) }));
+    }
     const overflow = await evaluate(`([...document.querySelectorAll('${card}')].some(e=>{const r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect();return r.left<p.left-1||r.right>p.right+1||r.top<p.top-1||r.bottom>p.bottom+1||r.bottom>900}))`);
     assert.equal(overflow, false, `Winner ${winner} ${count} stays inside stage`);
     if (count === 20 && winner !== 'b') await shot(`winner-${winner || 'pending'}-${count}.png`);
@@ -167,7 +188,7 @@ try {
     for (const scene of ['waiting', 'mappool', 'roll', 'victory']) {
       store.state.scene = scene;
       const card = scene === 'waiting' ? '.waiting-player-card' : scene === 'victory' ? '.victory-dual-card' : '.player-card';
-      const readCards = team => evaluate(`([...document.querySelectorAll('[data-scene-panel="${scene}"] ${card}[data-team="${team}"]')].map(e=>({name:e.querySelector('.waiting-player-name,.victory-dual-name').title,uid:e.querySelector('img.player-avatar')?.getAttribute('src').split('/').pop()||null,present:e.classList.contains('is-present'),tier:!!e.querySelector('.roster-player-badge')})))`);
+      const readCards = team => evaluate(`([...document.querySelectorAll('[data-scene-panel="${scene}"] ${card}[data-team="${team}"]')].map(e=>({name:e.querySelector('.waiting-player-name,.victory-dual-name,.player-roster-id').title,uid:e.querySelector('img.player-avatar')?.getAttribute('src').split('/').pop()||null,present:e.classList.contains('is-present'),tier:!!e.querySelector('.roster-player-badge')})))`);
       store.state.match.teams = teams(20);
       await setLive(1, clients());
       for (const [team, offset] of [['a', 0], ['b', 100]]) {

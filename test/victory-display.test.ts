@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildDemoRecapRounds,
   buildRecapRounds,
-  dualRosterDensity,
+  dualRosterRows,
   formatScoreMargin,
   heroRosterDensity,
   isChampionshipRound,
@@ -76,11 +76,10 @@ test('density helpers, headline tiers and demo winner URL state cover boundary s
   assert.equal(heroRosterDensity(12), 'grid-6');
   assert.equal(heroRosterDensity(16), 'grid-ultra');
 
-  assert.equal(dualRosterDensity(4), 'dual-2x2');
-  assert.equal(dualRosterDensity(6), 'dual-3x2');
-  assert.equal(dualRosterDensity(8), 'dual-4x2');
-  assert.equal(dualRosterDensity(10), 'dual-dense');
-  assert.equal(dualRosterDensity(16), 'dual-ultra');
+  assert.equal(dualRosterRows(2, 0), 4);
+  assert.equal(dualRosterRows(8, 8), 4);
+  assert.equal(dualRosterRows(6, 9), 5);
+  assert.equal(dualRosterRows(20, 8), 10);
 
   assert.equal(recapStripDensity(8), 'spacious');
   assert.equal(recapStripDensity(13), 'compact');

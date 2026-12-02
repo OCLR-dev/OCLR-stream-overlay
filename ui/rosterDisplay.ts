@@ -1,8 +1,10 @@
 import type { RosterMember, Team } from './model';
 import type { Envelope, MatchTeam, RoomPlayer } from './session';
 
-export const tierLabel = (tier?: number) => tier === 0 ? 'Captain' : tier == null ? '' : `T${tier}`;
-export const tierTone = (tier?: number) => tier === 0 ? 'captain' : tier === 1 ? 'gold' : tier === 2 ? 'silver' : tier === 3 ? 'bronze' : 'default';
+// Match OCLR-website's DraftTierBadge labels and hue selection.
+const draftTierHues = [220, 165, 215, 282, 43, 338];
+export const tierHue = (tier: number) => draftTierHues[tier] ?? (tier * 137.508) % 360;
+export const tierLabel = (tier?: number) => tier === 0 ? 'Captain' : tier == null ? '' : `Tier ${tier}`;
 const validUid = (id: number | null | undefined): id is number => Number.isSafeInteger(id) && id! > 0;
 
 // Identity observations are useful in Idle as well as Playing. They are not a
