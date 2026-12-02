@@ -812,8 +812,8 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 }
 @media (prefers-reduced-motion: reduce) {
   .scrolling-text.is-scrolling .scrolling-text-track { animation: none; }
-  .scrolling-text[data-scroll-motion='bounce']:not(:where(.shared-output .roster-footer *)) .scrolling-text-track,
-  .scrolling-text[data-scroll-motion='bounce']:not(:where(.shared-output .roster-footer *)) .scrolling-text-copy { display: inline; }
+  .scrolling-text[data-scroll-motion='bounce'] .scrolling-text-track,
+  .scrolling-text[data-scroll-motion='bounce'] .scrolling-text-copy { display: inline; }
 }
 .map-params { grid-column: 2; grid-row: 2; display: flex; align-items: center; gap: 7px; padding: 0 18px 5px; }
 .map-params:not(:has(.map-status-slot)) { justify-content: center; }
@@ -1437,8 +1437,7 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 
 /* Scale avatar and typography smoothly for 7-8, 9-12, and 13-20 player teams. */
 .waiting-roster-grid[data-density='compact'] .waiting-avatar-shell { flex-basis: 64px; width: 64px; height: 64px; }
-.waiting-roster-grid[data-density='compact'] .waiting-player-name,
-.roster-footer .waiting-player-name { font-size: 20px; }
+.waiting-roster-grid[data-density='compact'] .waiting-player-name { font-size: 20px; }
 .waiting-roster-grid[data-density='dense'] .waiting-player-identity { gap: 12px; padding: 8px 14px; }
 .waiting-roster-grid[data-density='dense'] .waiting-avatar-shell { flex-basis: 48px; width: 48px; height: 48px; }
 .waiting-roster-grid[data-density='dense'] .waiting-avatar-shell .player-avatar-fallback { font-size: 20px; }
@@ -1565,12 +1564,10 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   gap: 3px;
   min-width: 0;
 }
-.roster-footer .waiting-player-name { width: 100%; }
-.roster-footer .waiting-player-name.is-scrolling { text-overflow: clip; }
-@media (prefers-reduced-motion: reduce) {
-  .broadcast-canvas:not(.shared-output) .roster-footer .waiting-player-name { text-overflow: ellipsis; }
-}
-
+.roster-footer .player-roster-copy { align-items: flex-start; }
+.roster-footer .waiting-player-name { display: block; width: 100%; font-size: 16px; text-align: left; text-overflow: clip; }
+.roster-player-name-text { display: inline-block; letter-spacing: .02em; }
+.roster-footer .player-roster-copy .roster-player-badge { height: 16px; padding: 0 5px; font-size: 11px; }
 /* Presence is per UID in the latest live tosu frame, never team readiness. */
 :is(.player-card, .waiting-player-card, .victory-player-card, .victory-dual-card)[data-present='false'] {
   border-color: #594468;
@@ -1598,15 +1595,19 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 .waiting-roster-grid:is([data-density='compact'], [data-density='dense'], [data-density='ultra']) .waiting-player-name-row .roster-player-badge { order: -1; }
 .waiting-roster-grid:is([data-density='compact'], [data-density='dense'], [data-density='ultra']) .waiting-player-name { min-width: 0; text-align: left; }
 .waiting-roster-grid:is([data-density='compact'], [data-density='dense'], [data-density='ultra']) .waiting-player-meta { justify-content: flex-start; }
-.roster-grid[data-compact='true'] .player-roster-copy { flex-direction: row; align-items: center; gap: 4px; }
-.roster-grid[data-compact='true'] .player-roster-copy .roster-player-badge { order: -1; height: 18px; padding: 0 4px; font-size: 12px; }
 .roster-grid[data-compact='true'] .player-identity { grid-template-columns: 26px minmax(0, 1fr); gap: 4px; padding-inline: 4px; }
 .roster-grid[data-compact='true'] .player-identity .player-avatar { width: 26px; }
 .roster-grid[data-dense='true'] { gap: 4px; }
 .roster-grid[data-dense='true'] .player-identity { grid-template-columns: 18px minmax(0, 1fr); gap: 3px; }
 .roster-grid[data-dense='true'] .player-identity .player-avatar { width: 18px; border-width: 1px; font-size: 11px; }
-.roster-grid[data-dense='true'] .waiting-player-name { font-size: 12px; }
-.roster-grid[data-dense='true'] .player-roster-copy .roster-player-badge { height: 15px; padding-inline: 2px; font-size: 10px; }
+.roster-footer .roster-grid[data-dense='true'] .player-roster-copy { gap: 1px; }
+.roster-footer .roster-grid[data-dense='true'] .waiting-player-name { font-size: 12px; line-height: 1; }
+.roster-footer .roster-grid[data-dense='true'] .player-roster-copy .roster-player-badge { height: 11px; padding-inline: 3px; font-size: 9px; }
+/* Five rows share the same footer height, so both text lines must fit a shorter card. */
+.roster-footer .roster-grid[data-rows='5'] { gap: 3px; }
+.roster-footer .roster-grid[data-rows='5'] .player-roster-copy { gap: 0; }
+.roster-footer .roster-grid[data-rows='5'] .waiting-player-name { font-size: 10px; }
+.roster-footer .roster-grid[data-rows='5'] .player-roster-copy .roster-player-badge { height: 9px; font-size: 8px; }
 /* Small squads return to portrait cards, without changing the footer or chat
    footprint. Each team chooses independently; room presence only changes tint. */
 .roster-footer .roster-grid[data-layout='cards'] {
@@ -1642,11 +1643,12 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 }
 .roster-footer .roster-grid[data-layout='cards'] .player-roster-copy {
   grid-area: 2 / 1;
+  align-items: center;
   width: 100%;
   gap: 3px;
 }
-.roster-footer .roster-grid[data-layout='cards'] .waiting-player-name { font-size: 16px; text-align: center; }
-.roster-footer .roster-grid[data-layout='cards'] .roster-player-badge { height: 18px; padding: 0 6px; font-size: 12px; }
+.roster-footer .roster-grid[data-layout='cards'] .waiting-player-name { font-size: 15px; text-align: center; }
+.roster-footer .roster-grid[data-layout='cards'] .player-roster-copy .roster-player-badge { height: 18px; padding: 0 6px; font-size: 12px; }
 
 /* Waiting match format, observed presence, and independent readiness. */
 .readiness-column {
@@ -3001,10 +3003,6 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 .map-confirmation > span { overflow: hidden; font-size: 14px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) {
   .broadcast-canvas *, .broadcast-canvas *::before, .broadcast-canvas *::after, .broadcast-canvas::before { animation: none !important; transition: none !important; }
-  /* On air, the roster marquee reveals the rest of a clipped player ID. */
-  .shared-output .roster-footer .scrolling-text[data-scroll-motion='bounce'].is-scrolling .scrolling-text-track {
-    animation: scrolling-text-bounce var(--scrolling-text-duration, 5s) ease-in-out infinite !important;
-  }
 }
 
 /* Corner badges reserve title space only where short cards share their row. */
