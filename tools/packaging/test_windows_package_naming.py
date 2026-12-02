@@ -4,7 +4,8 @@ import tempfile
 import unittest
 import zipfile
 
-from build_windows import update_metadata, write_package_zip
+from build_windows import ROOT, update_metadata, write_package_zip
+from render_windows_guide import write_windows_guide
 
 
 class WindowsPackageNamingTest(unittest.TestCase):
@@ -39,3 +40,17 @@ class WindowsPackageNamingTest(unittest.TestCase):
                     archive.with_suffix('.zip.sha256').read_bytes(),
                     f'{checksum}  {archive.name}\n'.encode('ascii'),
                 )
+
+    def test_renders_the_shipping_guide_with_tables_and_working_links(self):
+        source = ROOT / 'docs/windows-portable.md'
+        source_url = 'https://github.com/OCLR-dev/OCLR-stream-overlay/blob/main/docs/windows-portable.md'
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / '使用说明.html'
+            write_windows_guide(source, destination, source_url)
+            page = destination.read_text(encoding='utf-8')
+
+        self.assertIn('<meta charset="utf-8">', page)
+        self.assertIn('<table>', page)
+        self.assertIn('<h1 id=', page)
+        self.assertIn('href="#6-图池-showcase-演示"', page)
+        self.assertIn('id="6-图池-showcase-演示"', page)

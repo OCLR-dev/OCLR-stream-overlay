@@ -10,6 +10,7 @@ import subprocess
 import urllib.request
 import zipfile
 from bundle_tosu import bundle_tosu
+from render_windows_guide import write_windows_guide
 from tourney_skin import SKIN_SOURCE, write_tourney_skin
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -107,7 +108,10 @@ def main():
     flags = f'-H=windowsgui -s -w -X main.buildID={build} -X main.portableMarkerDigest={sha(marker)}'
     subprocess.run([args.go, 'build', '-mod=readonly', '-tags', 'desktop,production', '-trimpath', '-ldflags', flags,
                     '-o', str(stage / 'OCLR.exe'), '.'], cwd=ROOT / 'tools/windows-launcher', env=env, check=True)
-    shutil.copyfile(ROOT / 'docs/windows-portable.md', stage / '使用说明.txt')
+    guide_source = ROOT / 'docs/windows-portable.md'
+    shutil.copyfile(guide_source, stage / '使用说明.txt')
+    write_windows_guide(guide_source, stage / '使用说明.html',
+                        f'https://github.com/OCLR-dev/OCLR-stream-overlay/blob/main/docs/{guide_source.name}')
     shutil.copyfile(ROOT / 'docs/verification/desktop-control/README.md', stage / '验证状态.txt')
     shutil.copyfile(ROOT / 'LICENSE', stage / 'LICENSE')
     shutil.copyfile(ROOT / 'THIRD_PARTY_NOTICES.md', stage / 'THIRD_PARTY_NOTICES.md')
@@ -138,7 +142,8 @@ def main():
                    p.name.upper().startswith(('LICENSE', 'COPYING', 'NOTICE'))]
         if not notices:
             raise RuntimeError(f"Missing license for {module['Path']}")
-        target = license_dir / 'go' / module['Path'].replace('/', '_')
+        # The installed Windows updater rejects tildes in ZIP member names.
+        target = license_dir / 'go' / module['Path'].replace('/', '_').replace('~', '%7E')
         target.mkdir(parents=True)
         for notice in notices:
             shutil.copyfile(notice, target / notice.name)
