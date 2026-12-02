@@ -199,3 +199,27 @@ func TestUpdateHandoffRechecksConfirmedPayload(t *testing.T) {
 		t.Fatal("accepted a changed staged executable")
 	}
 }
+
+func TestBuiltPortableUpdateArchive(t *testing.T) {
+	archivePath := os.Getenv("OCLR_VERIFY_UPDATE_ZIP")
+	if archivePath == "" {
+		t.Skip("set OCLR_VERIFY_UPDATE_ZIP to verify a built Windows ZIP")
+	}
+	archive, err := zip.OpenReader(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	target, err := archiveUpdateTarget(&archive.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := &preparedUpdate{target: target}
+	staging := t.TempDir()
+	if err := update.stageFiles(staging, &archive.Reader); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(staging, "使用说明.html")); err != nil {
+		t.Fatal(err)
+	}
+}
