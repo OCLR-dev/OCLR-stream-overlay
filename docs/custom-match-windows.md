@@ -66,6 +66,7 @@
 维护者可在具备 Node.js、Python 和 Go 的环境打包。分发给直播员时指定版本，并将生成的 ZIP 和 `.zip.sha256` 一起提供。发布下一次更新时递增 `--version`，或在同一版本下递增 `--build-number`。
 
 ```sh
+python -m pip install -r tools/packaging/requirements.txt
 python tools/packaging/build_windows.py --custom-match --version 0.1.0 --build-number 1
 ```
 

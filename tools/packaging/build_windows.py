@@ -10,6 +10,7 @@ import subprocess
 import urllib.request
 import zipfile
 from bundle_tosu import bundle_tosu
+from render_windows_guide import write_windows_guide
 from tourney_skin import SKIN_SOURCE, write_tourney_skin
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -139,7 +140,11 @@ def main():
         executable = 'OCLR-Custom-Match.exe'
     subprocess.run([args.go, 'build', '-mod=readonly', '-tags', 'desktop,production', '-trimpath', '-ldflags', flags,
                     '-o', str(stage / executable), '.'], cwd=launcher_dir, env=env, check=True)
-    shutil.copyfile(ROOT / ('docs/custom-match-windows.md' if custom else 'docs/windows-portable.md'), stage / '使用说明.txt')
+    guide_source = ROOT / 'docs' / ('custom-match-windows.md' if custom else 'windows-portable.md')
+    guide_branch = 'test/custom-match' if custom else 'main'
+    shutil.copyfile(guide_source, stage / '使用说明.txt')
+    write_windows_guide(guide_source, stage / '使用说明.html',
+                        f'https://github.com/OCLR-dev/OCLR-stream-overlay/blob/{guide_branch}/docs/{guide_source.name}')
     verification = args.verification_file
     if not verification and not custom:
         verification = ROOT / 'docs/verification/windows-portable/README.md'
@@ -180,7 +185,8 @@ def main():
                    p.name.upper().startswith(('LICENSE', 'COPYING', 'NOTICE'))]
         if not notices:
             raise RuntimeError(f"Missing license for {module['Path']}")
-        target = license_dir / 'go' / module['Path'].replace('/', '_')
+        # The installed Windows updater rejects tildes in ZIP member names.
+        target = license_dir / 'go' / module['Path'].replace('/', '_').replace('~', '%7E')
         target.mkdir(parents=True)
         for notice in notices:
             shutil.copyfile(notice, target / notice.name)
