@@ -1361,6 +1361,7 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 .waiting-player-meta {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   min-width: 0;
 }
@@ -1396,6 +1397,7 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 .waiting-player-uid.is-muted { color: var(--muted); font-family: var(--sans); }
 .waiting-player-name {
   margin: 0;
+  text-align: center;
   overflow: hidden;
   color: #ffffff;
   font-size: 22px;
@@ -1432,7 +1434,6 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   padding-top: 12px;
   border-top: 1px solid color-mix(in srgb, var(--team-tint) 36%, rgba(255, 255, 255, 0.14));
 }
-.waiting-roster-grid[data-density='hero'] .waiting-player-meta { justify-content: center; }
 .waiting-roster-grid[data-density='hero'] .waiting-player-name { width: 100%; font-size: 23px; }
 
 /* Scale avatar and typography smoothly for 7-8, 9-12, and 13-20 player teams. */
@@ -1609,11 +1610,6 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 .roster-player-badge[data-tier-tone='gold'] { --tier-color: #f5ce71; }
 .roster-player-badge[data-tier-tone='silver'] { --tier-color: #d0d9e7; }
 .roster-player-badge[data-tier-tone='bronze'] { --tier-color: #dba078; }
-.waiting-player-name-row { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; width: 100%; }
-.waiting-player-name-row .waiting-player-name { max-width: 100%; text-align: center; }
-.waiting-player-meta { justify-content: center; }
-.waiting-roster-grid:is([data-density='compact'], [data-density='dense'], [data-density='ultra']) .waiting-player-name-row { flex-direction: row; gap: 7px; }
-.waiting-roster-grid:is([data-density='compact'], [data-density='dense'], [data-density='ultra']) .waiting-player-name-row .roster-player-badge { order: -1; }
 .waiting-roster-grid:is([data-density='compact'], [data-density='dense'], [data-density='ultra']) .waiting-player-name { min-width: 0; text-align: left; }
 .waiting-roster-grid:is([data-density='compact'], [data-density='dense'], [data-density='ultra']) .waiting-player-meta { justify-content: flex-start; }
 .roster-footer .roster-grid[data-dense='true'] { gap: 3px; }

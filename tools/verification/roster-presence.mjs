@@ -92,10 +92,14 @@ try {
       assert.equal(await evaluate(`document.querySelectorAll('${root} ${card}.is-present').length`), capturedMembers);
       const overflow = await evaluate(`([...document.querySelectorAll('${root} ${card}')].filter(e=>{const r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect();return r.left<p.left-1||r.right>p.right+1||r.top<p.top-1||r.bottom>p.bottom+1||r.height<10}).length)`);
       assert.equal(overflow, 0, `${scene} ${count} cards remain inside roster bounds`);
-      const badgeToLeft = scene === 'waiting' && count >= 7;
       if (scene === 'waiting') {
-        const alignments = await evaluate(`([...document.querySelectorAll('${root} .roster-player-badge')].map(e=>{const n=e.parentElement.querySelector('.waiting-player-name').getBoundingClientRect(),b=e.getBoundingClientRect();return {left:b.right<=n.left+1,below:b.top>=n.bottom-1}}))`);
-        assert.ok(alignments.every(a => badgeToLeft ? a.left : a.below), `${scene} ${count} Tier position`);
+        const badges = await evaluate(`([...document.querySelectorAll('${root} .waiting-player-meta .roster-player-badge')].map(badge=>{
+          const card=badge.closest('.waiting-player-card'), name=card.querySelector('.waiting-player-name').getBoundingClientRect(),
+            meta=badge.parentElement.getBoundingClientRect(), bounds=card.getBoundingClientRect();
+          return {below:meta.top>=name.bottom-1,inside:meta.bottom<=bounds.bottom+1};
+        }))`);
+        assert.equal(badges.length, count * 2);
+        assert.ok(badges.every(badge=>badge.below&&badge.inside), `${scene} ${count}: Captain/Tier is on the second line`);
       } else {
         const cards = await evaluate(`([...document.querySelectorAll('${root} .player-card')].map(card=>{
           const name=card.querySelector('.player-roster-id'),text=name.firstElementChild,top=card.querySelector('.player-roster-top'),
@@ -118,7 +122,7 @@ try {
           await setLive(1, clients());
         }
       }
-      report.checks.push({ scene, membersPerTeam: count, capturedMembers, cardsInsideBounds: true, tierAlignment: scene !== 'waiting' ? 'above-name' : badgeToLeft ? 'left-of-name' : 'below-name' });
+      report.checks.push({ scene, membersPerTeam: count, capturedMembers, cardsInsideBounds: true, tierAlignment: scene === 'waiting' ? 'below-name' : 'above-name' });
       if (smallRosterRun ? scene === 'mappool' && [1, 2, 3, 4, 5, 8].includes(count) : (scene === 'waiting' && [6, 8, 20].includes(count)) || (scene === 'mappool' && [8, 20].includes(count))) await shot(`${scene}-${count}.png`);
     }
   }

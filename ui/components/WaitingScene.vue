@@ -120,11 +120,9 @@ const poolGroups = computed(() => {
                       :alt="`${displayName(player)} 的 osu! 头像`" @error="hideBroken">
                   </div>
                   <div class="waiting-player-copy">
-                    <div class="waiting-player-name-row">
-                      <RosterPlayerName class="waiting-player-name" :text="displayName(player)" />
+                    <RosterPlayerName class="waiting-player-name" :text="displayName(player)" />
+                    <div v-if="player.tier != null || player.osuId != null || player.placeholder" class="waiting-player-meta">
                       <TierBadge :tier="player.tier" />
-                    </div>
-                    <div class="waiting-player-meta">
                       <span v-if="player.osuId != null" class="waiting-player-uid">UID {{ player.osuId }}</span>
                       <span v-else-if="player.placeholder" class="waiting-player-uid is-muted">待录入</span>
                     </div>
@@ -206,11 +204,9 @@ const poolGroups = computed(() => {
                       :alt="`${displayName(player)} 的 osu! 头像`" @error="hideBroken">
                   </div>
                   <div class="waiting-player-copy">
-                    <div class="waiting-player-name-row">
-                      <RosterPlayerName class="waiting-player-name" :text="displayName(player)" />
+                    <RosterPlayerName class="waiting-player-name" :text="displayName(player)" />
+                    <div v-if="player.tier != null || player.osuId != null || player.placeholder" class="waiting-player-meta">
                       <TierBadge :tier="player.tier" />
-                    </div>
-                    <div class="waiting-player-meta">
                       <span v-if="player.osuId != null" class="waiting-player-uid">UID {{ player.osuId }}</span>
                       <span v-else-if="player.placeholder" class="waiting-player-uid is-muted">待录入</span>
                     </div>
