@@ -107,7 +107,9 @@ def main():
     env.setdefault('GOCACHE', str(out / '.go-cache'))
     flags = f'-H=windowsgui -s -w -X main.buildID={build} -X main.portableMarkerDigest={sha(marker)}'
     subprocess.run([args.go, 'build', '-mod=readonly', '-tags', 'desktop,production', '-trimpath', '-ldflags', flags,
-                    '-o', str(stage / 'OCLR.exe'), '.'], cwd=ROOT / 'tools/windows-launcher', env=env, check=True)
+                    '-o', str(stage / 'OCLR Stream.exe'), '.'], cwd=ROOT / 'tools/windows-launcher', env=env, check=True)
+    # Released updaters use this filename to validate, install and relaunch the package.
+    shutil.copyfile(stage / 'OCLR Stream.exe', stage / 'OCLR.exe')
     guide_source = ROOT / 'docs/windows-portable.md'
     shutil.copyfile(guide_source, stage / '使用说明.txt')
     write_windows_guide(guide_source, stage / '使用说明.html',

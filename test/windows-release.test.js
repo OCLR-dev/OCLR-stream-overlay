@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { windowsReleaseVersion } from '../.github/scripts/windows-release-version.mjs';
+import { windowsReleaseReplacement, windowsReleaseVersion } from '../.github/scripts/windows-release-version.mjs';
 
 test('Windows versions follow selected releases rather than main commit count, and retries reuse their original tag', async t => {
   const cwd = await mkdtemp(join(tmpdir(), 'oclr-release-version-'));
@@ -47,4 +47,15 @@ test('Windows versions follow selected releases rather than main commit count, a
 
   await setVersion('0.3.2');
   assert.equal(windowsReleaseVersion(commit(), cwd), '0.3.2');
+
+  const previous = git('rev-parse', 'v0.2.0');
+  assert.equal(windowsReleaseReplacement(commit(), cwd), null);
+  git('commit', '--allow-empty', '-m', 'Replace selected Windows assets', '-m', `Windows-Republish: v0.2.0 ${previous}`);
+  const replacement = git('rev-parse', 'HEAD');
+  assert.deepEqual(windowsReleaseReplacement(replacement, cwd), { version: '0.2.0', previous });
+  assert.equal(windowsReleaseReplacement(commit(), cwd), null);
+  git('tag', '-f', 'v0.2.0', replacement);
+  assert.deepEqual(windowsReleaseReplacement(replacement, cwd), { version: '0.2.0', previous });
+  git('tag', '-f', 'v0.2.0', 'HEAD');
+  assert.throws(() => windowsReleaseReplacement(replacement, cwd), /tag moved unexpectedly/);
 });

@@ -61,7 +61,7 @@ func readPinnedUpdateTarget(packageDir, exeName, build, digest string) (updateTa
 	if err != nil {
 		return empty, err
 	}
-	if !strings.EqualFold(target.Executable, exeName) {
+	if !strings.EqualFold(target.Executable, updateExecutableName(exeName)) {
 		return empty, errors.New("启动器与已安装的发行版本不符。")
 	}
 	return target, nil

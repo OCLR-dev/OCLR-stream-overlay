@@ -38,6 +38,13 @@ try {
             throw "Installed file checksum mismatch: $file"
         }
     }
+    $startMenu = [Environment]::GetFolderPath('Programs')
+    $shortcutPath = Join-Path $startMenu 'OCLR Stream.lnk'
+    if (-not (Test-Path -LiteralPath $shortcutPath)) { throw 'OCLR Stream Start menu shortcut was not created' }
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcutPath)
+    if ($shortcut.TargetPath -ne (Join-Path $installDirectory 'OCLR Stream.exe')) {
+        throw 'OCLR Stream Start menu shortcut targets the wrong executable'
+    }
     $data = Join-Path $installDirectory 'OCLR-data'
     New-Item -ItemType Directory -Path $data | Out-Null
     $sentinel = Join-Path $data 'installer-test.txt'
@@ -46,7 +53,9 @@ try {
     $uninstaller = Get-ChildItem -LiteralPath $installDirectory -Filter 'unins*.exe' | Select-Object -First 1
     Invoke-InstallerProcess $uninstaller.FullName $silent
 }
-if ((Test-Path -LiteralPath (Join-Path $installDirectory 'OCLR.exe')) -or
+if ((Test-Path -LiteralPath (Join-Path $installDirectory 'OCLR Stream.exe')) -or
+    (Test-Path -LiteralPath (Join-Path $installDirectory 'OCLR.exe')) -or
+    (Test-Path -LiteralPath $shortcutPath) -or
     (Get-Content -Raw -LiteralPath $sentinel).Trim() -ne 'match data') {
     throw 'Uninstall did not remove the launcher and preserve match data'
 }

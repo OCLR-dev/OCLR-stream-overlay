@@ -22,6 +22,17 @@ type updateTarget struct {
 	BuildNumber                                         int64
 }
 
+const portableLauncherExe = "OCLR Stream.exe"
+const legacyPortableLauncherExe = "OCLR.exe"
+
+// Main packages keep the same updater and journal identity across the filename change.
+func updateExecutableName(name string) string {
+	if strings.EqualFold(name, portableLauncherExe) {
+		return legacyPortableLauncherExe
+	}
+	return name
+}
+
 const updateManifest = "SHA256SUMS.json"
 const updateMarker = "app/portable-build.json"
 const updateUnpackedLimit = 1 << 30
@@ -49,7 +60,7 @@ func decodeUpdateMarker(reader io.Reader, expectedBuild string) (updateTarget, e
 		!updateVersionPattern.MatchString(marker.Version) || marker.BuildNumber < 0 {
 		return result, errors.New("安装包版本或构建识别无效")
 	}
-	exe := "OCLR.exe"
+	exe := legacyPortableLauncherExe
 	switch marker.UpdateChannel {
 	case "stable", "preview":
 		if marker.Label != "OCLR-Windows-x64" {

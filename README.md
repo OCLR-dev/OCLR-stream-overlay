@@ -4,13 +4,13 @@
 
 Windows 桌面端基于 Wails + Vue 构建（需 Microsoft Edge WebView2 Runtime），启动即进入直播控制台，顶部可切换 Showcase、服务、设置、日志和关于；桌面端与浏览器共用本机 Node 服务保存比赛，外部账号授权通过系统浏览器完成。发行包于 `tosu/` 目录内置官方 tosu 正式版与默认配置（端口 `24050`），启动器自动识别包内程序，同时保留有效的自定义路径。[桌面控制台验收](docs/verification/desktop-control/README.md) · [随包 tosu 说明](docs/verification/bundled-tosu/README.md)
 
-Windows 默认将设置和比赛保存在 `%LOCALAPPDATA%\OCLR`。在桌面「设置 → 资料存储」可启用完全便携模式，首次启用会复制现有设置与比赛，后续统一保存在 `OCLR.exe` 同级的 `OCLR-data`。[存储与更新说明](docs/windows-portable.md#资料存储与更新)
+Windows 默认将设置和比赛保存在 `%LOCALAPPDATA%\OCLR`。在桌面「设置 → 资料存储」可启用完全便携模式，首次启用会复制现有设置与比赛，后续统一保存在 `OCLR Stream.exe` 同级的 `OCLR-data`。[存储与更新说明](docs/windows-portable.md#资料存储与更新)
 
 Windows 便携包内含比赛皮肤 `User.osk`。在「服务 → 比赛工具 → osu!Tourney」选择比赛客户端的 `osu!.exe`，点击「安装 Tourney Skin」，即可将皮肤安装到该客户端的 `Skins\User`。
 
 ## 开播
 
-1. 从 [GitHub Releases](https://github.com/OCLR-dev/OCLR-stream-overlay/releases) 下载 `OCLR-Windows-x64-v<版本>.zip`，完整解压后双击 `OCLR.exe` 启动桌面控制台。安装、接线与更新见 [Windows 直播员手册](docs/windows-portable.md)。
+1. 从 [GitHub Releases](https://github.com/OCLR-dev/OCLR-stream-overlay/releases) 下载 `OCLR-Windows-x64-v<版本>.zip`，完整解压后双击 `OCLR Stream.exe` 启动桌面控制台。安装、接线与更新见 [Windows 直播员手册](docs/windows-portable.md)。
 2. 在「比赛配置 → 本场资料」登录 OCLR，预览指派场次并点击「使用所选直播任务」，核对对阵双方、赛制、图池与完整队伍名单。任务会自动导入队伍标识、可用队旗及公开注册名单。等待页、Roll 与图池展示全部成员；Playing 保留游戏捕获、比分和谱面卡片，不额外显示玩家信息。队旗在正方形框内按原比例完整展示。见 [直播任务与表演赛](docs/streaming-api.md)。
 3. 在「游戏数据」确认 tosu 与房间连接，在「OBS」配置比赛场景与弹幕源，并在 OBS 节目画面（Program）与混音器中核对游戏捕获、弹幕和声音。Windows 比赛预设默认启用应用音频源，匹配到唯一的 osu!tourney Client 0 后自动收音。连接 OBS 后，控制台右侧实时显示节目画面、推流与录制状态，并在切至休息场景时提供返场按钮；未连接时显示「Overlay 预览」。
 
