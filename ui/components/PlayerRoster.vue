@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { useOverlay } from '../useOverlay';
 import type { Team } from '../model';
-import ScrollingText from './ScrollingText.vue';
+import RosterPlayerName from './RosterPlayerName.vue';
 import TierBadge from './TierBadge.vue';
 import { tierLabel } from '../rosterDisplay';
 
@@ -25,7 +25,7 @@ const hideBroken = (event: Event) => {
 </script>
 
 <template>
-  <div class="roster-grid" :data-roster="team" :data-layout="cardLayout ? 'cards' : 'strips'" :data-compact="compact" :data-dense="players.length > 8"
+  <div class="roster-grid" :data-roster="team" :data-layout="cardLayout ? 'cards' : 'strips'" :data-compact="compact" :data-dense="players.length > 8" :data-rows="rows"
     :style="{ '--roster-columns': columns, '--roster-rows': rows }"
     :aria-label="view.names[team] + (playing ? ' 当前捕获槽位' : ' 队伍完整名单')">
     <article v-for="player in players" :key="player.id" class="player-card" :class="{ 'is-present': player.present }"
@@ -46,8 +46,8 @@ const hideBroken = (event: Event) => {
           <img v-if="player.osuId != null" class="player-avatar" :src="'https://a.ppy.sh/' + player.osuId"
             :alt="displayName(player) + ' 的 osu! 头像'" @error="hideBroken">
           <div class="player-roster-copy">
-            <ScrollingText class="waiting-player-name" :text="displayName(player)" motion="bounce" :title="displayName(player)" />
-            <TierBadge :tier="player.tier" :compact="compact" />
+            <RosterPlayerName :text="displayName(player)" />
+            <TierBadge :tier="player.tier" />
           </div>
         </div>
       </Transition>
