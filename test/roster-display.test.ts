@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { displayRoster, observedRoomPlayers, playingRoster, rosterMemberPresent, teamRosterSource, tierLabel, tierTone } from '../ui/rosterDisplay.ts';
+import { displayRoster, observedRoomPlayers, playingRoster, rosterMemberPresent, teamRosterSource, tierHue, tierLabel } from '../ui/rosterDisplay.ts';
 import type { Envelope, RoomPlayer } from '../ui/session.ts';
 
 const client = (ipcId: number, osuId: number | null, side: 'left' | 'right', name: string | null = `Live ${osuId}`): RoomPlayer => ({ ipcId, osuId, side, name });
@@ -128,8 +128,11 @@ test('slot side mismatch and duplicate IPC identities remain unknown; live names
 test('Tier labels and colors are metadata, never inferred from slot number or team color', () => {
   assert.equal(tierLabel(), '');
   assert.equal(tierLabel(0), 'Captain');
-  assert.equal(tierLabel(100), 'T100');
-  assert.deepEqual([undefined, 0, 1, 2, 3, 4, 100].map(tierTone), ['default', 'captain', 'gold', 'silver', 'bronze', 'default', 'default']);
+  assert.equal(tierLabel(1), 'Tier 1');
+  assert.equal(tierLabel(100), 'Tier 100');
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(tierHue), [220, 165, 215, 282, 43, 338]);
+  assert.ok(Math.abs(tierHue(6) - 105.048) < 1e-6);
+  assert.ok(Math.abs(tierHue(100) - 70.8) < 1e-6);
 });
 
 test('roster scenes render all members while Playing keeps the original map card without player identities', () => {

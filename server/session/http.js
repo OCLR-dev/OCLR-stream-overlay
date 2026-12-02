@@ -64,6 +64,7 @@ export async function sessionHttp(req, res, url, store) {
   }
   try {
     const command = await body(req);
+    if (command.type === 'import-streaming') throw new Error('请在直播任务列表中载入场次。');
     let snapshot;
     if (command.type === 'load-edition') {
       if (!store.loadEdition) throw new Error('数据适配层尚未启动');

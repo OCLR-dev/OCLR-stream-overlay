@@ -5,6 +5,7 @@ import { useOverlay } from '../useOverlay';
 import { modColorStyle } from '../modColors';
 import type { RosterMember, Team } from '../model';
 import { tierLabel } from '../rosterDisplay';
+import RosterPlayerName from './RosterPlayerName.vue';
 import TierBadge from './TierBadge.vue';
 
 const { state, view } = useOverlay();
@@ -119,11 +120,9 @@ const poolGroups = computed(() => {
                       :alt="`${displayName(player)} 的 osu! 头像`" @error="hideBroken">
                   </div>
                   <div class="waiting-player-copy">
-                    <div class="waiting-player-name-row">
-                      <p class="waiting-player-name" :title="displayName(player)">{{ displayName(player) }}</p>
+                    <RosterPlayerName class="waiting-player-name" :text="displayName(player)" />
+                    <div v-if="player.tier != null || player.osuId != null || player.placeholder" class="waiting-player-meta">
                       <TierBadge :tier="player.tier" />
-                    </div>
-                    <div class="waiting-player-meta">
                       <span v-if="player.osuId != null" class="waiting-player-uid">UID {{ player.osuId }}</span>
                       <span v-else-if="player.placeholder" class="waiting-player-uid is-muted">待录入</span>
                     </div>
@@ -205,11 +204,9 @@ const poolGroups = computed(() => {
                       :alt="`${displayName(player)} 的 osu! 头像`" @error="hideBroken">
                   </div>
                   <div class="waiting-player-copy">
-                    <div class="waiting-player-name-row">
-                      <p class="waiting-player-name" :title="displayName(player)">{{ displayName(player) }}</p>
+                    <RosterPlayerName class="waiting-player-name" :text="displayName(player)" />
+                    <div v-if="player.tier != null || player.osuId != null || player.placeholder" class="waiting-player-meta">
                       <TierBadge :tier="player.tier" />
-                    </div>
-                    <div class="waiting-player-meta">
                       <span v-if="player.osuId != null" class="waiting-player-uid">UID {{ player.osuId }}</span>
                       <span v-else-if="player.placeholder" class="waiting-player-uid is-muted">待录入</span>
                     </div>

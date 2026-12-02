@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { SessionApplication } from './application.js';
 import { migrateSession } from './records.js';
-import { restoreAutomation, bpProgress, exhibitionProgress, seriesOf } from './model.js';
+import { restoreAutomation, bpProgress, exhibitionProgress, seriesOf, streamingImportNeedsInitialization } from './model.js';
 
 // Infrastructure owns serialization and publication, never competition rules.
 export class SessionStore extends SessionApplication {
@@ -42,7 +42,8 @@ export class SessionStore extends SessionApplication {
     const bp = bpProgress(this.state);
     // Keep the regular cursor internally so correcting the score can resume it.
     const suspended = bp.stopped && bp.tiebreaker.eligible && !exhibition;
-    return structuredClone({ roomReview: this.roomReview(), startupChoice: this.startupChoice, session: { ...session, ...(suspended ? { action: null, poolChoice: null } : {}), bp, series: seriesOf(this.state),
+    return structuredClone({ roomReview: this.roomReview(), startupChoice: this.startupChoice,
+      streamingImportNeedsInitialization: streamingImportNeedsInitialization(this.state), session: { ...session, ...(suspended ? { action: null, poolChoice: null } : {}), bp, series: seriesOf(this.state),
       ...(exhibition ? { exhibition } : {}), canUndo: undo.length > 0 }, live: scoringLive(this.state, this.live, this.exScoreEvidence), persistence: this.persistence, catalog: this.catalog || null });
   }
   subscribe(listener) { this.listeners.add(listener); listener(this.snapshot()); return () => this.listeners.delete(listener); }
