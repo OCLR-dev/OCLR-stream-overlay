@@ -13,6 +13,10 @@ on:
         description: Sequential Windows version for this release commit
         type: string
         required: true
+      republish-from:
+        description: Previous source commit for an explicitly requested release replacement
+        type: string
+        required: false
 permissions:
   contents: read
 jobs:
@@ -134,6 +138,12 @@ jobs:
       group: windows-release-${{ inputs.commit }}
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v6
+        if: inputs.republish-from != ''
+        with:
+          ref: ${{ inputs.commit }}
+          path: release-source
+          persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
           artifact-ids: ${{ needs.windows.outputs.artifact-id }}
@@ -143,6 +153,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_COMMIT: ${{ inputs.commit }}
           RELEASE_VERSION: ${{ inputs.release-version }}
+          REPUBLISH_FROM: ${{ inputs.republish-from }}
         run: |
           [[ "$RELEASE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           [[ "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
@@ -155,6 +166,10 @@ jobs:
           test -s "$installer"
           sha256sum --check "$checksum"
           jq -e '.passed == true' windows-native.json > /dev/null
+          if [[ -n "$REPUBLISH_FROM" ]]; then
+            bash release-source/.github/scripts/republish-windows-release.sh "$tag" "$zip" "$checksum" "$installer" "$guide"
+            exit 0
+          fi
 
           # GitHub ignores --target when a tag already exists. Check the
           # actual ref before reusing a published release or resuming a draft.

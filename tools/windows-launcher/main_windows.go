@@ -97,6 +97,12 @@ func runLauncher() int {
 		message("无法读取 OCLR 的存储设置。请确认程序目录可访问后重试。")
 		return 1
 	}
+	if opened, err := launchRenamedPortableExecutable(exe); err != nil {
+		message("无法打开 OCLR Stream：" + err.Error())
+		return 1
+	} else if opened {
+		return 0
+	}
 	loadServicePort()
 	mutex, _, err := kernel.NewProc("CreateMutexW").Call(0, 0, ptr(instanceMutex))
 	if mutex == 0 {
@@ -121,7 +127,7 @@ func runLauncher() int {
 		}
 		return 0
 	}
-	if recovering, err := resumeInterruptedUpdate(filepath.Dir(exe), filepath.Base(exe)); err != nil {
+	if recovering, err := resumeInterruptedUpdate(filepath.Dir(exe), updateExecutableName(filepath.Base(exe))); err != nil {
 		message("无法恢复中断的更新：" + err.Error())
 		return 1
 	} else if recovering {
@@ -179,7 +185,7 @@ func runLauncher() int {
 	var schedulePrune sync.Once
 	defer startDialogIcons()()
 	e = wails.Run(&options.App{
-		Title: "OCLR 直播服务", Width: 1280, Height: 840, MinWidth: 760, MinHeight: 560,
+		Title: "OCLR Stream", Width: 1280, Height: 840, MinWidth: 760, MinHeight: 560,
 		BackgroundColour: options.NewRGB(18, 16, 29), AssetServer: &assetserver.Options{Assets: assets},
 		EnableFraudulentWebsiteDetection: true,
 		OnStartup: func(ctx context.Context) {

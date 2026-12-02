@@ -44,6 +44,9 @@ func TestLocalUpdateIdentityMustMatchPackagedExecutable(t *testing.T) {
 	if err != nil || target.Channel != "preview" {
 		t.Fatalf("packaged marker: %v (%v)", target, err)
 	}
+	if renamed, err := readPinnedUpdateTarget(dir, portableLauncherExe, build, digest); err != nil || renamed != target {
+		t.Fatalf("renamed launcher must retain its update identity: %v (%v)", renamed, err)
+	}
 	if _, err := readPinnedUpdateTarget(dir, "Renamed.exe", build, digest); err == nil {
 		t.Fatal("offered to replace a different launcher")
 	}

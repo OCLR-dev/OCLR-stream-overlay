@@ -54,7 +54,8 @@ func (p *preparedUpdate) startHelper(mode string, extra []string) error {
 	if err != nil {
 		return err
 	}
-	if !sameExecutable(exe, filepath.Join(p.packageDir, p.target.Executable)) {
+	basename := filepath.Base(exe)
+	if !strings.EqualFold(updateExecutableName(basename), p.target.Executable) || !sameExecutable(exe, filepath.Join(p.packageDir, basename)) {
 		return errors.New("只能更新当前启动器的安装目录")
 	}
 	helper := filepath.Join(p.packageDir, p.stage, updateHelperExe)
@@ -267,4 +268,31 @@ func finishPortableUpdateCleanup(args []string) {
 	}
 	_ = os.Remove(filepath.Join(stageDir, updateHelperExe))
 	_ = os.Remove(stageDir)
+}
+
+// Old updaters and shortcuts may still open OCLR.exe. Hand off to the
+// renamed launcher only when it is a byte-for-byte copy of this executable.
+func launchRenamedPortableExecutable(exe string) (bool, error) {
+	if buildID == "" || !strings.EqualFold(filepath.Base(exe), legacyPortableLauncherExe) ||
+		(len(os.Args) > 1 && os.Args[1] != "--finish-update") {
+		return false, nil
+	}
+	root, err := os.OpenRoot(filepath.Dir(exe))
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	exists, err := updateFileExists(root, portableLauncherExe)
+	if err != nil || !exists {
+		return false, err
+	}
+	original, err := updateFileHash(root, filepath.Base(exe))
+	if err != nil {
+		return false, err
+	}
+	renamed, err := updateFileHash(root, portableLauncherExe)
+	if err != nil || renamed != original {
+		return false, err
+	}
+	return true, startUpdateProcess(filepath.Join(root.Name(), portableLauncherExe), nil)
 }

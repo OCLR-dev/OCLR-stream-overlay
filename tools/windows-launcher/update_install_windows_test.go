@@ -219,6 +219,19 @@ func TestBuiltPortableUpdateArchive(t *testing.T) {
 	if err := update.stageFiles(staging, &archive.Reader); err != nil {
 		t.Fatal(err)
 	}
+	root, err := os.OpenRoot(staging)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	legacyHash, err := updateFileHash(root, legacyPortableLauncherExe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamedHash, err := updateFileHash(root, portableLauncherExe)
+	if err != nil || renamedHash != legacyHash {
+		t.Fatalf("new launcher and compatibility copy differ: %v", err)
+	}
 	if _, err := os.Stat(filepath.Join(staging, "使用说明.html")); err != nil {
 		t.Fatal(err)
 	}

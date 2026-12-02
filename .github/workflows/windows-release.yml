@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
+      republish-from: ${{ steps.version.outputs.republish-from }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -39,3 +40,4 @@ jobs:
     with:
       commit: ${{ github.sha }}
       release-version: ${{ needs.version.outputs.version }}
+      republish-from: ${{ needs.version.outputs.republish-from }}

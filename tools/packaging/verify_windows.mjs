@@ -29,7 +29,7 @@ const children = new Set();
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const report = { platform: process.platform, arch: process.arch, node: process.version, temp, appPort, results };
 function launch(folder, args = ['--headless'], localAppData = local) {
-  const child = spawn(join(folder, 'OCLR.exe'), args, { cwd: tmpdir(), env: { ...process.env, LOCALAPPDATA: localAppData }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const child = spawn(join(folder, 'OCLR Stream.exe'), args, { cwd: tmpdir(), env: { ...process.env, LOCALAPPDATA: localAppData }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   let error = '';
   child.stderr.on('data', chunk => { error += chunk; });
   const done = once(child, 'close').then(([code]) => { children.delete(child); return code; });
@@ -351,9 +351,9 @@ try {
     assert.match(log, new RegExp('backend exited pid=' + pid + ' exit_code=23'));
   });
   report.passed = true;
-  report.guiCommand = `LOCALAPPDATA=${local}; ${join(first, 'OCLR.exe')}`;
+  report.guiCommand = `LOCALAPPDATA=${local}; ${join(first, 'OCLR Stream.exe')}`;
   if (process.argv.includes('--gui')) {
-    const gui = spawn(join(first, 'OCLR.exe'), [], { cwd: tmpdir(), env: { ...process.env, LOCALAPPDATA: local }, detached: true, stdio: 'ignore' });
+    const gui = spawn(join(first, 'OCLR Stream.exe'), [], { cwd: tmpdir(), env: { ...process.env, LOCALAPPDATA: local }, detached: true, stdio: 'ignore' });
     gui.unref();
   }
 } catch (error) {

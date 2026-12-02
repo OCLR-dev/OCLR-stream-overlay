@@ -27,8 +27,26 @@ export function windowsReleaseVersion(commit, cwd = process.cwd()) {
   return `${series}.${number}`;
 }
 
+export function windowsReleaseReplacement(commit, cwd = process.cwd()) {
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error('Expected an exact release commit SHA');
+  const git = args => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const trailer = git(['show', '-s', '--format=%(trailers:key=Windows-Republish,valueonly)', commit]);
+  if (!trailer) return null;
+  const request = /^v((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)) ([0-9a-f]{40})$/.exec(trailer);
+  if (!request) throw new Error('Windows-Republish requires an existing vMAJOR.MINOR.PATCH tag and its previous commit SHA');
+  const [, version, previous] = request;
+  const tagged = git(['rev-parse', '--verify', `refs/tags/v${version}^{commit}`]);
+  if (tagged !== previous && tagged !== commit) throw new Error('The Windows release tag moved unexpectedly');
+  git(['merge-base', '--is-ancestor', previous, commit]);
+  return { version, previous };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const version = windowsReleaseVersion(process.env.GITHUB_SHA);
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
+  const commit = process.env.GITHUB_SHA;
+  const replacement = windowsReleaseReplacement(commit);
+  const version = replacement?.version ?? windowsReleaseVersion(commit);
+  if (process.env.GITHUB_OUTPUT) {
+    appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nrepublish-from=${replacement?.previous ?? ''}\n`);
+  }
   process.stdout.write(`${version}\n`);
 }

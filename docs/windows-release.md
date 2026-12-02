@@ -24,18 +24,18 @@ git push origin release/windows
 
 ## 版本与验证
 
-正式版提供 `OCLR-Windows-x64-v<版本>.zip`、同名 `.zip.sha256`、`OCLR-Windows-x64-v<版本>-Setup.exe` 和独立的 `OCLR-Windows-Guide.html`。安装程序为当前用户安装，默认路径为 `%LOCALAPPDATA%\Programs\OCLR`。CI 验证包使用仓库的 `package.json` 版本，Actions 产物名另附构建提交 SHA。
+正式版提供 `OCLR-Windows-x64-v<版本>.zip`、同名 `.zip.sha256`、`OCLR-Windows-x64-v<版本>-Setup.exe` 和独立的 `OCLR-Windows-Guide.html`。安装程序为当前用户安装，默认路径为 `%LOCALAPPDATA%\Programs\OCLR`，并创建「OCLR Stream」开始菜单快捷方式。包内的 `OCLR.exe` 供旧版更新器和快捷方式使用，会启动 `OCLR Stream.exe`。CI 验证包使用仓库的 `package.json` 版本，Actions 产物名另附构建提交 SHA。
 
 - 发布系列与起始补丁号由待发布提交的 `package.json` 版本指定。后续发布按同系列的现有标签递增，保留旧系列标签。
 - 同一提交已经有 Windows 版本标签时，重跑沿用原版本，不重复增加版本号。
 - 发布流程串行排队，正在打包及等待中的发布不会因下一次推送被取消。
 - 一次推送即使包含多个开发提交，也只为分支顶端提交制作一个包。
 - Windows CI 用应用内更新器验证成品 ZIP，并检查原生启动、安装及卸载。通过后才发布正式 Release，并更新 GitHub 的 Latest 版本。
-- GitHub Release 的源码 SHA、标签归属及已有产物检查保持有效，不覆盖指向其他提交的版本标签。
+- GitHub Release 的源码 SHA、标签归属及已有产物检查保持有效，普通发布不覆盖指向其他提交的版本标签。明确重发同一版本时，在待发布提交的说明末尾加入 `Windows-Republish: v<版本> <旧标签完整 SHA>`。CI 校验标签仍指向指定提交，完成验证后替换当前正式版的资产及标签。
 
 ## Tourney 皮肤
 
-Windows CI 将 `assets/tourney-skin/User/` 下的文件打包为 `User.osk`，归档根目录直接包含 `skin.ini`。便携包将它放在 `OCLR.exe` 同级，Actions 同时提供独立的 Tourney Skin 构建产物。
+Windows CI 将 `assets/tourney-skin/User/` 下的文件打包为 `User.osk`，归档根目录直接包含 `skin.ini`。便携包将它放在 `OCLR Stream.exe` 同级，Actions 同时提供独立的 Tourney Skin 构建产物。
 
 ## 随包 tosu
 
