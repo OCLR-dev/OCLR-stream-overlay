@@ -1366,23 +1366,24 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   min-width: 0;
 }
 .roster-player-badge {
+  --tier-saturation: 65%;
   display: inline-flex;
   flex: none;
-  white-space: nowrap;
   align-items: center;
   justify-content: center;
-  height: 22px;
-  padding: 0 8px;
-  border: 1px solid color-mix(in srgb, var(--team-tint) 62%, rgba(255, 255, 255, 0.22));
-  border-radius: var(--radius-label);
-  background: color-mix(in srgb, var(--team-dark) 74%, #120924);
-  color: color-mix(in srgb, var(--team-tint) 35%, #ffffff);
-  font-family: var(--display);
-  font-size: 14px;
-  font-weight: 800;
-  letter-spacing: .08em;
-  line-height: 1;
+  padding: 0.12rem 0.45rem;
+  border: 1px solid hsl(var(--tier-hue) var(--tier-saturation) 67% / 0.8);
+  border-radius: 0.45rem;
+  background: hsl(var(--tier-hue) var(--tier-saturation) 62% / 0.16);
+  color: hsl(var(--tier-hue) var(--tier-saturation) 88%);
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
 }
+.roster-player-badge[data-tier='0'] { --tier-saturation: 16%; }
 .waiting-player-uid {
   overflow: hidden;
   color: var(--ink-soft);
@@ -1589,6 +1590,7 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   height: var(--roster-badge-height);
   padding: 0 5px;
   font-size: var(--roster-badge-font);
+  line-height: 1;
 }
 /* Presence is per UID in the latest live tosu frame, never team readiness. */
 :is(.player-card, .waiting-player-card, .victory-player-card, .victory-dual-card)[data-present='false'] {
@@ -1605,11 +1607,6 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   border-top-color: var(--team-tint);
   box-shadow: 0 0 14px color-mix(in srgb, var(--team-tint) 30%, transparent), inset 0 0 16px color-mix(in srgb, var(--team-tint) 10%, transparent);
 }
-.roster-player-badge { --tier-color: #c7b5e6; border-color: var(--tier-color); color: var(--tier-color); background: #21152fd9; letter-spacing: .02em; }
-.roster-player-badge[data-tier-tone='captain'] { --tier-color: #ff596d; }
-.roster-player-badge[data-tier-tone='gold'] { --tier-color: #f5ce71; }
-.roster-player-badge[data-tier-tone='silver'] { --tier-color: #d0d9e7; }
-.roster-player-badge[data-tier-tone='bronze'] { --tier-color: #dba078; }
 .waiting-roster-grid:is([data-density='compact'], [data-density='dense'], [data-density='ultra']) .waiting-player-name { min-width: 0; text-align: left; }
 .waiting-roster-grid:is([data-density='compact'], [data-density='dense'], [data-density='ultra']) .waiting-player-meta { justify-content: flex-start; }
 .roster-footer .roster-grid[data-dense='true'] { gap: 3px; }
@@ -2622,7 +2619,7 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 .victory-dual-rosters[data-compact='true'] .victory-dual-avatar .player-avatar-fallback { font-size: 13px; }
 .victory-dual-rosters[data-compact='true'] .victory-dual-copy { gap: 2px; }
 .victory-dual-rosters[data-compact='true'] .victory-dual-name { font-size: 14px; line-height: 1; }
-.victory-dual-rosters[data-compact='true'] :is(.roster-player-badge, .victory-player-slot) { height: 14px; padding-inline: 4px; font-size: 10px; }
+.victory-dual-rosters[data-compact='true'] :is(.roster-player-badge, .victory-player-slot) { height: 14px; padding: 0 4px; font-size: 10px; }
 .victory-dual-empty {
   display: flex;
   flex: 1;
