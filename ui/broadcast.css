@@ -44,13 +44,8 @@
   --team-b: #3d8bff;
   --team-a-dark: #a3123a;
   --team-b-dark: #123f9e;
-  --mod-nm: #22ac38;
-  --mod-hd: #f8b551;
-  --mod-hr: #d32f2f;
-  --mod-dt: #00a0e9;
-  --mod-fm: #9922ee;
-  --mod-tb: #000000;
-  --mod-bg: var(--mod-nm);
+  --mod-bg: #555555;
+  --mod-accent: var(--mod-bg);
   --mod-ink: #ffffff;
   --stream-chat-width: 420px;
   --stream-chat-height: 138px;
@@ -790,7 +785,7 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 [data-ex-team='a'] { --ex-color: var(--team-a); --ex-ink: #ffbdca; }
 [data-ex-team='b'] { --ex-color: var(--team-b); --ex-ink: #b7d3ff; }
 .map-ex-mark[data-ex-team] { color: var(--ex-ink); }
-.map-chip[data-format='tb'] { border-color: var(--mod-tb); background: var(--mod-tb); color: #ffffff; }
+.map-chip[data-format='tb'] { border-color: var(--mod-accent); background: var(--mod-bg); color: var(--mod-ink); }
 .current-map strong { max-width: 100%; overflow: hidden; color: #fff; font-size: 30px; font-weight: 800; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
 .map-subline { display: flex; align-items: center; justify-content: center; gap: 12px; max-width: 100%; min-width: 0; }
 .map-sub { min-width: 0; overflow: hidden; color: var(--muted); font-size: 20px; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
@@ -852,12 +847,11 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   gap: 3px;
   overflow: hidden;
   background-color: var(--mod-bg);
-  background-image: linear-gradient(155deg, rgba(255, 255, 255, 0.22) 0%, transparent 48%, rgba(0, 0, 0, 0.34) 100%);
   box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.16);
   color: var(--mod-ink);
 }
 .map-slot b { position: relative; z-index: 1; max-width: 100%; overflow: hidden; padding-inline: 8px; font-family: var(--display); font-size: 46px; font-weight: 800; line-height: 1; letter-spacing: .01em; text-overflow: ellipsis; white-space: nowrap; }
-.map-slot span { font-family: var(--display); font-size: 11px; font-weight: 700; letter-spacing: .1em; opacity: .78; }
+.map-slot span { font-family: var(--display); font-size: 11px; font-weight: 700; letter-spacing: .1em; }
 .map-slot > span { position: relative; z-index: 1; }
 
 /* Mappool keeps the S11 mod-grouped rows, cover tiles, mod colours, stronger
@@ -886,7 +880,7 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 .ban-label { color: #ffffffb3; font-size: 14px; font-weight: 700; line-height: 1; }
 .ban-badges { display: inline-flex; align-items: center; gap: 6px; }
 .header-bans--b .ban-badges { flex-direction: row-reverse; }
-.ban-index { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 32px; padding: 2px 8px 4px; border-radius: 4px; background: color-mix(in srgb, var(--mod-bg) 60%, #000000); color: var(--mod-ink); font-family: var(--display); font-size: 26px; font-weight: 800; line-height: 1; white-space: nowrap; }
+.ban-index { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 32px; padding: 2px 8px 4px; border-radius: 4px; background: var(--mod-bg); color: var(--mod-ink); font-family: var(--display); font-size: 26px; font-weight: 800; line-height: 1; white-space: nowrap; }
 .ban-index--empty { border: 1px dashed #ffffff59; background: transparent; color: #ffffff73; }
 .ex-counter { color: #ffffffb3; font-size: 13px; white-space: nowrap; }
 .ex-counter b { margin-left: 4px; color: #fff; font-family: var(--display); font-size: 20px; }
@@ -895,20 +889,20 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 .map-ex-mark { border: 1px solid currentColor; padding: 1px 5px; color: #ffe1e7; font-size: 13px; font-weight: 700; }
 .header-bans--b .map-ex-mark { color: #dfeeff; }
 .mappool-columns { display: grid; flex: 1; grid-template-rows: repeat(var(--mappool-rows), minmax(0, 1fr)); gap: 8px; min-height: 0; margin-top: 0; }
-/* Mod colours arrive per element from ui/modColors.ts (--mod-bg / --mod-ink). */
+/* Mod colours arrive per element from ui/modColors.ts. */
 .mappool-column { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 14px; min-width: 0; min-height: 0; }
-/* Dark glass mod header with glowing left energy bar (aligned with Showcase chips). */
+/* Primary groups use solid colour. Other groups use the same accent on a dark background. */
 .map-group-head {
   position: relative;
   display: grid;
   place-items: center;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--mod-bg) 38%, rgba(255, 255, 255, 0.12));
-  background:
-    radial-gradient(circle at 0% 50%, color-mix(in srgb, var(--mod-bg) 28%, transparent), transparent 76%),
-    linear-gradient(180deg, rgba(28, 16, 54, 0.88), rgba(15, 8, 32, 0.94));
+  border: 1px solid color-mix(in srgb, var(--mod-accent) 38%, rgba(255, 255, 255, 0.12));
+  background: var(--mod-group-bg,
+    radial-gradient(circle at 0% 50%, color-mix(in srgb, var(--mod-accent) 28%, transparent), transparent 76%),
+    linear-gradient(180deg, rgba(28, 16, 54, 0.88), rgba(15, 8, 32, 0.94)));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.32);
-  color: color-mix(in srgb, var(--mod-bg) 26%, #ffffff);
+  color: color-mix(in srgb, var(--mod-accent) 26%, #ffffff);
 }
 .map-group-head::before {
   position: absolute;
@@ -916,8 +910,8 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   bottom: 0;
   left: 0;
   width: 5px;
-  background: var(--mod-bg);
-  box-shadow: 0 0 14px color-mix(in srgb, var(--mod-bg) 78%, transparent);
+  background: var(--mod-accent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--mod-accent) 78%, transparent);
   content: '';
 }
 .map-group-head strong {
@@ -928,7 +922,7 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   font-size: 34px;
   font-weight: 800;
   letter-spacing: .04em;
-  text-shadow: 0 0 18px color-mix(in srgb, var(--mod-bg) 50%, transparent), 0 2px 4px rgba(0, 0, 0, 0.65);
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.65);
 }
 .map-list { display: grid; grid-template-columns: repeat(var(--pool-columns, 4), minmax(0, 1fr)); grid-template-rows: repeat(var(--group-rows, 1), minmax(0, 1fr)); grid-auto-flow: row; gap: 8px 14px; min-width: 0; min-height: 0; margin: 0; padding: 0; list-style: none; }
 .map-entry { --map-number-reserve: calc(44px + (var(--map-number-length, 1) - 1) * 9px); position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid #7c3aed66; background: #241349e6; padding: 6px 8px 6px 0; }
@@ -945,14 +939,13 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   position: absolute;
   right: 8px;
   bottom: 8px;
-  z-index: 4;
+  z-index: 7;
   display: inline-flex;
   align-items: center;
   overflow: hidden;
   padding: 2px 7px 3px;
   border-radius: 4px;
-  background-color: color-mix(in srgb, var(--mod-bg) 62%, #0d071c);
-  background-image: linear-gradient(155deg, rgba(255, 255, 255, 0.2) 0%, transparent 55%, rgba(0, 0, 0, 0.28) 100%);
+  background-color: var(--mod-bg);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 2px 6px rgba(0, 0, 0, 0.45);
   color: var(--mod-ink);
   font-family: var(--display);
@@ -1014,7 +1007,6 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 .mappool-columns--large .map-title { max-height: 25px; font-size: 22px; line-height: 25px; }
 .mappool-columns--large .map-meta { padding-right: var(--map-number-reserve); font-size: 19px; line-height: 22px; }
 .mappool-columns--large .map-meta-artist, .mappool-columns--large .map-meta-sep { display: none; }
-.mappool-columns--large .map-index { z-index: 5; }
 /* Very short cards stack the state chip and #N on the right edge. Shrink both
    so the gap between them never drops below the 8px card inset. */
 .mappool-columns--large .map-entry[data-tight='true'] .map-state-label .map-status {
@@ -1064,7 +1056,6 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
     radial-gradient(ellipse at 50% 28%, transparent 18%, color-mix(in srgb, var(--winner-color, var(--map-team-color)) 26%, rgba(12, 6, 26, 0.72)) 100%),
     linear-gradient(0deg, #100a22fa 0%, #100a22ea 36%, #100a22ad 64%, #100a2233 100%);
 }
-.map-entry.has-winner .map-index,
 .map-entry.has-winner .map-star { opacity: .8; }
 /* A picked map keeps its team-tinted frame and adds a chasing light around the
    card while the pick still belongs to a red/blue selection state. The SVG
@@ -1078,7 +1069,6 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 .map-entry.is-banned::after { box-shadow: none; }
 .map-entry.is-banned .map-entry-media { background: #211b2d; }
 .map-entry.is-banned .map-artwork { filter: brightness(.35) saturate(.4); }
-.map-entry.is-banned .map-index { opacity: .5; }
 .map-entry.is-banned .map-title { color: #bdb6cb; }
 .map-entry.is-banned .map-meta { color: #aaa4b8; }
 
@@ -1857,10 +1847,10 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   justify-content: space-between;
   min-width: 0;
   padding: 8px 12px 7px 14px;
-  border: 1px solid color-mix(in srgb, var(--mod-bg) 42%, rgba(255, 255, 255, 0.14));
+  border: 1px solid color-mix(in srgb, var(--mod-accent) 42%, rgba(255, 255, 255, 0.14));
   border-radius: var(--radius-card);
   background:
-    radial-gradient(circle at 0% 50%, color-mix(in srgb, var(--mod-bg) 28%, transparent), transparent 78%),
+    radial-gradient(circle at 0% 50%, color-mix(in srgb, var(--mod-accent) 28%, transparent), transparent 78%),
     linear-gradient(180deg, rgba(24, 14, 48, 0.9), rgba(14, 8, 28, 0.95));
   overflow: hidden;
 }
@@ -1870,19 +1860,9 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   bottom: 0;
   left: 0;
   width: 4px;
-  background: var(--mod-bg);
-  box-shadow: 0 0 12px color-mix(in srgb, var(--mod-bg) 80%, transparent);
+  background: var(--mod-accent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--mod-accent) 80%, transparent);
   content: '';
-}
-.waiting-mod-group[data-mod='TB'] {
-  border-color: rgba(255, 204, 34, 0.62);
-  background:
-    radial-gradient(circle at 0% 50%, rgba(255, 204, 34, 0.24), transparent 78%),
-    linear-gradient(180deg, rgba(26, 18, 42, 0.94), rgba(12, 8, 22, 0.98));
-}
-.waiting-mod-group[data-mod='TB']::before {
-  background: linear-gradient(180deg, #ffe885, #ffcc22 50%, #d97706);
-  box-shadow: 0 0 14px rgba(255, 204, 34, 0.85);
 }
 .waiting-mod-top {
   display: flex;
@@ -1891,14 +1871,13 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   gap: 8px;
 }
 .waiting-mod-tag {
-  color: color-mix(in srgb, var(--mod-bg) 32%, #ffffff);
+  color: color-mix(in srgb, var(--mod-accent) 32%, #ffffff);
   font-family: var(--display);
   font-size: 24px;
   font-weight: 800;
   letter-spacing: .05em;
   line-height: 1;
 }
-.waiting-mod-group[data-mod='TB'] .waiting-mod-tag { color: #ffcc22; }
 .waiting-mod-count {
   display: inline-flex;
   align-items: baseline;
@@ -2765,19 +2744,12 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   min-height: 0;
   overflow: hidden;
   padding: 6px 6px 0;
-  border: 1px solid color-mix(in srgb, var(--mod-bg) 38%, rgba(255, 255, 255, 0.14));
-  border-top: 3px solid var(--mod-bg);
+  border: 1px solid color-mix(in srgb, var(--mod-accent) 38%, rgba(255, 255, 255, 0.14));
+  border-top: 3px solid var(--mod-accent);
   border-radius: var(--radius-card);
   background:
-    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--mod-bg) 24%, transparent), transparent 72%),
+    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--mod-accent) 24%, transparent), transparent 72%),
     linear-gradient(180deg, rgba(24, 14, 48, 0.92), rgba(13, 7, 26, 0.96));
-}
-.victory-recap-item[data-mod='TB'] {
-  border-color: rgba(255, 204, 34, 0.65);
-  border-top-color: #ffcc22;
-  background:
-    radial-gradient(circle at 50% 0%, rgba(255, 204, 34, 0.25), transparent 74%),
-    linear-gradient(180deg, rgba(28, 20, 44, 0.95), rgba(12, 8, 22, 0.98));
 }
 .recap-item-top {
   display: flex;
@@ -2790,7 +2762,7 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   justify-content: center;
 }
 .recap-slot {
-  color: color-mix(in srgb, var(--mod-bg) 28%, #ffffff);
+  color: color-mix(in srgb, var(--mod-accent) 28%, #ffffff);
   font-family: var(--display);
   font-size: 20px;
   font-weight: 800;
@@ -2798,7 +2770,6 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   letter-spacing: .03em;
   white-space: nowrap;
 }
-.victory-recap-item[data-mod='TB'] .recap-slot { color: #ffd43b; }
 .victory-recap-strip[data-recap-density='compact'] .recap-slot { font-size: 18px; }
 .victory-recap-strip[data-recap-density='ultra'] .recap-slot { font-size: 13px; }
 
@@ -2988,27 +2959,6 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 .map-entry[data-has-state='true'][data-compact='true'] .map-title { padding-right: var(--state-label-reserve, 94px); }
 .map-entry[data-winner][data-compact='true'] .map-title { --state-label-reserve: 128px; }
 .map-entry.is-banned > .map-copy { z-index: 6; }
-.mappool-column[data-mod='TB'] .map-group-head {
-  border-color: rgba(255, 204, 34, 0.62);
-  background:
-    radial-gradient(circle at 0% 50%, rgba(255, 204, 34, 0.26), transparent 76%),
-    linear-gradient(180deg, rgba(26, 18, 42, 0.94), rgba(10, 6, 18, 0.98));
-  box-shadow: inset 0 1px 0 rgba(255, 232, 148, 0.25), 0 0 18px rgba(255, 204, 34, 0.22);
-  color: #ffcc22;
-}
-.mappool-column[data-mod='TB'] .map-group-head::before {
-  background: linear-gradient(180deg, #ffe885, #ffcc22 50%, #d97706);
-  box-shadow: 0 0 16px rgba(255, 204, 34, 0.85);
-}
-.mappool-column[data-mod='TB'] .map-group-head strong {
-  text-shadow: 0 0 18px rgba(255, 204, 34, 0.6), 0 2px 4px rgba(0, 0, 0, 0.8);
-}
-.map-entry[data-mod='TB'] .map-index {
-  background-color: #140d22;
-  background-image: linear-gradient(155deg, rgba(255, 204, 34, 0.18) 0%, transparent 55%, rgba(0, 0, 0, 0.35) 100%);
-  color: #ffcc22;
-  box-shadow: inset 0 0 0 1px rgba(255, 204, 34, 0.72), 0 2px 6px rgba(0, 0, 0, 0.5);
-}
 
 /* Warm-up keeps only live totals; no hidden series placeholder is needed. */
 .broadcast-header[data-warmup='true'] .header-score--room { position: relative; }
