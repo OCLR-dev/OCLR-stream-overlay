@@ -8,6 +8,7 @@ import { PickSceneDelay } from './pick-scene-delay.js';
 import { SeriesCorrectionTracker } from './series-correction.js';
 import { SpectatorRecovery } from './spectator-recovery.js';
 import { ReadyReturnRecovery } from './ready-return-recovery.js';
+import { MatchChatHistory } from './chat-history.js';
 
 function forkObserver(observer) {
   const next = new observer.constructor();
@@ -37,7 +38,8 @@ export class SessionApplication {
     this.seriesCorrection = new SeriesCorrectionTracker();
     this.spectatorRecovery = new SpectatorRecovery();
     this.readyReturn = new ReadyReturnRecovery();
-    this.live = { tosu: { status: 'idle', updatedAt: null, data: null }, oclr: { status: 'idle', updatedAt: null, error: null }, note: '等待房间资料，自动化意图保持开启' };
+    this.chatHistory = new MatchChatHistory(this.state.id);
+    this.live = { chat: this.chatHistory.value, tosu: { status: 'idle', updatedAt: null, data: null }, oclr: { status: 'idle', updatedAt: null, error: null }, note: '等待房间资料，自动化意图保持开启' };
     this.pickScene = new PickSceneDelay(token => this.enqueue(async () => {
       if (!this.pickScene.matches(token, this.state)) return;
       const next = observedTransition(this.state, observation(this.state, 'scene', { scene: 'playing' }), `本次 Pick 展示满 ${this.state.match.custom ? 7 : 5} 秒：自动切到 Playing（本局仍等待比赛开始）`, randomUUID(), { undo: false });
@@ -292,6 +294,7 @@ export class SessionApplication {
     this.seriesCorrection.reset(); this.spectatorRecovery.reset(); this.readyReturn.reset();
     this.parameterHold = null; this.automation.reset(); this.roomMap = { id: null, at: 0 };
     this.exScoreEvidence = null;
+    this.chatHistory.interrupt();
     this.live.tosu = { status, updatedAt: null, data: null };
     this.live.note = ['connecting', 'error', 'disconnected'].includes(status)
       ? '尚未连接 tosu，请确认 tosu 已启动并核对 WebSocket 地址。程序会自动重连，比赛资料与自动化设置已保留。'
@@ -336,6 +339,7 @@ export class SessionApplication {
       this.parameterHold = display.hold; this.roomMap = roomMap; this.receivedAt = receivedAt;
       this.exScoreEvidence = exScoreEvidence;
       this.live.tosu = { status: 'live', updatedAt: new Date(now).toISOString(), data: display.frame };
+      this.live.chat = this.chatHistory.observe(frame);
       const review = this.roomReview();
       const ipc = frame.tourney?.ipcState;
       // A new map can appear while the previous Ranking screen is still up.

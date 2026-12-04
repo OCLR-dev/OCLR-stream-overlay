@@ -18,6 +18,11 @@ export function liveRoom(envelope: Envelope | null | undefined, connection: stri
 }
 
 export function liveRoomChat(envelope: Envelope | null | undefined, connection: string | undefined) {
+  const chat = envelope?.live.chat;
+  // Chat is observed history, not live telemetry. A connection interruption
+  // must not erase it. Never display another match's cached history.
+  if (chat) return chat.sessionId === envelope?.session.id ? chat.lines : [];
+  // Compatibility with older services that do not publish history separately.
   return liveTosuData(envelope, connection)?.tourney?.chat || [];
 }
 

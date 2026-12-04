@@ -68,6 +68,17 @@ test('ambiguous names stay neutral and nickname, message and source time are pre
   assert.equal(result.timestamp, '12:34:56'); assert.equal(result.time.text, '12:34:56');
 });
 
+test('server-owned message IDs survive timestamp formatting and team-color changes', () => {
+  const line = { id: 'cached-uuid', name: 'Player 0', message: 'gg', timestamp: '12:34:00' };
+  const roster = players(8);
+  assert.equal(presentMatchChat([line], roster, 8)[0]!.id, line.id);
+  roster[0]!.side = 'right';
+  const projected = presentMatchChat([line], roster, 8)[0]!;
+  assert.equal(projected.id, line.id);
+  assert.equal(projected.team, 'right');
+  assert.equal(projected.time.text, '12:34:00');
+});
+
 test('chat clocks retain real seconds and mark unavailable precision without using the arrival time', () => {
   for (const [source, expected] of [['00:00:00', '00:00:00'], ['9:08:07', '09:08:07'], ['[23:59:59]', '23:59:59'],
     [' 12:34 ', '12:34'], ['[1:02]', '01:02']]) assert.equal(formatChatTime(source).text, expected);
