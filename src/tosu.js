@@ -2,6 +2,17 @@ const number = value => typeof value === 'number' && Number.isFinite(value) ? va
 const text = value => typeof value === 'string' ? value : null;
 const bool = value => typeof value === 'boolean' ? value : null;
 
+// Missing telemetry is not an instruction to erase observed chat history.
+// Keep only displayable scalar fields; a malformed message must not break the
+// overlay's shared computed view (or supply arbitrary object-shaped values).
+export function normalizeRoomChat(value) {
+  if (!Array.isArray(value)) return null;
+  return value.filter(line => line && typeof line === 'object' && !Array.isArray(line) &&
+    (typeof line.name === 'string' || typeof line.message === 'string')).map(line =>
+    Object.fromEntries(['name', 'message', 'team', 'timestamp']
+      .filter(key => typeof line[key] === 'string').map(key => [key, line[key]])));
+}
+
 // The connected tosu instance owns room sides; operators do not retype names.
 export function tosuRoomTeams(frame) {
   const room = frame?.tourney;
@@ -146,7 +157,7 @@ export function normalizeTosuV2(raw) {
       teams: { left: text(tourney.team?.left), right: text(tourney.team?.right) },
       points: { left: number(tourney.points?.left), right: number(tourney.points?.right) },
       totalScore: { left: number(tourney.totalScore?.left), right: number(tourney.totalScore?.right) },
-      chat: Array.isArray(tourney.chat) ? tourney.chat : [],
+      chat: normalizeRoomChat(tourney.chat),
       players: Array.isArray(tourney.clients) ? tourney.clients.map(client => ({
         ipcId: Number.isSafeInteger(client.ipcId) && client.ipcId >= 0 ? client.ipcId : null,
         side: ['left', 'right'].includes(client.team) ? client.team : null,

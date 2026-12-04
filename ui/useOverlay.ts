@@ -237,7 +237,17 @@ export function createOverlay(shared = false) {
     document.body.classList.remove('is-clean', 'is-shared-output');
     for (const key of ['scene', 'clean', 'mode', 'activeMode', 'lead']) delete document.body.dataset[key];
   });
-  return { state, view, motionScope, motionReady, session, feedback, update, select, ban, toggleClean, cycleMap, mapLabels };
+  const receivedScore = (value: string) => /^\d[\d']*$/.test(value);
+  const roomTotals = computed(() => (state.scene === 'playing' || view.value.warmup) &&
+    (view.value.fixedExScores && view.value.showPlayingScores || receivedScore(view.value.scoreA) && receivedScore(view.value.scoreB)));
+  // Header totals and the difference share a lifecycle: only fresh Playing
+  // updates interpolate; joining, Ranking and a new run establish exact baselines.
+  const scoreMotion = computed(() => roomTotals.value && motionReady.value &&
+    (!view.value.shared || view.value.connection === 'synced' && view.value.roomIpc === 3));
+  const scoreScope = computed(() => JSON.stringify([motionScope.value, session.value?.currentRoundId,
+    session.value?.rounds.find(r => r.id === session.value?.currentRoundId)?.runId,
+    view.value.currentMap?.beatmapId, view.value.warmup]));
+  return { state, view, motionScope, motionReady, roomTotals, scoreMotion, scoreScope, session, feedback, update, select, ban, toggleClean, cycleMap, mapLabels };
 }
 export type OverlayController = ReturnType<typeof createOverlay>;
 export const overlayKey: InjectionKey<OverlayController> = Symbol('overlay');

@@ -1,0 +1,368 @@
+{
+  "browser": "Chrome/158.0.8127.108",
+  "platform": "darwin",
+  "errors": [],
+  "warnings": [],
+  "results": [
+    {
+      "scenario": "duplicate-100-rollover",
+      "rows": 100,
+      "identityChecks": 3899,
+      "maxDownward": 0,
+      "freshDuplicateNodes": 1,
+      "destroyedLegacyNodes": 0,
+      "firstConnected": false,
+      "lastConnected": true,
+      "initialNeighborY": 133,
+      "finalNeighborY": 113,
+      "neighborMin": 113,
+      "trace": [
+        {
+          "t": 9.600000001490116,
+          "kind": "before",
+          "rows": 100,
+          "neighborY": 133,
+          "lastY": 153
+        },
+        {
+          "t": 11.899999998509884,
+          "kind": "append-0",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 15.399999998509884,
+          "kind": "append-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 31.299999997019768,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 47.899999998509884,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 64.60000000149012,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 81.29999999701977,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 98,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 114.69999999552965,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 131.39999999850988,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 148.10000000149012,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 164.69999999552965,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 181.5,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 198.19999999552965,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 214.79999999701977,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 231.60000000149012,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 248.19999999552965,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 265,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 281.6000000014901,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 298.29999999701977,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 315.5,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 331.79999999701977,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 348.3999999985099,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 364.8999999985099,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 381.5,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 398.1000000014901,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 414.6000000014901,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 431.29999999701977,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 447.8999999985099,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 465,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 481.29999999701977,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 497.8999999985099,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 514.6000000014901,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 531.2999999970198,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 548,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 564.5,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 581.2999999970198,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 597.8999999985099,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 614.6000000014901,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        },
+        {
+          "t": 631.1999999955297,
+          "kind": "settled-raf",
+          "rows": 100,
+          "neighborY": 113,
+          "lastY": 133
+        }
+      ]
+    },
+    {
+      "scenario": "duplicate-100-burst-refresh",
+      "rows": 100,
+      "identityChecks": 11580,
+      "maxDownward": 0,
+      "freshDuplicateNodes": 7,
+      "destroyedLegacyNodes": 0,
+      "firstConnected": false,
+      "lastConnected": true,
+      "initialNeighborY": 133,
+      "finalNeighborY": -267,
+      "neighborMin": -267
+    },
+    {
+      "scenario": "unique-100-rollover-half-scale",
+      "rows": 100,
+      "identityChecks": 5994,
+      "maxDownward": 0,
+      "freshDuplicateNodes": 0,
+      "destroyedLegacyNodes": 0,
+      "firstConnected": false,
+      "lastConnected": true,
+      "initialNeighborY": 86.5,
+      "finalNeighborY": 26.5,
+      "neighborMin": 26.5
+    },
+    {
+      "scenario": "wrapped-message-burst",
+      "rows": 9,
+      "identityChecks": 474,
+      "maxDownward": 0,
+      "freshDuplicateNodes": 0,
+      "destroyedLegacyNodes": 0,
+      "firstConnected": true,
+      "lastConnected": true,
+      "initialNeighborY": 133,
+      "finalNeighborY": -467,
+      "neighborMin": -467
+    },
+    {
+      "scenario": "disconnect-empty-reconnect-reset",
+      "rows": 1,
+      "identityChecks": 52,
+      "maxDownward": 0,
+      "freshDuplicateNodes": 0,
+      "destroyedLegacyNodes": 0,
+      "firstConnected": false,
+      "lastConnected": false,
+      "initialNeighborY": 133,
+      "finalNeighborY": null,
+      "neighborMin": 133
+    },
+    {
+      "scenario": "legacy-duplicate-no-ids",
+      "rows": 100,
+      "identityChecks": 0,
+      "maxDownward": 0,
+      "freshDuplicateNodes": 0,
+      "destroyedLegacyNodes": 600,
+      "firstConnected": false,
+      "lastConnected": false,
+      "initialNeighborY": 133,
+      "finalNeighborY": null,
+      "neighborMin": 133
+    }
+  ]
+}
