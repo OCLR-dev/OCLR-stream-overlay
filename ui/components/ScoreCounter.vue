@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { formatCounterScore } from '../scoreFormat';
 import { parseCounterScore, ScoreCounter } from '../scoreCounter';
-const props = defineProps<{ value: string; scope: string; enabled: boolean }>();
+const props = defineProps<{ value: string; scope: string; enabled: boolean; animateDecrease?: boolean }>();
 const text = ref(props.value);
 const counter = new ScoreCounter();
 let frame = 0;
@@ -16,7 +16,7 @@ const tick = (now: number) => {
 function sync(animate: boolean) {
   cancelAnimationFrame(frame); frame = 0;
   const allowed = animate && !preference?.matches && !document.hidden;
-  counter.update(parseCounterScore(props.value), performance.now(), allowed);
+  counter.update(parseCounterScore(props.value), performance.now(), allowed, props.animateDecrease);
   render();
   if (allowed) frame = requestAnimationFrame(tick);
 }

@@ -102,6 +102,16 @@ test('scene changes hide both labels and returning immediately shows the current
   assert.deepEqual(h.right.displayed.value, scoreDifference('0', '10000'));
 });
 
+test('difference numbers reuse the header counter and shared lifecycle without animating hidden labels', () => {
+  const component = readFileSync(new URL('../ui/components/ScoreDifferenceLabel.vue', import.meta.url), 'utf8');
+  const arena = readFileSync(new URL('../ui/components/ArenaScene.vue', import.meta.url), 'utf8');
+  const header = readFileSync(new URL('../ui/components/BroadcastHeader.vue', import.meta.url), 'utf8');
+  assert.match(component, /<ScoreCounter :value="value" :scope="scope"/);
+  assert.match(component, /:enabled="motionEnabled && visible" animate-decrease/);
+  assert.equal(arena.match(/:motion-enabled="scoreMotion" :scope="scoreScope"/g)?.length, 2);
+  assert.equal(header.match(/:scope="scoreScope" :enabled="scoreMotion"/g)?.length, 2);
+});
+
 test('labels fade in over 200ms and out over 100ms without an entrance delay', () => {
   const component = readFileSync(new URL('../ui/components/ScoreDifferenceLabel.vue', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../ui/broadcast.css', import.meta.url), 'utf8');
