@@ -1,0 +1,113 @@
+name: Package Windows v0.5.3
+on:
+  push:
+    branches: [codex/package-windows-0.5.3]
+permissions:
+  contents: read
+jobs:
+  windows:
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    timeout-minutes: 20
+    outputs:
+      artifact-id: ${{ steps.package.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 52307cb92624f78c25c0d3514c0d1d0fcea03498
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.4'
+          cache: npm
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - run: npm ci
+      - run: python -m pip install -r tools/packaging/requirements.txt
+      - name: Test packaging, Tourney skin and tosu selection
+        run: python -m unittest discover -s tools/packaging -p "test_*.py"
+      - run: npm run build:launcher
+      - name: Test Wails launcher lifecycle, preferences and tosu detection
+        working-directory: tools/windows-launcher
+        run: go test -tags desktop,production ./...
+      - name: Build Windows package
+        id: bundle
+        shell: pwsh
+        env:
+          OCLR_GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: '0.5.3'
+        run: |
+          $version = $env:RELEASE_VERSION
+          if (-not $version) { $version = (Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json).version }
+          $options = @('--version', $version, '--build-number', $env:GITHUB_RUN_NUMBER)
+          if ($env:RELEASE_VERSION) { $options += '--stable-release' }
+          python tools/packaging/build_windows.py @options
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "archive=OCLR-Windows-x64-v$version" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - run: npm test
+      - name: Verify and test the distributable ZIP
+        shell: pwsh
+        env:
+          RELEASE_VERSION: '0.5.3'
+        run: |
+          $zip = 'release/${{ steps.bundle.outputs.archive }}.zip'
+          $expected, $expectedName = (Get-Content -Raw -LiteralPath "$zip.sha256").Trim() -split '\s+', 2
+          if ($expectedName -ne [IO.Path]::GetFileName($zip) -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
+            throw 'Windows portable ZIP checksum mismatch'
+          }
+          $env:OCLR_VERIFY_UPDATE_ZIP = (Resolve-Path -LiteralPath $zip).Path
+          Push-Location tools/windows-launcher
+          try {
+            go test -tags desktop,production -run '^TestBuiltPortableUpdateArchive$' -count=1 .
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+          $extracted = Join-Path $env:RUNNER_TEMP 'oclr-portable-check'
+          Expand-Archive -LiteralPath $zip -DestinationPath $extracted
+          $app = Join-Path $extracted 'OCLR-Windows-x64'
+          $manifest = Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $app 'app/portable-build.json') | ConvertFrom-Json
+          $channel = if ($env:RELEASE_VERSION) { 'stable' } else { 'preview' }
+          if ($manifest.label -ne (Split-Path -Leaf $app) -or $manifest.updateChannel -ne $channel -or
+              $manifest.buildNumber -ne [long]$env:GITHUB_RUN_NUMBER -or
+              [IO.Path]::GetFileName($zip) -ne "$($manifest.label)-v$($manifest.version).zip") {
+            throw 'Windows update metadata does not match its ZIP or release channel'
+          }
+          Copy-Item -LiteralPath (Join-Path $app '使用说明.html') -Destination 'release/OCLR-Windows-Guide.html'
+          python tools/packaging/tourney_skin.py verify (Join-Path $app 'User.osk')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $app 'runtime/node.exe') tools/packaging/verify_windows.mjs $app release/windows-native.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build and verify the Windows installer
+        shell: pwsh
+        run: |
+          tools/packaging/build_windows_installer.ps1 -PackageDirectory (Join-Path $env:RUNNER_TEMP 'oclr-portable-check/OCLR-Windows-x64') -Version '${{ steps.bundle.outputs.version }}' -OutputDirectory release
+      - name: Upload standalone Tourney skin
+        uses: actions/upload-artifact@v6
+        with:
+          name: OCLR-Tourney-Skin-52307cb92624f78c25c0d3514c0d1d0fcea03498
+          path: release/OCLR-Windows-x64/User.osk
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v6
+        id: package
+        with:
+          name: ${{ steps.bundle.outputs.archive }}-52307cb92624f78c25c0d3514c0d1d0fcea03498
+          path: |
+            release/${{ steps.bundle.outputs.archive }}.zip
+            release/${{ steps.bundle.outputs.archive }}.zip.sha256
+            release/OCLR-Windows-Guide.html
+            release/${{ steps.bundle.outputs.archive }}-Setup.exe
+            release/windows-native.json
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v6
+        if: failure() && hashFiles('release/windows-native.json') != ''
+        with:
+          name: OCLR-Windows-x64-failure-52307cb92624f78c25c0d3514c0d1d0fcea03498
+          path: release/windows-native.json
+          overwrite: true
