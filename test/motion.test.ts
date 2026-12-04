@@ -133,3 +133,27 @@ test('incoming scene reveal preserves its child Pick confirmation but scope chan
   vEmphasize.beforeUnmount(element);
   delete globalThis.matchMedia;
 });
+
+test('Roll and BP show their main panels immediately even when scene animations stall', t => {
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+  t.after(() => { delete globalThis.matchMedia; });
+  const animated: string[] = [];
+  const makeElement = (className: string) => ({
+    classList: { contains: () => false },
+    matches: (selector: string) => selector.split(', ').some(part => part === `.${className}`),
+    querySelector: () => null,
+    animate() {
+      animated.push(className);
+      return { cancel() {} };
+    }
+  });
+  const footer = makeElement('roster-footer');
+  for (const [value, className] of [['roll', 'roll-body'], ['mappool', 'mappool-body']]) {
+    const panel = makeElement(className);
+    const scene = { contains: () => true, querySelectorAll: () => [panel, footer] };
+    const stack = { contains: () => true, querySelector: () => scene };
+    vSceneReveal.updated(stack, { value: { value, scope }, oldValue: { value: 'waiting', scope } });
+    vSceneReveal.beforeUnmount(stack);
+  }
+  assert.deepEqual(animated, ['roster-footer', 'roster-footer']);
+});
