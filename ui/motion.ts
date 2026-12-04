@@ -81,6 +81,8 @@ export const vSceneReveal: Directive<HTMLElement, Emphasis> = {
     }
     if (!shouldEmphasize(value, oldValue) || reducedMotion()) return;
     scene?.querySelectorAll<HTMLElement>(sceneSurfaces).forEach(element => {
+      // A stalled entrance animation must not leave Roll or BP content transparent.
+      if (element.matches('.roll-body, .mappool-body')) return;
       // Guard future layout changes: a surface containing a capture is never animated.
       if (element.matches('[data-game-capture]') || element.querySelector('[data-game-capture]')) return;
       emphasize(element, element.classList.contains('victory-copy') ? 'winner' : 'panel');
