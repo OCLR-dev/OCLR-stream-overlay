@@ -5,7 +5,7 @@ import MapInfo from './MapInfo.vue';
 import { computed } from 'vue';
 import { scoreDifference } from '../scoreDifference';
 import ScoreDifferenceLabel from './ScoreDifferenceLabel.vue';
-const { state, view } = useOverlay();
+const { state, view, scoreMotion, scoreScope } = useOverlay();
 const scoreBar = computed(() => scoreDifference(
   view.value.scoreA,
   view.value.scoreB
@@ -31,9 +31,11 @@ const actualLead = computed(() => {
         <span class="score-tip" :style="{ opacity: scoreBar.scale === 0 ? 0 : 1 }" aria-hidden="true"></span>
         <span class="score-caption">SCORE DIFFERENCE / 实时分差</span>
         <ScoreDifferenceLabel side="left" :difference="scoreBar"
-          :enabled="state.scene === 'playing' && view.showPlayingScores" />
+          :enabled="state.scene === 'playing' && view.showPlayingScores"
+          :motion-enabled="scoreMotion" :scope="scoreScope" />
         <ScoreDifferenceLabel side="right" :difference="scoreBar"
-          :enabled="state.scene === 'playing' && view.showPlayingScores" />
+          :enabled="state.scene === 'playing' && view.showPlayingScores"
+          :motion-enabled="scoreMotion" :scope="scoreScope" />
       </div>
       <MapInfo />
     </footer>

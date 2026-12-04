@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import ScoreCounter from './ScoreCounter.vue';
 import { vEmphasize } from '../motion';
 import { useOverlay } from '../useOverlay';
@@ -11,20 +10,10 @@ import TeamBlockParticles from './TeamBlockParticles.vue';
 import MapWinBanner from './MapWinBanner.vue';
 import oclrLogo from '../assets/oclr-logo-white.svg';
 
-const { state, view, motionScope, motionReady, session } = useOverlay();
+const { state, view, motionScope, motionReady, session, roomTotals, scoreMotion, scoreScope } = useOverlay();
 // Playing crossfades the room total over the series score once both sides have
 // arrived; the series value stays beside the win pips as a small gilded number.
 // Every other scene keeps only the series score.
-const received = (value: string) => /^\d[\d']*$/.test(value);
-const roomTotals = computed(() => (state.scene === 'playing' || view.value.warmup) &&
-  (view.value.fixedExScores && view.value.showPlayingScores || received(view.value.scoreA) && received(view.value.scoreB)));
-// Interpolate only fresh Playing updates. Joining, reconnecting,
-// Ranking, corrections and a new run establish a silent exact-score baseline.
-const scoreMotion = computed(() => roomTotals.value && motionReady.value &&
-  (!view.value.shared || view.value.connection === 'synced' && view.value.roomIpc === 3));
-const scoreScope = computed(() => JSON.stringify([motionScope.value, session.value?.currentRoundId,
-  session.value?.rounds.find(r => r.id === session.value?.currentRoundId)?.runId,
-  view.value.currentMap?.beatmapId, view.value.warmup]));
 const seriesScore = (team: 'a' | 'b') => view.value.series[team] ?? '—';
 // Ban/EX status sits under each team title in every scene so the header keeps
 // the same two-line structure instead of changing between scenes.

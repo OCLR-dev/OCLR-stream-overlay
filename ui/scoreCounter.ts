@@ -12,8 +12,9 @@ export class ScoreCounter {
   private started = 0;
   private active = false;
   // Retarget from the number currently on screen, never queue old updates.
-  update(target: number | null, now: number, animate: boolean) {
-    if (!animate || target === null || this.value === null || this.target === null || target < this.target) {
+  // A lead can narrow naturally; ordinary team totals still snap on corrections.
+  update(target: number | null, now: number, animate: boolean, animateDecrease = false) {
+    if (!animate || target === null || this.value === null || this.target === null || (!animateDecrease && target < this.target)) {
       this.value = target; this.target = target; this.active = false; return;
     }
     if (target === this.target) return;
