@@ -58,7 +58,8 @@ export interface BeatmapStats {
   stars: { total: number | null }; cs: { converted: number | null }; hp: { converted: number | null };
   ar: { converted: number | null }; od: { converted: number | null }; bpm: { common: number | null };
 }
-export interface RoomChatLine { team?: string; name?: string; message?: string; timestamp?: string }
+// Cached messages have a server-owned ID; raw/older tosu services may omit it.
+export interface RoomChatLine { id?: string; team?: string; name?: string; message?: string; timestamp?: string }
 export interface RoomPlayer { ipcId: number | null; side: 'left' | 'right' | null; osuId: number | null; name: string | null }
 export interface CompetitionScore {
   rule: 'client' | 'unknown' | 'fm-ez-v1' | 'ex-slots';
@@ -74,11 +75,13 @@ export interface RoomReview {
   unavailableReason?: string | null; entryId: string | null; roomLabel: string; preparedLabel: string | null;
 }
 export interface Envelope {
+  snapshotOrder?: { epoch: string; seq: number };
   streamingImportNeedsInitialization?: boolean;
   roomReview?: RoomReview | null;
   startupChoice?: string | null;
   session: Session; persistence: string;
   live: {
+    chat?: { sessionId: string; generation: number; lines: RoomChatLine[] };
     streaming?: { status: string; edition: string | null; updatedAt: string | null; error: string | null; afterFixtureId?: string | null; hasMore?: boolean;
       tasks?: { nextFixture: StreamingFixture }[];
       data: null | { nextFixture: StreamingFixture | null;
@@ -91,7 +94,7 @@ export interface Envelope {
         time: { current: number | null; firstObject: number | null; lastObject: number | null };
         stats: BeatmapStats | null; tourneyStats?: BeatmapStats | null; rankingStats?: BeatmapStats | null };
       tourney: null | { teams: { left: string | null; right: string | null }; ipcState: number | null; scoreVisible?: boolean | null;
-        totalScore: { left: number | null; right: number | null }; competitionScore?: CompetitionScore; chat: RoomChatLine[]; players?: RoomPlayer[] }
+        totalScore: { left: number | null; right: number | null }; competitionScore?: CompetitionScore; chat: RoomChatLine[] | null; players?: RoomPlayer[] }
     } };
   };
   catalog: null | { edition: string | null; kind?: string; warnings?: string[]; capturedOn?: string | null; teams: MatchTeam[]; pools: { id: string; name: string; entries: PoolEntry[] }[];
@@ -112,21 +115,57 @@ export function useSession() {
   // consoles must not double long-lived HTTP connections and starve commands.
   let embeddedPreview = false;
   try { embeddedPreview = window.parent !== window && window.parent.location.origin === location.origin && window.parent.location.pathname === '/control'; } catch { /* Standalone output owns its SSE. */ }
-  const apply = (value: Envelope) => {
+  // Every accepted stream snapshot or transport loss invalidates in-flight
+  // HTTP updates, including legacy/error envelopes that cannot prove ordering.
+  let authorityGeneration = 0;
+  let latestOrder: Envelope['snapshotOrder'];
+  const orderOf = (value: Envelope) => {
+    const order = value.snapshotOrder;
+    return order && typeof order.epoch === 'string' && order.epoch && Number.isSafeInteger(order.seq) && order.seq > 0 ? order : undefined;
+  };
+  const receiveAuthority = (sessionChanged = false) => {
+    if (connection.value !== 'synced' || sessionChanged) presentationEpoch.value += 1;
+    lastReceived = Date.now(); connection.value = 'synced';
+  };
+  const apply = (value: Envelope, authoritative: boolean) => {
     if (disposed) return;
-    if (snapshot.value?.session.id === value.session.id && value.session.version < snapshot.value.session.version) return;
-    if (connection.value !== 'synced' || snapshot.value?.session.id !== value.session.id) presentationEpoch.value += 1;
-    snapshot.value = value; lastReceived = Date.now(); connection.value = 'synced';
+    const order = orderOf(value);
+    if (order && latestOrder?.epoch === order.epoch) {
+      if (order.seq < latestOrder.seq) return;
+      if (order.seq === latestOrder.seq) {
+        // Parent previews periodically resend their current snapshot as a
+        // heartbeat. Refresh only transport health, never duplicate content.
+        if (authoritative) receiveAuthority();
+        return;
+      }
+    } else {
+      // Only the ordered stream (or its parent preview) can establish a new
+      // server lifetime. An old HTTP response must never switch it back.
+      if (!authoritative && order?.epoch !== latestOrder?.epoch) return;
+      const newEpoch = order && latestOrder && order.epoch !== latestOrder.epoch;
+      if (!newEpoch && snapshot.value?.session.id === value.session.id && value.session.version < snapshot.value.session.version) return;
+    }
+    if (authoritative) {
+      authorityGeneration += 1;
+      receiveAuthority(snapshot.value?.session.id !== value.session.id);
+    }
+    if (order) latestOrder = order;
+    snapshot.value = value;
+  };
+  const disconnect = (status = 'disconnected') => {
+    if (disposed) return;
+    authorityGeneration += 1;
+    connection.value = status;
   };
   const previewMessage = (event: MessageEvent) => {
     if (event.source !== window.parent || event.origin !== location.origin || event.data?.type !== 'oclr-session-preview') return;
-    if (event.data.connection === 'synced' && event.data.snapshot?.session) apply(event.data.snapshot);
-    else connection.value = 'disconnected';
+    if (event.data.connection === 'synced' && event.data.snapshot?.session) apply(event.data.snapshot, true);
+    else disconnect();
   };
   onMounted(() => {
     document.body.dataset.sessionTransport = embeddedPreview ? 'parent-preview' : 'sse';
     watchdog = setInterval(() => {
-      if (Date.now() - lastReceived > 20000) connection.value = 'disconnected';
+      if (Date.now() - lastReceived > 20000) disconnect();
     }, 2000);
     if (embeddedPreview) {
       window.addEventListener('message', previewMessage);
@@ -135,28 +174,31 @@ export function useSession() {
     }
     events = new EventSource('/api/session/events');
     events.addEventListener('snapshot', event => {
-      try { apply(JSON.parse((event as MessageEvent).data)); } catch { connection.value = 'error'; }
+      try { apply(JSON.parse((event as MessageEvent).data), true); } catch { disconnect('error'); }
     });
-    events.addEventListener('heartbeat', () => { lastReceived = Date.now(); connection.value = 'synced'; });
-    events.onerror = () => { presentationEpoch.value += 1; connection.value = 'disconnected'; };
+    events.addEventListener('heartbeat', () => { if (!disposed) { lastReceived = Date.now(); connection.value = 'synced'; } });
+    events.onerror = () => { if (!disposed) { presentationEpoch.value += 1; disconnect(); } };
   });
   onUnmounted(() => { disposed = true; events?.close(); clearInterval(watchdog); window.removeEventListener('message', previewMessage); });
 
   const command = async (type: string, payload: unknown = {}) => {
-    if (embeddedPreview || busy.value || !snapshot.value || connection.value !== 'synced') return false;
+    if (disposed || embeddedPreview || busy.value || !snapshot.value || connection.value !== 'synced') return false;
+    const generation = authorityGeneration;
     busy.value = true; error.value = '';
     // One ID for this attempt; a lost response is never silently retried as a new action.
     const request = { id: crypto.randomUUID(), version: snapshot.value.session.version, type, payload };
     try {
       const response = await fetch('/api/session/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal: AbortSignal.timeout(60000) });
       const value = await response.json();
-      if (value.snapshot) apply(value.snapshot);
+      const current = !disposed && generation === authorityGeneration;
+      if (current && value.snapshot) apply(value.snapshot, false);
       if (!response.ok) throw new Error(commandErrorMessage(value.error?.message));
-      apply(value); return true;
+      if (current) apply(value, false);
+      return true;
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : '请求失败，请核对操作记录后重试';
+      if (!disposed) error.value = reason instanceof Error ? reason.message : '请求失败，请核对操作记录后重试';
       return false;
-    } finally { busy.value = false; }
+    } finally { if (!disposed) busy.value = false; }
   };
   return { snapshot, connection, error, busy, command, presentationEpoch };
 }

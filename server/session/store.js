@@ -11,6 +11,10 @@ import { restoreAutomation, bpProgress, exhibitionProgress, seriesOf, streamingI
 export class SessionStore extends SessionApplication {
   constructor(options = {}) {
     super(options);
+    // Transport order is local to this Store lifetime, not the persisted match
+    // revision: live-only updates and repeated snapshots also need a total order.
+    this.snapshotEpoch = randomUUID();
+    this.snapshotSeq = 0;
     this.startupChoice = options.state ? randomUUID() : null;
     this.file = options.file ?? null;
     this.persistence = this.file ? 'ready' : 'memory';
@@ -42,7 +46,8 @@ export class SessionStore extends SessionApplication {
     const bp = bpProgress(this.state);
     // Keep the regular cursor internally so correcting the score can resume it.
     const suspended = bp.stopped && bp.tiebreaker.eligible && !exhibition;
-    return structuredClone({ roomReview: this.roomReview(), startupChoice: this.startupChoice,
+    return structuredClone({ snapshotOrder: { epoch: this.snapshotEpoch, seq: ++this.snapshotSeq },
+      roomReview: this.roomReview(), startupChoice: this.startupChoice,
       streamingImportNeedsInitialization: streamingImportNeedsInitialization(this.state), session: { ...session, ...(suspended ? { action: null, poolChoice: null } : {}), bp, series: seriesOf(this.state),
       ...(exhibition ? { exhibition } : {}), canUndo: undo.length > 0 }, live: scoringLive(this.state, this.live, this.exScoreEvidence), persistence: this.persistence, catalog: this.catalog || null });
   }
