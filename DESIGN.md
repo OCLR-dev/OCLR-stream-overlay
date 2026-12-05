@@ -10,6 +10,8 @@ Roll 与图池底栏按每队人数分别排版。1–4 人使用居中排列的
 
 Playing 与 Ranking 共用固定 IPC 捕获槽位。中央底栏显示完整高度的谱面卡，与两侧聊天框对齐。EX 沿用常规比赛的蓝队槽位起点。
 
+Windows 常规和 EX 场景共用应用音频源，两个场景中的条目保持启用。重新扫描时绑定唯一的 Client 0，未找到或重名时清空绑定，静音等待下一次扫描。
+
 比赛聊天保留最近 100 条已观察的消息。tosu 或浏览器连接中断时保留历史，新比赛清空聊天并隔离上场消息。Playing 的同侧领先分差与顶栏队分共用 120ms 平滑计数。初次显示、重连、换图和 Ranking 直接显示准确分数。见 [聊天与快照回归](docs/verification/gamechat-continuity/README.md) 和 [分差验证](docs/verification/issue-28/README.md)。
 
 顶栏、单图胜利横幅与 Winner 画面的队伍首字标识统一使用正方形队旗框。

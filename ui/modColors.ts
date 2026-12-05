@@ -1,9 +1,10 @@
-// Official osu! mod colours used by the mappool / BP broadcast.
+// Mod colours used by the mappool, match broadcast and Showcase.
 // `bg` fills the mod block, `color` is the text colour on top of it.
 export interface ModColor {
   name: string;
   bg: string;
   color: string;
+  accent?: string;
   desc?: string;
   alias?: string;
 }
@@ -11,31 +12,31 @@ export interface ModColor {
 export const MOD_COLORS = {
   // Standard / general mods.
   NF: { name: 'No Fail', bg: '#0068B7', color: '#FFFFFF' },
-  EZ: { name: 'Easy', bg: '#22AC38', color: '#FFFFFF' },
+  EZ: { name: 'Easy', bg: '#22AC38', color: '#000000' },
   TD: { name: 'Touch Device', bg: '#7ECEF4', color: '#000000' },
-  HD: { name: 'Hidden', bg: '#F8B551', color: '#FFFFFF' },
-  HR: { name: 'Hard Rock', bg: '#D32F2F', color: '#FFFFFF' },
-  SD: { name: 'Sudden Death', bg: '#FF9800', color: '#FFFFFF' },
-  DT: { name: 'Double Time', bg: '#00A0E9', color: '#FFFFFF' },
-  RX: { name: 'Relax', bg: '#BFC31F', color: '#FFFFFF' },
+  HD: { name: 'Hidden', bg: '#876300', color: '#FFFFFF', accent: '#FFD071' },
+  HR: { name: 'Hard Rock', bg: '#A61F29', color: '#FFFFFF', accent: '#FF7B81' },
+  SD: { name: 'Sudden Death', bg: '#FF9800', color: '#000000' },
+  DT: { name: 'Double Time', bg: '#42277D', color: '#FFFFFF', accent: '#BAA0FF' },
+  RX: { name: 'Relax', bg: '#BFC31F', color: '#000000' },
   HT: { name: 'Half Time', bg: '#BDBDBD', color: '#000000' },
   NC: { name: 'Nightcore', bg: '#9922EE', color: '#FFFFFF' },
   FL: { name: 'Flashlight', bg: '#000000', color: '#FFFFFF' },
-  AT: { name: 'Autoplay', bg: '#00B7EE', color: '#FFFFFF' },
-  SO: { name: 'Spun Out', bg: '#B28850', color: '#FFFFFF' },
-  AP: { name: 'Auto Pilot', bg: '#B3D465', color: '#FFFFFF' },
+  AT: { name: 'Autoplay', bg: '#00B7EE', color: '#000000' },
+  SO: { name: 'Spun Out', bg: '#B28850', color: '#000000' },
+  AP: { name: 'Auto Pilot', bg: '#B3D465', color: '#000000' },
   PF: { name: 'Perfect', bg: '#FFF100', color: '#000000' },
 
   // Other Lazer mods.
   DC: { name: 'Daycore', bg: '#DADADA', color: '#000000' },
-  BL: { name: 'Blinds', bg: '#EB6100', color: '#FFFFFF' },
+  BL: { name: 'Blinds', bg: '#EB6100', color: '#000000' },
   ST: { name: 'Strict Tracking', bg: '#D32F2F', color: '#FFFFFF' },
   TP: { name: 'Target Practice', bg: '#920783', color: '#FFFFFF' },
   DA: { name: 'Difficulty Adjust', bg: '#601986', color: '#FFFFFF' },
   CL: { name: 'Classic', bg: '#920783', color: '#FFFFFF' },
-  RD: { name: 'Random', bg: '#009944', color: '#FFFFFF' },
+  RD: { name: 'Random', bg: '#009944', color: '#000000' },
   MR: { name: 'Mirror', bg: '#007130', color: '#FFFFFF' },
-  CN: { name: 'Cinema', bg: '#00B7EE', color: '#FFFFFF' },
+  CN: { name: 'Cinema', bg: '#00B7EE', color: '#000000' },
   V2: { name: 'Score V2', bg: '#000000', color: '#FFFFFF' },
   SV2: { name: 'Score V2', bg: '#000000', color: '#FFFFFF' },
   SW: { name: 'Swap', bg: '#7B0046', color: '#FFFFFF' },
@@ -43,7 +44,7 @@ export const MOD_COLORS = {
   CO: { name: 'Cover', bg: '#F8B551', color: '#000000' },
   DS: { name: 'Dual Stages', bg: '#9E005E', color: '#FFFFFF' },
   IN: { name: 'Invert', bg: '#5F5BA8', color: '#FFFFFF' },
-  HO: { name: 'Hold Off', bg: '#8781BE', color: '#FFFFFF' },
+  HO: { name: 'Hold Off', bg: '#8781BE', color: '#000000' },
 
   // Key mods.
   '1K': { name: '1 Key', bg: '#616161', color: '#FFFFFF' },
@@ -58,15 +59,15 @@ export const MOD_COLORS = {
   '10K': { name: '10 Keys', bg: '#616161', color: '#FFFFFF' },
 
   // Tournament / special categories.
-  NM: { name: 'No Mod', bg: '#22AC38', color: '#FFFFFF', desc: '不允许玩家选择模组' },
-  RC: { name: 'Rice', bg: '#22AC38', color: '#FFFFFF', desc: '含有大量普通音符的图' },
-  LN: { name: 'Lone Note', bg: '#F8B551', color: '#FFFFFF', desc: '含有大量长按音符的图' },
-  FE: { name: 'Free Mod', bg: '#B57BFF', color: '#FFFFFF', alias: 'FM', desc: '允许玩家任意选择模组' },
-  FR: { name: 'Free Mod', bg: '#B57BFF', color: '#FFFFFF', alias: 'FM', desc: '允许玩家任意选择模组' },
-  FM: { name: 'Force Mod', bg: '#9922EE', color: '#FFFFFF', desc: '玩家必须选择模组' },
-  HB: { name: 'Hybrid', bg: '#00A0E9', color: '#FFFFFF', desc: '各种音符交错繁杂的图' },
+  NM: { name: 'No Mod', bg: '#626367', color: '#FFFFFF', accent: '#B8BCC4', desc: '不允许玩家选择模组' },
+  RC: { name: 'Rice', bg: '#22AC38', color: '#000000', desc: '含有大量普通音符的图' },
+  LN: { name: 'Lone Note', bg: '#F8B551', color: '#000000', desc: '含有大量长按音符的图' },
+  FE: { name: 'Free Mod', bg: '#125588', color: '#FFFFFF', accent: '#6FBCEC', alias: 'FM', desc: '允许玩家任意选择模组' },
+  FR: { name: 'Free Mod', bg: '#125588', color: '#FFFFFF', accent: '#6FBCEC', alias: 'FM', desc: '允许玩家任意选择模组' },
+  FM: { name: 'Force Mod', bg: '#125588', color: '#FFFFFF', accent: '#6FBCEC', desc: '玩家必须选择模组' },
+  HB: { name: 'Hybrid', bg: '#00A0E9', color: '#000000', desc: '各种音符交错繁杂的图' },
   SV: { name: 'Speed Variation', bg: '#9922EE', color: '#FFFFFF', desc: '含有下落速度突变的图' },
-  TB: { name: 'Tiebreaker', bg: '#000000', color: '#FFFFFF', desc: '决胜图' },
+  TB: { name: 'Tiebreaker', bg: '#305721', color: '#FFFFFF', accent: '#9BD179', desc: '决胜图' },
 
   AC: { name: 'Accuracy', bg: '#FF9800', color: '#000000', desc: '按准确率高低排名赋分' },
   ACC: { name: 'Accuracy', bg: '#FF9800', color: '#000000', desc: '按准确率高低排名赋分' },
@@ -77,11 +78,11 @@ export const MOD_COLORS = {
   SV1: { name: 'ScoreV1', bg: '#000000', color: '#FFFFFF', desc: '需要采用第一版计分规则' },
   V1: { name: 'ScoreV1', bg: '#000000', color: '#FFFFFF', desc: '需要采用第一版计分规则' },
 
-  EP: { name: 'Easy Plus', bg: '#22AC38', color: '#FFFFFF', desc: '新手追加' },
-  NP: { name: 'Normal Plus', bg: '#22AC38', color: '#FFFFFF', desc: '新手追加' },
+  EP: { name: 'Easy Plus', bg: '#22AC38', color: '#000000', desc: '新手追加' },
+  NP: { name: 'Normal Plus', bg: '#22AC38', color: '#000000', desc: '新手追加' },
 
   NS: { name: 'Normal Short', bg: '#BDBDBD', color: '#000000', desc: '常规短图' },
-  NL: { name: 'Normal Long', bg: '#616161', color: '#000000', desc: '常规长图' },
+  NL: { name: 'Normal Long', bg: '#616161', color: '#FFFFFF', desc: '常规长图' },
   HS: { name: 'Hard Short', bg: '#D32F2F', color: '#FFFFFF', desc: '困难短图' },
   HL: { name: 'Hard Long', bg: '#9E040D', color: '#FFFFFF', desc: '困难长图' },
   HP: { name: 'Hard Plus', bg: '#9922EE', color: '#FFFFFF', desc: '高手追加' },
@@ -99,5 +100,11 @@ export function modColor(mod: string | null | undefined): ModColor {
 
 export function modColorStyle(mod: string | null | undefined): Record<string, string> {
   const tone = modColor(mod);
-  return { '--mod-bg': tone.bg, '--mod-ink': tone.color };
+  const style: Record<string, string> = {
+    '--mod-bg': tone.bg,
+    '--mod-ink': tone.color,
+    '--mod-accent': tone.accent ?? tone.bg
+  };
+  if (tone.accent) style['--mod-group-bg'] = tone.bg;
+  return style;
 }
