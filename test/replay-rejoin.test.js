@@ -72,6 +72,64 @@ test('an old Ranking after replay cannot complete or release the new prepared at
   await h.frame(1); await h.frame(3, [0, 0]); await h.frame(3); assert.equal(currentRound(h.s).status, 'playing');
 });
 
+for (const mode of ['after-room-return', 'ranking-with-incident', 'series-correction']) {
+  test(`referee can confirm a replay ended without a run and score it once (${mode})`, async t => {
+    const h = harness(); t.after(() => h.store.close());
+    const originalId = currentRound(h.s).id;
+    assert.equal(h.store.snapshot().canConfirmReplayFinish, false);
+    await assert.rejects(h.cmd('confirm-replay-finished', { roundId: originalId }), /同图重赛/);
+
+    await h.frame(1); await h.frame(3); await h.frame(3, [1, 0]);
+    await h.cmd('referee-replay', { reason: '裁判终止首局，要求同图重赛' });
+    const replay = structuredClone(currentRound(h.s));
+    const original = structuredClone(h.s.rounds.find(r => r.id === originalId));
+    const bp = structuredClone(h.s.bpHistory);
+    const next = h.s.queue[0];
+    assert.equal(original.status, 'void');
+    await assert.rejects(h.cmd('confirm-replay-finished', { roundId: originalId }), /同图重赛/);
+
+    if (mode === 'ranking-with-incident') {
+      await h.cmd('incident', { kind: 'spectator', reason: '观战重载，其间裁判已确认重赛打完' });
+    }
+    await h.frame(4); await h.frame(4);
+    if (mode !== 'ranking-with-incident') await h.frame(1);
+    assert.equal(h.s.scene, 'mappool');
+    assert.equal(currentRound(h.s).status, 'prepared');
+    assert.equal(h.store.snapshot().canConfirmReplayFinish, true);
+    assert.deepEqual(seriesOf(h.s), { a: 0, b: 0 });
+
+    await h.cmd('confirm-replay-finished', { roundId: replay.id });
+    assert.equal(h.s.scene, 'mappool');
+    assert.equal(h.s.incident, null);
+    assert.deepEqual(currentRound(h.s), { ...replay, status: 'ranking', resultSource: 'manual-finish',
+      autoProtected: true, bpReleased: true, bpReleaseHistory: bp.length });
+    assert.deepEqual(h.s.pendingResults, [replay.id]);
+    assert.deepEqual(h.s.action, next);
+    assert.deepEqual(h.s.bpHistory, bp);
+    assert.deepEqual(h.s.rounds.find(r => r.id === originalId), original);
+    assert.equal(h.store.snapshot().canConfirmReplayFinish, false);
+    assert.deepEqual(seriesOf(h.s), { a: 0, b: 0 });
+
+    await h.frame(4); await h.frame(4);
+    assert.deepEqual(seriesOf(h.s), { a: 0, b: 0 });
+    assert.equal(currentRound(h.s).finalScore, null);
+    await assert.rejects(h.cmd('confirm-replay-finished', { roundId: replay.id }), /同图重赛/);
+
+    if (mode === 'series-correction') {
+      await h.cmd('set-series', { a: 1, b: 0, reason: '人工校正系列比分' });
+      assert.equal(currentRound(h.s).resultSource, 'series-correction');
+      assert.equal(currentRound(h.s).winner, null);
+    } else {
+      await h.cmd('record-result', { roundId: replay.id, winner: 'a', keepDisplay: true });
+      await assert.rejects(h.cmd('record-result', { roundId: replay.id, winner: 'a' }), /已记录/);
+      assert.equal(currentRound(h.s).winner, 'a');
+    }
+    await h.frame(4); await h.frame(4);
+    assert.deepEqual(seriesOf(h.s), { a: 1, b: 0 });
+    assert.deepEqual(h.s.action, next);
+  });
+}
+
 test('a continuous long loading phase can recover, but a silent gap cannot reuse the earlier ready intent', async () => {
   for (const silent of [false, true]) {
     const h = harness(); await h.frame(1); await h.frame(3); await h.frame(1);
