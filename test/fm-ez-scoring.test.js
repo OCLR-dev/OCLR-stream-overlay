@@ -137,6 +137,38 @@ test('joining FM mid-map gets compensated totals without creating a run or backf
   await h.feed(4); await h.feed(4); assert.equal(h.store.state.rounds.length, 0);
 });
 
+test('FM Playing keeps updating both teams while Mods and client sums are incomplete', async t => {
+  const h = harness(t);
+  const missing = (left, right) => [player(1, 'left', left, null), player(2, 'right', right, null)];
+  const scores = snapshot => liveTeamScores(snapshot, 'synced');
+  const first = await h.feed(3, missing(100, 250));
+  assert.deepEqual(scores(first), { left: 100, right: 250 });
+  assert.deepEqual(scores(await h.feed(3, members())), { left: 600000, right: 500000 });
+  const gap = await h.feed(3, missing(420000, 530000), 101, { totalScore: { left: 425000, right: 540000 } });
+  assert.deepEqual(scores(gap), { left: 635000, right: 540000 });
+  assert.equal(gap.live.tosu.data.tourney.competitionScore.reason, null);
+  assert.deepEqual(scores(await h.feed(3, missing(430000, 550000))), { left: 645000, right: 550000 });
+  assert.deepEqual(scores(await h.feed(3, missing(430000, 550000), 101, { totalScore: { left: 0, right: 0 } })), { left: 0, right: 0 });
+  assert.deepEqual(scores(await h.feed(3, [player(1, 'left', 450000), player(2, 'right', 560000)])), { left: 450000, right: 560000 });
+  assert.deepEqual(scores(await h.feed(3, missing(460000, 570000))), { left: 460000, right: 570000 });
+});
+
+test('FM Playing Mods do not substitute for final evidence or carry over to a same-map replay', async t => {
+  const h = harness(t);
+  await h.prepare();
+  const missing = [player(1, 'left', 400000, null), player(2, 'right', 500000)];
+  assert.deepEqual(liveTeamScores(await h.feed(3, missing), 'synced'), { left: 600000, right: 500000 });
+  await h.feed(4, missing); await h.feed(4, missing);
+  assert.deepEqual(seriesOf(h.store.state), { a: 0, b: 0 });
+  assert.deepEqual(resultTeamScores(h.store.snapshot(), 'synced'), { left: null, right: 500000 });
+  await h.cmd('replay', { reason: '裁判确认同图重赛' });
+  await h.feed(1);
+  assert.deepEqual(liveTeamScores(await h.feed(3, missing), 'synced'), { left: 400000, right: 500000 });
+  await h.finish();
+  assert.deepEqual(currentRound(h.store.state).finalScore, { a: 600000, b: 500000 });
+  assert.equal(currentRound(h.store.state).winner, 'a');
+});
+
 test('FM waits for Mods; recovered data must stabilize before the compensated result can win', async t => {
   const h = harness(t); await h.prepare();
   const missing = [player(1, 'left', 400000, null), player(2, 'right', 500000)];
@@ -193,7 +225,24 @@ test('an explicit replay starts without old scoring evidence and computes the ne
 });
 
 
-test('FM without EZ preserves both team totals and the ordinary winner', () => {
-  const frame = sample(3, [player(1, 'left', 700000, 'NFHD'), player(2, 'right', 800000, 'NFHR')]);
-  assert.deepEqual(competitionScore(fixture(), frame).totalScore, frame.tourney.totalScore);
+test('4v4 FM with HD, HR and two NM per side follows room totals through missing NM Mods', async t => {
+  const h = harness(t);
+  const lineup = (step, nmMods) => ['left', 'right'].flatMap((side, index) =>
+    ['HD', 'HR', ...nmMods].map((mods, slot) =>
+      player(index * 4 + slot + 1, side, (slot + 1) * 100 * step + (index === 0 ? 200 : 100), mods)));
+  const totals = step => ({ left: 1000 * step + 800, right: 1000 * step + 400 });
+  await h.cmd('prepare-round', { entryId: entry().id, pickedBy: 'a' });
+  await h.feed(1, lineup(0, ['NM', 'NONE']));
+
+  for (let step = 1; step <= 10; step++) {
+    const room = { left: totals(step).left + 15, right: totals(step).right + 35 };
+    const snapshot = await h.feed(3, lineup(step, ['', null]), 101, { totalScore: room });
+    assert.deepEqual(liveTeamScores(snapshot, 'synced'), room);
+    assert.equal(snapshot.live.tosu.data.tourney.competitionScore.reason, null);
+  }
+
+  const final = lineup(11, ['NM', 'NONE']);
+  await h.feed(4, final); await h.feed(4, final);
+  assert.deepEqual(currentRound(h.store.state).finalScore, { a: totals(11).left, b: totals(11).right });
+  assert.deepEqual(seriesOf(h.store.state), { a: 1, b: 0 });
 });

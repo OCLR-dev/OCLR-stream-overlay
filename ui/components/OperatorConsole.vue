@@ -14,7 +14,7 @@ import ControlSelect from './ControlSelect.vue';
 import { poolDisplay, poolWinner } from '../poolDisplay';
 import { modColorStyle } from '../modColors';
 import { useMotionReady } from '../motion';
-import { consoleNowPlaying, liveRoom, liveTeamScores, createPlayingScoreDisplay } from '../liveScores';
+import { consoleNowPlaying, liveRoom, liveTeamScores } from '../liveScores';
 import { formatRosterInput, parseRosterInput } from '../rosterInput';
 import { teamRosterSource } from '../rosterDisplay';
 import { formatTeamScore } from '../scoreFormat';
@@ -46,8 +46,7 @@ const automaticPanicGap = computed(() => {
   return connection.value === 'synced' && !!session?.incident && session.incident.source === 'tosu' &&
     session.incident.kind === 'unverified' && session.incident.roundId === session.currentRoundId;
 });
-const readPlayingScores = createPlayingScoreDisplay();
-const playingScores = ref<ReturnType<typeof readPlayingScores>>(null);
+const playingScores = computed(() => liveTeamScores(snapshot.value, connection.value));
 const roomScores = computed(() => {
   const live = playingScores.value;
   if (live) return live;
@@ -57,8 +56,7 @@ const roomScores = computed(() => {
   return null;
 });
 watch([snapshot, connection, () => s.value?.scene], ([envelope, link, scene]) => {
-  playingScores.value = readPlayingScores(envelope, link);
-  const scores = liveTeamScores(envelope, link);
+  const scores = playingScores.value;
   if (link === 'synced' && normalizeScene(scene) === 'playing' && scores &&
     Number.isSafeInteger(scores.left) && scores.left! >= 0 && Number.isSafeInteger(scores.right) && scores.right! >= 0) {
     lastRoomScores.value = { key: envelope?.session ? `${envelope.session.id}:${envelope.session.currentRoundId || ''}` : '',
@@ -68,17 +66,17 @@ watch([snapshot, connection, () => s.value?.scene], ([envelope, link, scene]) =>
   }
 }, { immediate: true, flush: 'sync' });
 const roomScoreHint = computed(() => {
-  const source = snapshot.value?.live.tosu;
-  const scoring = source?.status === 'live' ? source.data?.tourney?.competitionScore : null;
-  if (scoring?.rule === 'ex-slots' && [3, 4].includes(source?.data?.tourney?.ipcState ?? -1)) {
+  const room = liveRoom(snapshot.value, connection.value);
+  const scoring = room && [3, 4].includes(room.ipcState ?? -1) ? room.competitionScore : null;
+  if (scoring?.rule === 'ex-slots') {
     return scoring.reason || (scoring.fm ? 'EX 六路队分，已计入 FM 的 EZ 加成。' : 'EX 六路队分，空槽分数已排除。');
   }
-  const hasScores = scoring?.rawTotalScore?.left != null || scoring?.rawTotalScore?.right != null;
-  if (scoring && playingScores.value && (['left', 'right'] as const).some(side =>
-    scoring.totalScore[side] === null && playingScores.value?.[side] != null)) return '队分同步中，暂时显示最近核对的分数。';
-  return (hasScores && scoring?.reason) || (hasScores && scoring?.rule === 'fm-ez-v1' && !scoring.reason
-    ? 'FM 队分已计入 EZ 选手1.5 倍计分，显示队分不代表已计胜。'
-    : roomScores.value ? '来自游戏房间，显示队分不代表已计胜。' : '等待房间队分，未知分数显示 —。');
+  if (scoring?.rule === 'fm-ez-v1') {
+    return scoring.reason || (room?.ipcState === 3
+      ? 'FM 实时队分按已识别的 EZ 选手 1.5 倍计分。'
+      : 'FM 结算队分已计入 EZ 选手 1.5 倍计分，显示队分不代表已计胜。');
+  }
+  return scoring?.reason || (roomScores.value ? '来自游戏房间，显示队分不代表已计胜。' : '等待房间队分，未知分数显示 —。');
 });
 const teamScore = (value: number | null | undefined) => formatTeamScore(value);
 const entry = (id?: string | null) => s.value?.pool.find(e => e.id === id);
