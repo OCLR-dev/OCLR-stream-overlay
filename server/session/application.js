@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { observedTransition, observation, tiebreakerProgress, canShowWinner, currentRound, entryOf, newSession, requireValue, SessionRejection, restoreAutomation, transition } from './model.js';
 import { RoomAutomation } from './automation.js';
 import { observeExScores } from './ex-scoring.js';
+import { observeFmPlayingMods } from './scoring.js';
 import { rankingMapParameters } from './map-parameters.js';
 import { PickSceneDelay } from './pick-scene-delay.js';
 import { SeriesCorrectionTracker } from './series-correction.js';
@@ -32,6 +33,7 @@ export class SessionApplication {
     if (this.state.winnerPending === undefined) this.state.winnerPending = null;
     this.parameterHold = null;
     this.exScoreEvidence = null;
+    this.fmPlayingMods = null;
     // Remember when the room itself changed map, so "use the current room map"
     // cannot silently consume a selection that has been sitting there for long.
     this.roomMap = { id: null, at: 0 };
@@ -290,6 +292,7 @@ export class SessionApplication {
     this.seriesCorrection.reset(); this.spectatorRecovery.reset(); this.readyReturn.reset();
     this.parameterHold = null; this.automation.reset(); this.roomMap = { id: null, at: 0 };
     this.exScoreEvidence = null;
+    this.fmPlayingMods = null;
     this.chatHistory.interrupt();
     this.live.tosu = { status, updatedAt: null, data: null };
     this.live.note = ['connecting', 'error', 'disconnected'].includes(status)
@@ -333,6 +336,7 @@ export class SessionApplication {
       [automation, readyReturn, spectatorRecovery, seriesCorrection].forEach((observer, index) => originals[index].restoreEvidence(observer.checkpoint()));
       this.parameterHold = display.hold; this.roomMap = roomMap; this.receivedAt = receivedAt;
       this.exScoreEvidence = exScoreEvidence;
+      this.fmPlayingMods = observeFmPlayingMods(this.fmPlayingMods, result.state, frame, now);
       this.live.tosu = { status: 'live', updatedAt: new Date(now).toISOString(), data: display.frame };
       this.live.chat = this.chatHistory.observe(frame);
       const review = this.roomReview();
