@@ -31,11 +31,11 @@ function match(t) {
   const feed = (ipcState, scores = zeroes, opts = {}) => {
     const { map = store.state.pool.find(entry => entry.id === currentRound(store.state)?.entryId)?.beatmapId,
       counts = Array(8).fill(ipcState === 4 ? chartObjects : 0), ez = false, scoreVisible = true,
-      missing, replacement, wrongSide } = opts;
+      missing, replacement, wrongSide, missingMods } = opts;
     const clients = scores.map((score, ipcId) => ({
       ipcId, team: (ipcId < 4) !== (ipcId === wrongSide) ? 'left' : 'right',
       user: { id: ipcId === replacement ? 99 : ipcId + 1 },
-      play: { score, mods: { name: ez && ipcId === 0 ? 'NFEZ' : 'NF' },
+      play: { score, mods: { name: ipcId === missingMods ? null : ez && ipcId === 0 ? 'NFEZ' : 'NF' },
         hits: { '0': 0, '50': 0, '100': 0, '300': counts[ipcId] } },
     })).filter(c => c.ipcId !== missing).reverse();
     const frame = normalizeTosuV2({ state: { number: 2 }, beatmap: { id: map, stats: { objects: { total: chartObjects } } },
@@ -103,6 +103,8 @@ test('EX FM applies EZ to active players and does not reuse a same-map replay ba
   const scores = [201, 40, 40, 900, 150, 120, 100, 800];
   let frame = await m.feed(3, scores, { ez: true, counts: Array(8).fill(3) });
   assert.deepEqual(live(frame), { left: 382, right: 370 });
+  frame = await m.feed(3, [221, ...scores.slice(1)], { missingMods: 0, counts: Array(8).fill(3) });
+  assert.deepEqual(live(frame), { left: 412, right: 370 });
   const incomplete = { ez: true, counts: [3, 3, 3, 6, 3, 3, 3, 6] };
   await m.feed(4, scores, incomplete); await m.feed(4, scores, incomplete);
   assert.equal(m.round.status, 'ranking');
