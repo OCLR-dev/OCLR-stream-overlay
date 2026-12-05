@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { SessionApplication } from './application.js';
 import { migrateSession } from './records.js';
-import { restoreAutomation, bpProgress, comparePoolSlots, exhibitionProgress, seriesOf, streamingImportNeedsInitialization } from './model.js';
+import { restoreAutomation, bpProgress, canConfirmReplayFinish, comparePoolSlots, exhibitionProgress, seriesOf, streamingImportNeedsInitialization } from './model.js';
 
 // Infrastructure owns serialization and publication, never competition rules.
 export class SessionStore extends SessionApplication {
@@ -48,7 +48,7 @@ export class SessionStore extends SessionApplication {
     // Keep the regular cursor internally so correcting the score can resume it.
     const suspended = bp.stopped && bp.tiebreaker.eligible && !exhibition;
     return structuredClone({ snapshotOrder: { epoch: this.snapshotEpoch, seq: ++this.snapshotSeq },
-      roomReview: this.roomReview(), startupChoice: this.startupChoice,
+      roomReview: this.roomReview(), canConfirmReplayFinish: canConfirmReplayFinish(this.state), startupChoice: this.startupChoice,
       streamingImportNeedsInitialization: streamingImportNeedsInitialization(this.state), session: { ...session, pool: pool.toSorted(comparePoolSlots), ...(suspended ? { action: null, poolChoice: null } : {}), bp, series: seriesOf(this.state),
       ...(exhibition ? { exhibition } : {}), canUndo: undo.length > 0 }, live: scoringLive(this.state, this.live, this.exScoreEvidence, this.fmPlayingMods), persistence: this.persistence, catalog: this.catalog || null });
   }
