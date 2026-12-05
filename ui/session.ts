@@ -78,6 +78,7 @@ export interface Envelope {
   snapshotOrder?: { epoch: string; seq: number };
   streamingImportNeedsInitialization?: boolean;
   roomReview?: RoomReview | null;
+  canConfirmReplayFinish?: boolean;
   startupChoice?: string | null;
   session: Session; persistence: string;
   live: {

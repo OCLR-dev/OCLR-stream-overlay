@@ -76,6 +76,14 @@ export function restoreAutomation(state) {
 export const currentRound = s => s.rounds.find(r => r.id === s.currentRoundId) || null;
 export const entryOf = (s, id) => s.pool.find(e => e.id === id);
 
+export function canConfirmReplayFinish(s) {
+  const round = currentRound(s);
+  if (round?.status !== 'prepared' || !round.replayOf || round.identityUnresolved ||
+      s.phase !== 'bp' || s.paused || s.warmup || s.action || !entryOf(s, round.entryId) || seriesComplete(s)) return false;
+  const previous = s.rounds.find(attempt => attempt.id === round.replayOf);
+  return previous?.status === 'void' && previous.entryId === round.entryId;
+}
+
 export function streamingImportNeedsInitialization(s) {
   return !(!s.match.fixtureId && !s.pool.length && !s.rounds.length && !s.bpHistory?.length && !s.action && !s.queue.length &&
     s.phase === 'arrival' && s.scene === 'waiting' && !s.paused && !s.incident && s.roll.a === null && s.roll.b === null && !s.roll.winner && !s.roll.pickFirst && !s.roll.banFirst &&
@@ -310,6 +318,15 @@ function releaseRoundBp(s, round) {
   round.bpReleaseHistory = (s.bpHistory || []).length;
   if (round.id === s.currentRoundId && !s.action && entryOf(s, round.entryId)?.mod !== 'TB') s.action = takeBpAction(s);
   if (s.action) s.poolChoice = { team: s.action.team, kind: s.action.kind };
+}
+
+function finishRound(s, round, { manual = false } = {}) {
+  round.status = 'ranking';
+  if (manual) {
+    round.resultSource = 'manual-finish';
+    round.autoProtected = true;
+  }
+  releaseRoundBp(s, round);
 }
 
 export function bpStopReason(s) {
@@ -731,8 +748,7 @@ function applyCommand(s, command) {
       const round = currentRound(s);
       const label = entryOf(s, round.entryId).label;
       if (p.stage === 'finished') {
-        round.status = 'ranking'; round.resultSource = 'manual-finish'; round.autoProtected = true;
-        releaseRoundBp(s, round);
+        finishRound(s, round, { manual: true });
         return `人工核对 ${label} 已结束，等待记录赛果`;
       }
       return `已确认房间谱面 ${label}，等待本局开始`;
@@ -937,6 +953,13 @@ function applyCommand(s, command) {
       if (s.emptyBans) s.emptyBans[p.team][p.slot] = false;
       return `修正 Ban：${p.reason}`;
     case 'start': startRound(s); return '手动进入 Playing';
+    case 'confirm-replay-finished': {
+      const round = currentRound(s);
+      requireValue(round && p.roundId === round.id && canConfirmReplayFinish(s), '请重新核对当前待开打的同图重赛');
+      if (s.incident?.roundId === round.id) s.incident = null;
+      finishRound(s, round, { manual: true });
+      return `裁判确认 ${entryOf(s, round.entryId).label} 重赛已结束，等待记录赛果`;
+    }
     case 'finish-round':
     case 'ranking': {
       const round = p.roundId ? s.rounds.find(item => item.id === p.roundId) : currentRound(s);
@@ -944,10 +967,8 @@ function applyCommand(s, command) {
         if (s.incident?.roundId === round?.id) s.incident = null;
       } else requireResolved(s, round?.id);
       requireValue(round && ['playing', 'ranking'].includes(round.status), '没有进行中的轮次');
-      round.status = 'ranking';
-      if (command.type === 'finish-round') { round.resultSource = 'manual-finish'; round.autoProtected = true; }
       if (round.id === s.currentRoundId) s.scene = 'playing';
-      releaseRoundBp(s, round);
+      finishRound(s, round, { manual: command.type === 'finish-round' });
       return '本图已结束，在 Playing 保留总分（不重复计胜）';
     }
     case 'record-result': {
