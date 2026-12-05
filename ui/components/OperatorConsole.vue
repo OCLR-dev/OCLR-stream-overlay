@@ -527,6 +527,9 @@ function recordResult(winner: Team | null, roundId = resultRound.value) {
   return run('record-result', { roundId, winner, keepDisplay: true,
     reviewReason: s.value?.incident?.roundId === roundId ? incidentNote('直播员已核对实际成绩，人工记录胜方') : undefined });
 }
+async function confirmReplayFinished(roundId: string) {
+  if (await run('confirm-replay-finished', { roundId })) resultRound.value = roundId;
+}
 const markPool = (status: 'open' | 'banned' | 'picked', team: Team | null) => run('map-mark', { entryId: markEntryId.value, status, team });
 const clearPoolMarksDialog = ref<HTMLDialogElement>();
 watch(() => s.value?.id, () => clearPoolMarksDialog.value?.close());
@@ -1015,6 +1018,7 @@ const operationTime = (value: string) => new Date(value).toLocaleTimeString('zh-
                   </template>
                   <button v-if="exhibitionProgress?.draw" class="operator-primary" :disabled="disabled" @click="run('winner', { team: null })">展示表演赛平局 →</button>
                 </div>
+                <button v-if="(panel === 'mappool' || scorePanel) && snapshot?.canConfirmReplayFinish && round" type="button" :disabled="disabled" @click="confirmReplayFinished(round.id)">裁判确认 {{ entry(round.entryId)?.label }} 重赛已结束</button>
                 <p v-if="!s.warmup && !roomReview && round && scorePanel" class="operator-round-context">本局记录 {{ entry(round.entryId)?.label }} · {{ roundStatusLabel(round) }}</p>
               </div>
             </section>
