@@ -106,24 +106,31 @@ export class RoomAutomation {
     const room = frame?.tourney;
     const bound = config.scenes && tosuRoomTeams(frame) && config.profile === 'stable-tourney' && config.left && config.right &&
       room?.teams.left === config.left && room.teams.right === config.right && [0, 1, 2, 3, 4].includes(room.ipcState);
-    this.presentation = bound ? { ipc: room.ipcState, mapId: frame?.beatmap?.id, sessionId: result.state.id, left: config.left, right: config.right } : null;
-    const playingEvent = bound && room.ipcState === 3 && (!previous || previous.ipc !== 3 || previous.mapId !== frame?.beatmap?.id);
-    if (playingEvent && !result.state.warmup && !result.state.paused && !result.state.incident && result.state.phase !== 'winner' && !seriesComplete(result.state) &&
+    const mapId = frame?.beatmap?.id;
+    this.presentation = bound ? { ipc: room.ipcState, mapId, sessionId: result.state.id, left: config.left, right: config.right } : null;
+    const playingEvent = bound && room.ipcState === 3 && (!previous || previous.ipc !== 3 || previous.mapId !== mapId);
+    const round = currentRound(result.state);
+    // Keep the next Pick on air when the previous map briefly reports Playing.
+    // A prepared retry of that map still follows its own Playing event.
+    const waitingForMap = result.state.phase === 'bp' && (result.state.action?.kind === 'pick' ||
+      round?.status === 'prepared' && entryOf(result.state, round.entryId)?.beatmapId !== mapId);
+    const finishedMap = playingEvent && waitingForMap && mapId > 0 && result.state.rounds.some(attempt =>
+      ['ranking', 'recorded'].includes(attempt.status) && entryOf(result.state, attempt.entryId)?.beatmapId === mapId);
+    if (playingEvent && !finishedMap && !result.state.warmup && !result.state.paused && !result.state.incident && result.state.phase !== 'winner' && !seriesComplete(result.state) &&
       (result.state.scene !== 'playing' || result.state.sceneOverride)) {
       result.state = observedTransition(result.state, observation(result.state, 'scene', { scene: 'playing' }), '房间正在 Playing：自动跟随播出画面（不补建本局或计胜）', randomUUID(), { undo: false });
     }
-    const finished = currentRound(result.state);
     const rankingExit = bound && previous?.ipc === 4 && [1, 2].includes(room.ipcState) &&
       previous.sessionId === result.state.id && previous.left === config.left && previous.right === config.right;
     if (rankingExit && !result.state.warmup && !result.state.paused && result.state.phase !== 'winner' && !seriesComplete(result.state) &&
-      (!finished || ['prepared', 'ranking', 'recorded'].includes(finished.status)) &&
+      (!round || ['prepared', 'ranking', 'recorded'].includes(round.status)) &&
       (result.state.scene !== 'mappool' || result.state.sceneOverride)) {
       // Returning to the room is a presentation event, even without a new map.
       // Keep pending results/incidents intact; this never advances BP or awards.
-      result.state = observedTransition(result.state, observation(result.state, 'room-return', {}, finished), 'tosu 离开 Ranking 返回房间：自动回到图池（保留本局赛果）', randomUUID(), { undo: false });
+      result.state = observedTransition(result.state, observation(result.state, 'room-return', {}, round), 'tosu 离开 Ranking 返回房间：自动回到图池（保留本局赛果）', randomUUID(), { undo: false });
       if (!result.state.incident) result.note = '已返回房间，自动回到图池；尚未记录的本局赛果保留';
     }
-    if (bound && room.ipcState === 3 && !result.state.paused && !result.state.incident && !currentRound(result.state)) {
+    if (bound && room.ipcState === 3 && !result.state.paused && !result.state.incident && !round) {
       result.note = '正在接收 Playing 实时队分；尚无本局记录，仅展示，不自动记胜';
       if (result.state.sceneOverride) result.note = `保持所选画面，实时队分继续更新。${result.note}`;
     }

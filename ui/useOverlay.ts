@@ -3,7 +3,7 @@ import { banLabel, changeBan, changeField, derive, mapIcons, mapLabels, mapMods,
 import { useSession } from './session';
 import { useMotionReady } from './motion';
 import { poolDisplay, poolWinner } from './poolDisplay';
-import { liveBeatmap, livePlayingMap, liveRoom, liveRoomChat, createPlayingScoreDisplay, playingPickTeam, resultTeamScores } from './liveScores';
+import { liveBeatmap, livePlayingMap, liveRoom, liveRoomChat, liveTeamScores, playingPickTeam, resultTeamScores } from './liveScores';
 import { retainRankingScores, type RankingScoreHold } from './rankingScoreHold';
 import { matchFormat } from './matchFormat';
 import { formatTeamScore } from './scoreFormat';
@@ -45,12 +45,11 @@ export function createOverlay(shared = false) {
   const lastScores = shallowRef<{ key: string; left: number; right: number } | null>(null);
   const scoreKey = (envelope: { session: { id: string; currentRoundId: string | null } } | null | undefined) =>
     envelope?.session ? `${envelope.session.id}:${envelope.session.currentRoundId || ''}` : '';
-  const readPlayingScores = createPlayingScoreDisplay();
-  const playingScores = shallowRef<ReturnType<typeof readPlayingScores>>(null);
+  const playingScores = shallowRef<ReturnType<typeof liveTeamScores>>(null);
   if (shared) watch([() => sessionClient?.snapshot.value, () => sessionClient?.connection.value, () => state.scene],
     ([envelope, connection, scene]) => {
       rankingScores.value = retainRankingScores(envelope, connection, scene, rankingScores.value);
-      playingScores.value = readPlayingScores(envelope, connection);
+      playingScores.value = liveTeamScores(envelope, connection);
       const scores = rankingScores.value?.scores || playingScores.value;
       if (connection === 'synced' && scene === 'playing' && scores &&
         Number.isSafeInteger(scores.left) && scores.left! >= 0 && Number.isSafeInteger(scores.right) && scores.right! >= 0) {

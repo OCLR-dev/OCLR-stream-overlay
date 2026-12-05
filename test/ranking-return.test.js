@@ -12,9 +12,9 @@ function harness(state) {
   const store = new SessionStore({ state }); let now = 1000;
   return { store, get s() { return store.state; },
     cmd(type, payload = {}) { return store.command({ id: randomUUID(), version: store.state.version, type, payload }); },
-    frame(map = 710001, ipc = 1, left = 900, right = 800) { return store.frame({ beatmap: { id: map }, tourney: {
+    frame(map = 710001, ipc = 1, left = 900, right = 800, elapsed = 500) { return store.frame({ beatmap: { id: map }, tourney: {
       ipcState: ipc, teams: { left: 'L', right: 'R' }, totalScore: { left, right }, players: [{ side: 'left', osuId: 1, score: left }, { side: 'right', osuId: 2, score: right }],
-    } }, now += 500); },
+    } }, now += elapsed); },
     async change(map) { await this.frame(map); await this.frame(map); },
     async ranking(left = 900, right = 800) { await this.frame(799999); await this.change(720001); await this.change(730001); await this.change(710001); await this.frame(710001, 3); await this.frame(710001, 4, left, right); await this.frame(710001, 4, left, right); },
   };
@@ -33,6 +33,24 @@ test('missing final scores stay pending while the room return and next automatic
   const round = structuredClone(currentRound(h.s)); await h.frame();
   assert.equal(h.s.scene, 'mappool'); assert.deepEqual(currentRound(h.s), round); assert.deepEqual(seriesOf(h.s), { a: 0, b: 0 });
   await h.change(710002); assert.equal(currentRound(h.s).entryId, 'sim-nm2'); assert.deepEqual(h.s.rounds[0], round);
+});
+test('five Playing frames from the finished map do not interrupt the next Pick', async t => {
+  const h = harness(); t.after(() => h.store.close());
+  await h.ranking(); await h.frame();
+  assert.equal(currentRound(h.s).status, 'recorded');
+  assert.equal(h.s.scene, 'mappool'); assert.equal(h.s.action?.kind, 'pick');
+  const before = structuredClone(h.s);
+  for (const [index, elapsed] of [167, 186, 151, 175, 152, 153].entries()) {
+    await h.frame(710001, index < 5 ? 3 : 1, 900, 0, elapsed);
+    assert.deepEqual(h.s, before);
+  }
+  await h.change(710002);
+  assert.equal(h.s.scene, 'mappool'); assert.equal(currentRound(h.s).entryId, 'sim-nm2');
+  await h.frame(710002, 3);
+  assert.equal(h.s.scene, 'playing'); assert.equal(currentRound(h.s).status, 'playing');
+  await h.frame(710002, 4); await h.frame(710002, 4);
+  assert.deepEqual(seriesOf(h.s), { a: 2, b: 0 });
+  assert.deepEqual(h.s.rounds[0], before.rounds[0]);
 });
 test('return can end a prior display override, but repeated room frames preserve a new manual display', async () => {
   const h = harness(); await h.ranking(); await h.cmd('display', { scene: 'roll' });
