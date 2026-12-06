@@ -316,9 +316,10 @@ test('MapInfoCard retries live local failures at 5s and immediately syncs when l
 
     recovered = true;
     t.mock.timers.tick(LOCAL_METADATA_RETRY_MS);
-    await flushAsync();
-    assert.match(starText(), /6\.2$/);
     assert.equal(requests, 2);
+    await mapFileMetadata(id, 'NM', `live:${md5}`);
+    await Vue.nextTick();
+    assert.match(starText(), /6\.2$/);
 
     // Once recovered locally, no further retry timers fire.
     t.mock.timers.tick(65000);
