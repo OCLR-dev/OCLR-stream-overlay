@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -16,6 +18,7 @@ const (
 )
 
 var editionSlug = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+var errInvalidTourneyAcronym = errors.New("请输入 1–80 个字符的单行赛事缩写，请勿使用等号。")
 
 func isOsuExecutable(path string) bool {
 	return strings.EqualFold(filepath.Base(path), osuExecutableName) && isExecutable(path)
@@ -79,14 +82,16 @@ func osuProcessStatus(tourney, stable string) processStatus {
 	return status
 }
 
-func writeTournamentConfig(dir, edition string) error {
-	if len(edition) > 80 || !editionSlug.MatchString(edition) {
-		return errors.New("invalid authorized edition")
+func writeTournamentConfig(dir, acronym string) error {
+	if acronym == "" || utf8.RuneCountInString(acronym) > 80 || strings.IndexFunc(acronym, func(r rune) bool {
+		return !unicode.IsPrint(r) || r == '='
+	}) >= 0 {
+		return errInvalidTourneyAcronym
 	}
 	content := []byte(strings.Join([]string{
 		"TeamSize = 4",
 		"Height = 1080",
-		"acronym = OCLR " + strings.ToUpper(edition),
+		"acronym = " + acronym,
 		"privateserver = ",
 		"BufferTotalTime = 3000",
 		"BufferDangerTime = 1000",
@@ -117,40 +122,20 @@ func writeTournamentConfig(dir, edition string) error {
 	return replaceFile(path, content)
 }
 
-func prepareTourney(path string, pid int, launch bool) string {
-	resolved, err := resolveOsuExecutable(path)
-	if err != nil {
-		return err.Error()
+func startTourney(path string) error {
+	dir := filepath.Dir(path)
+	info, err := os.Lstat(filepath.Join(dir, tournamentConfig))
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("所选客户端缺少 tournament.cfg，请先填写赛事缩写并点击「生成比赛配置」。")
 	}
-	h, err := getHealth()
-	if err != nil || healthProblem(h, pid) != nil {
-		return "无法读取本机直播服务，请稍后重试。"
+	if err != nil || !info.Mode().IsRegular() {
+		return errors.New("无法读取 tournament.cfg，请检查所选 osu! 文件夹。")
 	}
-	edition := h.AuthorizedEdition
-	if edition == "" {
-		return "请在直播控制台连接授权赛季，等待连接成功后重试。"
-	}
-	switch findExecutableProcess(resolved) {
-	case processRunning:
-		return "所选 osu! 正在运行，请关闭后再试。"
-	case processMissing:
-		return "找不到所选 osu!.exe，请重新选择。"
-	case processUnknown:
-		return "无法确认 osu! 是否已关闭，请稍后重试。"
-	}
-	dir := filepath.Dir(resolved)
-	if err := writeTournamentConfig(dir, edition); err != nil {
-		return "无法写入 tournament.cfg，请检查 osu! 文件夹的写入权限。"
-	}
-	season := "OCLR " + strings.ToUpper(edition)
-	if !launch {
-		return "已生成 tournament.cfg · " + season
-	}
-	cmd := exec.Command(resolved)
+	cmd := exec.Command(path)
 	cmd.Dir = dir
 	if err := cmd.Start(); err != nil {
-		return "已生成 tournament.cfg，但无法启动 osu!。请检查所选程序。"
+		return errors.New("无法启动 osu!Tourney，请检查所选程序。")
 	}
 	go func() { _ = cmd.Wait() }()
-	return "已启动 osu!Tourney · " + season
+	return nil
 }
