@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestTournamentConfigUsesAuthorizedEdition(t *testing.T) {
+func TestTournamentConfigUsesLocalAcronym(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "tournament.cfg")
 	backup := path + ".oclr.bak"
@@ -22,29 +22,63 @@ func TestTournamentConfigUsesAuthorizedEdition(t *testing.T) {
 	want := "TeamSize = 4\r\nHeight = 1080\r\nacronym = OCLR S12\r\nprivateserver = \r\n" +
 		"BufferTotalTime = 3000\r\nBufferDangerTime = 1000\r\nBufferTimeoutTime = 20000\r\n" +
 		"ClientNameSize = 56\r\nContactTime = 10000\r\nRankingChatDelay = 15000\r\nStartupDelay = 0\r\nAspect = 2\r\n"
-	if err := writeTournamentConfig(dir, "s12"); err != nil {
+	if err := writeTournamentConfig(dir, "OCLR S12"); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(path); got != want {
 		t.Fatalf("unexpected tournament.cfg: %q", got)
 	}
-	for _, edition := range []string{"", "s13\r\nTeamSize = 1", "s 13", strings.Repeat("a", 81)} {
-		if err := writeTournamentConfig(dir, edition); err == nil {
-			t.Fatalf("accepted invalid edition %q", edition)
+	for _, acronym := range []string{"", "s13\r\nTeamSize = 1", "s=13", strings.Repeat("a", 81)} {
+		if err := writeTournamentConfig(dir, acronym); err == nil {
+			t.Fatalf("accepted invalid acronym %q", acronym)
 		}
 	}
 	if got := read(path); got != want {
-		t.Fatalf("invalid edition changed tournament.cfg: %q", got)
+		t.Fatalf("invalid acronym changed tournament.cfg: %q", got)
 	}
 	for i := 0; i < 2; i++ {
-		if err := writeTournamentConfig(dir, "s13"); err != nil {
+		if err := writeTournamentConfig(dir, "社群杯 S13!"); err != nil {
 			t.Fatal(err)
 		}
-		if got := read(path); got != strings.Replace(want, "OCLR S12", "OCLR S13", 1) {
-			t.Fatalf("changed edition did not update the config: %q", got)
+		if got := read(path); got != strings.Replace(want, "OCLR S12", "社群杯 S13!", 1) {
+			t.Fatalf("changed acronym did not update the config: %q", got)
 		}
 		if got := read(backup); got != want {
 			t.Fatalf("previous config was not preserved: %q", got)
 		}
+	}
+}
+
+func TestTourneyActionsDoNotNeedLiveService(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, osuExecutableName)
+	if err := os.WriteFile(exe, []byte("not a Windows executable"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := &Launcher{state: launcherState{OsuPath: exe, Status: "stopped"}}
+	if err := a.StartTourney(); err == nil || !strings.Contains(err.Error(), "生成比赛配置") {
+		t.Fatalf("opening without a config should explain how to create one, got %v", err)
+	}
+	const acronym = "Community Cup"
+	if err := a.GenerateTourneyConfig("  " + acronym + " "); err != nil {
+		t.Fatalf("generation with no service or authorization: %v", err)
+	}
+	config := filepath.Join(dir, tournamentConfig)
+	generated, err := os.ReadFile(config)
+	if err != nil || !strings.Contains(string(generated), "acronym = "+acronym+"\r\n") {
+		t.Fatalf("missing locally supplied acronym: %q, %v", generated, err)
+	}
+	// The fixture cannot be started. Reaching cmd.Start still proves that the
+	// existing configuration was accepted before the OS rejected the fixture.
+	custom := []byte("TeamSize = 2\r\nacronym = Existing Cup\r\n")
+	if err := os.WriteFile(config, custom, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.StartTourney(); err == nil || err.Error() != "无法启动 osu!Tourney，请检查所选程序。" {
+		t.Fatalf("expected to reach local process launch, got %v", err)
+	}
+	after, err := os.ReadFile(config)
+	if err != nil || string(after) != string(custom) {
+		t.Fatalf("opening Tourney altered the existing configuration: %q, %v", after, err)
 	}
 }
