@@ -20,6 +20,7 @@ const state = ref<LauncherState>({ status: 'starting', notice: '', port: '', add
 const unknownVisualEffects: WindowsVisualEffects = { animations: null, transparency: null };
 const visualEffects = ref(unknownVisualEffects);
 const port = ref('');
+const tourneyAcronym = ref('');
 const portDirty = ref(false);
 const busy = ref(false);
 const feedback = ref('');
@@ -206,14 +207,17 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
             </article>
             <article class="card">
               <div class="tool-top"><span class="tool-icon pink">o!</span><h3>osu!Tourney</h3></div>
-              <small>使用控制台当前授权赛季</small>
               <p class="tool-path">{{ state.osuPath || '尚未选择 osu!.exe' }}</p>
               <small id="tourney-skin-path">皮肤安装到所选客户端的 <code>Skins\User</code> 目录。</small>
+              <label class="tourney-acronym">
+                赛事缩写（生成配置）
+                <input v-model="tourneyAcronym" :disabled="locked" maxlength="80" placeholder="例如 OCLR S11" />
+              </label>
               <div class="actions tool-actions">
                 <button :disabled="locked" @click="act(() => launcher().ChooseTool('osu'))"><FolderOpen :size="16" />选择 osu!.exe</button>
                 <button :disabled="locked || !state.osuPath" aria-describedby="tourney-skin-path" @click="act(() => launcher().InstallTourneySkin())">安装 Tourney Skin</button>
-                <button :disabled="locked || !running || !state.osuPath" @click="act(() => launcher().Tourney(false))">生成比赛配置</button>
-                <button :disabled="locked || !running || !state.osuPath" @click="act(() => launcher().Tourney(true))"><Play :size="15" />打开 osu!Tourney</button>
+                <button :disabled="locked || !state.osuPath || !tourneyAcronym.trim()" @click="act(() => launcher().GenerateTourneyConfig(tourneyAcronym), '已在所选客户端目录生成 tournament.cfg。')">生成比赛配置</button>
+                <button :disabled="locked || !state.osuPath" @click="act(() => launcher().StartTourney(), '已启动 osu!Tourney。')"><Play :size="15" />打开 osu!Tourney</button>
               </div>
             </article>
             <article class="card">

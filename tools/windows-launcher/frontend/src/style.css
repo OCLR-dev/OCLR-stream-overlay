@@ -330,6 +330,14 @@ i.waiting,i.starting,i.stopping {
 .tool-grid .card p {
   margin-bottom:3px
 }
+.tourney-acronym {
+  margin:12px 0 0
+}
+.tourney-acronym input {
+  display:block;
+  width:100%;
+  margin-top:5px
+}
 .tool-actions {
   margin-top:auto;
   padding-top:12px

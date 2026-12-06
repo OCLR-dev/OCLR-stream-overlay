@@ -23,7 +23,7 @@
 
 ## 3. 连接赛事客户端和 tosu
 
-1. 在桌面「服务 → 比赛工具 → osu!Tourney」点击「选择 osu!.exe」，选中用于比赛观战的 `osu!.exe`。需要安装比赛皮肤时，在同一卡片点击「安装 Tourney Skin」。例如选择 `D:\Tourney\osu!.exe` 后，安装位置为 `D:\Tourney\Skins\User\skin.ini`。已有皮肤时，确认后会更新包内同名文件，并保留其余自定义文件。启动 osu!tourney 并进入本场房间，再在桌面「服务」打开 tosu。
+1. 在桌面「服务 → 比赛工具 → osu!Tourney」点击「选择 osu!.exe」，选中用于比赛观战的 `osu!.exe`。需要安装比赛皮肤时，在同一卡片点击「安装 Tourney Skin」。例如选择 `D:\Tourney\osu!.exe` 后，安装位置为 `D:\Tourney\Skins\User\skin.ini`。已有皮肤时，确认后会更新包内同名文件，并保留其余自定义文件。如尚无 `tournament.cfg`，填写主办方提供的赛事缩写后点击「生成比赛配置」。点击「打开 osu!Tourney」使用现有配置启动客户端。进入本场房间后，在桌面「服务」打开 tosu。
 2. 在「比赛配置 → 游戏数据」核对连接。Windows 新会话默认跟随启动器检测的本机 tosu，旧会话沿用保存的连接方式。如使用手填地址，随包 tosu 的默认地址是 `ws://127.0.0.1:24050/websocket/v2`。
 3. 在比赛现场确认房间左右队伍、Now Playing 和连接状态。开播前用一局测试核对开打、比分及结算。需要人工补做时，按裁判核对的动作或赛果处理。
 
