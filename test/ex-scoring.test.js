@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { SessionStore } from '../server/session/store.js';
 import { currentRound, newSession, seriesOf } from '../server/session/model.js';
 import { normalizeTosuV2 } from '../src/tosu.js';
@@ -135,4 +136,133 @@ test('EX waits for all fixed players and never replaces a locked participant dur
   assert.equal(m.store.state.incident?.kind, 'unverified');
   await m.feed(4, scores, { missing: 2 }); await m.feed(4, scores, { replacement: 2 });
   assert.deepEqual(seriesOf(m.store.state), { a: 0, b: 0 });
+});
+
+test('EX keeps live and Ranking scores when ScoreV2 accuracy drops while still excluding slots 3 and 7 and rejecting judgement rollbacks', async t => {
+  const m = match(t);
+  await m.prepare(1, true);
+  await m.feed(1);
+  let frame = await m.feed(3, [0, 0, 0, 999999, 0, 0, 0, 888888]);
+  assert.deepEqual(live(frame), { left: 0, right: 0 });
+
+  const peak = [350000, 320000, 300000, 999999, 310000, 300000, 290000, 888888];
+  frame = await m.feed(3, peak, { counts: [4, 4, 4, 6, 4, 4, 4, 6] });
+  assert.deepEqual(live(frame), { left: 970000, right: 900000 });
+
+  // Mid-play ScoreV2 dip when judgements increase (100/50/miss) and when judgements stay unchanged (slider head).
+  const dipped = [342000, 320000, 295000, 999999, 305000, 300000, 290000, 888888];
+  frame = await m.feed(3, dipped, { counts: [5, 4, 4, 6, 5, 4, 4, 6] });
+  assert.deepEqual(live(frame), { left: 957000, right: 895000 });
+  assert.deepEqual(projected(frame).players.map(player => player.ipcId), [0, 1, 2, 4, 5, 6]);
+
+  // A judgement rollback still invalidates that side.
+  frame = await m.feed(3, dipped, { counts: [4, 4, 4, 6, 5, 4, 4, 6] });
+  assert.deepEqual(live(frame), { left: null, right: 895000 });
+
+  // End-of-map ScoreV2 drop below Playing peak enters Ranking and records once.
+  const final = [340000, 315000, 290000, 999999, 300000, 295000, 285000, 888888];
+  await m.feed(4, final, { counts: [6, 6, 6, 6, 6, 6, 6, 6] });
+  frame = await m.feed(4, final, { counts: [6, 6, 6, 6, 6, 6, 6, 6] });
+  assert.deepEqual(resultTeamScores(frame, 'synced'), { left: 945000, right: 880000 });
+  assert.deepEqual(m.round.finalScore, { a: 945000, b: 880000 });
+  assert.equal(m.round.winner, 'a');
+  assert.deepEqual(seriesOf(m.store.state), { a: 1, b: 0 });
+});
+
+test('EX Ranking rejects cleared-to-zero scores even when judgements stay complete and never awards the other side', async t => {
+  const m = match(t);
+  await m.prepare(1, true);
+  await m.feed(1);
+  await m.feed(3, [0, 0, 0, 999999, 0, 0, 0, 888888]);
+  const playing = [400000, 400000, 400000, 999999, 300000, 300000, 300000, 888888];
+  let frame = await m.feed(3, playing, { counts: [6, 6, 6, 6, 6, 6, 6, 6] });
+  assert.deepEqual(live(frame), { left: 1200000, right: 900000 });
+
+  // Red scores clear to 0 while judgements remain at chartObjects (6): must not record 0:900000 for Blue.
+  const clearedRed = [0, 0, 0, 999999, 300000, 300000, 300000, 888888];
+  await m.feed(4, clearedRed, { counts: [6, 6, 6, 6, 6, 6, 6, 6] });
+  frame = await m.feed(4, clearedRed, { counts: [6, 6, 6, 6, 6, 6, 6, 6] });
+  assert.deepEqual(resultTeamScores(frame, 'synced'), { left: null, right: 900000 });
+  assert.equal(m.round.status, 'ranking');
+  assert.equal(m.round.winner, null);
+  assert.deepEqual(seriesOf(m.store.state), { a: 0, b: 0 });
+
+  // Genuine final scores still confirm and award Red once.
+  await m.feed(4, playing, { counts: [6, 6, 6, 6, 6, 6, 6, 6] });
+  frame = await m.feed(4, playing, { counts: [6, 6, 6, 6, 6, 6, 6, 6] });
+  assert.deepEqual(m.round.finalScore, { a: 1200000, b: 900000 });
+  assert.equal(m.round.winner, 'a');
+  assert.deepEqual(seriesOf(m.store.state), { a: 1, b: 0 });
+});
+
+test('EX still allows a genuine zero-point player who never scored above zero', async t => {
+  const m = match(t);
+  await m.prepare(1, true);
+  await m.feed(1);
+  await m.feed(3, zeroes);
+  const scores = [0, 200000, 200000, 999999, 100000, 100000, 100000, 888888];
+  let frame = await m.feed(3, scores, { counts: [4, 4, 4, 6, 4, 4, 4, 6] });
+  assert.deepEqual(live(frame), { left: 400000, right: 300000 });
+  await m.feed(4, scores);
+  frame = await m.feed(4, scores);
+  assert.deepEqual(m.round.finalScore, { a: 400000, b: 300000 });
+  assert.equal(m.round.winner, 'a');
+});
+
+test('EX stays continuous across real Windows ScoreV2 Playing recording with residual scores in slots 3 and 7', async t => {
+  const state = newSession();
+  state.pool = [{ id: 'DT1', label: 'DT1', mod: 'DT', beatmapId: 1624401 }];
+  const store = new SessionStore({ state });
+  t.after(() => store.close());
+  const cmd = (type, payload) => store.command({ id: crypto.randomUUID(), version: store.state.version, type, payload });
+  await cmd('prepare-round', { entryId: 'DT1', pickedBy: 'a' });
+  await cmd('ex', { team: 'a', remaining: store.state.ex.remaining });
+
+  const rows = readFileSync(new URL('../test-data/tosu/windows-2026-10-31/frames.ndjson', import.meta.url), 'utf8')
+    .trim().split('\n').map(line => JSON.parse(line))
+    .filter(row => row.event === 'frame' && row.beatmapId === 1624401 && [1, 3].includes(row.ipcState));
+  const readyRow = rows.findLast(row => row.ipcState === 1);
+  const playingRows = rows.filter(row => row.ipcState === 3);
+  assert.ok(readyRow && playingRows.length > 500);
+
+  const residual = [
+    { ipcId: 3, team: 'left', user: { id: 999004 }, play: { score: 912345, mods: { name: 'DTNF' }, hits: { '0': 0, '50': 0, '100': 0, '300': 640 } } },
+    { ipcId: 7, team: 'right', user: { id: 999008 }, play: { score: 876543, mods: { name: 'DTNF' }, hits: { '0': 0, '50': 0, '100': 0, '300': 640 } } },
+  ];
+  const toExFrame = row => {
+    const active = row.clients.map((client, index) => ({
+      ipcId: index < 3 ? index : index + 1,
+      team: index < 3 ? 'left' : 'right',
+      user: { id: client.osuId },
+      play: { score: client.score, mods: { name: 'DTNF' }, hits: client.hits },
+    }));
+    const all = [...active, ...residual];
+    return normalizeTosuV2({
+      state: { number: 22 },
+      beatmap: { id: row.beatmapId, stats: { objects: { total: row.clients[0].objects } } },
+      tourney: {
+        ipcState: row.ipcState, scoreVisible: row.scoreVisible,
+        team: { left: 'Red', right: 'Blue' },
+        totalScore: {
+          left: all.filter(c => c.team === 'left').reduce((sum, c) => sum + c.play.score, 0),
+          right: all.filter(c => c.team === 'right').reduce((sum, c) => sum + c.play.score, 0),
+        },
+        clients: all,
+      },
+    });
+  };
+
+  let at = 1000;
+  await store.frame(toExFrame(readyRow), at += 200);
+  let scoreDropFrames = 0;
+  let prev = null;
+  for (const row of playingRows) {
+    if (prev && row.clients.some((c, i) => c.score < prev.clients[i].score)) scoreDropFrames++;
+    prev = row;
+    const snapshot = await store.frame(toExFrame(row), at += 150);
+    const expectedLeft = row.clients.slice(0, 3).reduce((sum, c) => sum + c.score, 0);
+    const expectedRight = row.clients.slice(3, 6).reduce((sum, c) => sum + c.score, 0);
+    assert.deepEqual(live(snapshot), { left: expectedLeft, right: expectedRight });
+  }
+  assert.ok(scoreDropFrames > 50, 'real Windows ScoreV2 recording must exercise genuine score decreases');
 });
