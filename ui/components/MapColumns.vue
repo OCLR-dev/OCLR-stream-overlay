@@ -4,7 +4,7 @@ import { vEmphasize } from '../motion';
 import { useOverlay } from '../useOverlay';
 import { modColorStyle } from '../modColors';
 import MapArtwork from './MapArtwork.vue';
-import { MAP_METADATA_RETRY_MS, mapFileMetadata } from '../mapMetadata';
+import { LOCAL_METADATA_RETRY_MS, MAP_METADATA_RETRY_MS, mapFileMetadata, onLocalMetadataUpdate } from '../mapMetadata';
 import { mapStarDisplay } from '../mapStats';
 import { testModForCategory, type TestMapMetadata } from '../mapParameters';
 import type { PoolEntry } from '../session';
@@ -23,7 +23,9 @@ const rows = computed(() => Math.max(1, groups.value.reduce((sum, group) => sum 
 const cardNumber = (entry: { label: string }, index: number) => entry.label.match(/(\d+)$/)?.[1] || String(index + 1);
 const resolvedMetadata = reactive<Record<string, TestMapMetadata>>({});
 const requested = new Set<string>();
+const requestVersions = new Map<string, number>();
 const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const MD5 = /^[0-9a-f]{32}$/;
 let disposed = false;
 const trimmed = (value: string | null | undefined) => typeof value === 'string' ? value.trim() : '';
 const artistFor = (entry: PoolEntry) => trimmed(entry.artist);
@@ -48,26 +50,81 @@ const stateText = (entry: PoolCardState) => {
   const team = entry.actionTeam === 'a' ? '红队' : entry.actionTeam === 'b' ? '蓝队' : '';
   return entry.status === 'banned' ? `${team}禁用` : team ? `${team}选择` : '已选择';
 };
-const loadMetadata = (entry: PoolEntry) => {
+const clearRetry = (key: string) => {
+  const timer = retryTimers.get(key);
+  if (timer) clearTimeout(timer);
+  retryTimers.delete(key);
+};
+const loadMetadata = (entry: PoolEntry, sourceKey = 'remote') => {
   const key = metadataKey(entry);
+  const mod = testModForCategory(entry.mod);
   // Every card shows the mod-specific star rating, so load metadata even when
   // the streaming session already supplied the difficulty name.
-  if (entry.beatmapId <= 0 || requested.has(key)) return;
+  if (entry.beatmapId <= 0) return;
+  if (sourceKey === 'remote' && requested.has(key)) return;
+  const liveMd5 = sourceKey.startsWith('live:') ? sourceKey.slice(5).trim().toLowerCase() : '';
+  const existing = resolvedMetadata[key];
+  const verifiedLocalHit = Boolean(liveMd5) && MD5.test(liveMd5) &&
+    existing?.fileOrigin === 'tosu-local' && existing?.fileMd5?.toLowerCase() === liveMd5;
+  if (verifiedLocalHit) return;
   requested.add(key);
-  void mapFileMetadata(entry.beatmapId, testModForCategory(entry.mod)).then(metadata => {
-    if (disposed) return;
+  clearRetry(key);
+  const version = (requestVersions.get(key) || 0) + 1;
+  requestVersions.set(key, version);
+  if (sourceKey !== 'remote') {
+    const sameFile = Boolean(liveMd5) && MD5.test(liveMd5) && existing?.fileMd5?.toLowerCase() === liveMd5;
+    if (!sameFile) delete resolvedMetadata[key];
+  }
+  void mapFileMetadata(entry.beatmapId, mod, sourceKey).then(metadata => {
+    if (disposed || requestVersions.get(key) !== version) return;
     if (metadata) resolvedMetadata[key] = metadata;
-    else retryTimers.set(key, setTimeout(() => {
-      retryTimers.delete(key);
-      requested.delete(key);
-      const current = view.value.pool.find(item => metadataKey(item) === key);
-      if (current) loadMetadata(current);
-    }, MAP_METADATA_RETRY_MS));
+    else delete resolvedMetadata[key];
+    if (!metadata || (sourceKey !== 'remote' && metadata.fileOrigin !== 'tosu-local')) {
+      const delay = sourceKey !== 'remote' ? LOCAL_METADATA_RETRY_MS : MAP_METADATA_RETRY_MS;
+      retryTimers.set(key, setTimeout(() => {
+        retryTimers.delete(key);
+        if (sourceKey === 'remote') requested.delete(key);
+        const current = view.value.pool.find(item => metadataKey(item) === key);
+        if (!current) return;
+        const live = view.value.liveBeatmap;
+        const nextSource = live?.id === current.beatmapId ? `live:${live.checksum || ''}` : 'remote';
+        if (nextSource === 'remote') {
+          if (resolvedMetadata[key]) return;
+          requested.delete(key);
+        }
+        loadMetadata(current, nextSource);
+      }, delay));
+    }
   });
 };
+const stopLocalSync = onLocalMetadataUpdate((beatmapId, mod, metadata) => {
+  if (disposed) return;
+  const key = `${beatmapId}:${mod}`;
+  if (!view.value.pool.some(item => metadataKey(item) === key)) return;
+  const live = view.value.liveBeatmap;
+  const liveMd5 = live?.id === beatmapId ? (live.checksum || '').trim().toLowerCase() : '';
+  if (MD5.test(liveMd5) && metadata.fileMd5 && metadata.fileMd5.toLowerCase() !== liveMd5) return;
+  clearRetry(key);
+  requestVersions.set(key, (requestVersions.get(key) || 0) + 1);
+  resolvedMetadata[key] = metadata;
+});
 watch(groups, next => {
-  for (const group of next) for (const entry of group.entries) loadMetadata(entry);
+  const live = view.value.liveBeatmap;
+  for (const group of next) {
+    for (const entry of group.entries) {
+      if (requested.has(metadataKey(entry))) continue;
+      const sourceKey = live?.id === entry.beatmapId ? `live:${live.checksum || ''}` : 'remote';
+      loadMetadata(entry, sourceKey);
+    }
+  }
 }, { immediate: true });
+watch([() => view.value.liveBeatmap?.id ?? null, () => (view.value.liveBeatmap?.checksum || '').trim().toLowerCase()], ([liveId, liveChecksum]) => {
+  if (!liveId) return;
+  const sourceKey = `live:${liveChecksum}`;
+  for (const entry of view.value.pool) {
+    if (entry.beatmapId === liveId) loadMetadata(entry, sourceKey);
+  }
+});
 
 // A card's absolute star sits over the artwork. Once the card is too short for
 // the star and the title to clear each other, drop the star beside the
@@ -129,6 +186,7 @@ onMounted(() => {
 watch(groups, () => { void nextTick(observeCards); });
 onBeforeUnmount(() => {
   disposed = true;
+  stopLocalSync();
   for (const timer of retryTimers.values()) clearTimeout(timer);
   retryTimers.clear();
   cardObserver?.disconnect(); compactCards.clear(); tightCards.clear();

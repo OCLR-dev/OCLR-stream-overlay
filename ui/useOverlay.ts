@@ -159,13 +159,12 @@ export function createOverlay(shared = false) {
         if (!entry) return null;
         return { mod: entry.mod, number: entry.label.match(/(\d+)$/)?.[1] || null };
       },
-      mapRule: s?.match.custom ? '' : base.mapRule,
-      scoreA, scoreB, resultA, resultB, pool, currentMap, mapParameters,
+      scoreA, scoreB, resultA, resultB, pool, currentMap, mapParameters, liveBeatmap: liveMap,
       pauseTimer, pauseClock, pauseTimerEnded: !!pauseTimer && pauseSecondsLeft === 0,
       pickTeam: playingPickTeam(s, currentMap),
       showPlayingScores: !shared || !!scores,
       fixedExScores: envelope?.live.tosu.data?.tourney?.competitionScore?.rule === 'ex-slots',
-      parameterMode: mapParameterMode(envelope?.live.sources?.tosu === 'simulated', bound?.ipcState, currentMap?.mod),
+      parameterMode: mapParameterMode(envelope?.live.sources?.tosu === 'simulated', currentMap?.mod),
       winnerTeam, winner: winnerTeam ? names[winnerTeam] : null,
       drawnExhibition: shared ? !!s?.exhibition?.draw && s.phase === 'winner' && !s.winner : demoDraw,
       isChampionship: !base.exhibition && !s?.warmup && (shared ? isChampionshipRound(s?.match.stageName) : state.stage === 'final'),
@@ -178,7 +177,8 @@ export function createOverlay(shared = false) {
       sourceStatus: shared ? envelope?.live.tosu.status || '未连接' : 'demo',
       arrivalCount: presentCount('a') + presentCount('b'),
       commentary: '高亮仅表示 tosu 当前捕获到该 UID，不代表下一图上场名单。',
-      exLabel: shared && s?.ex.team ? `EX · ${names[s.ex.team]}开启` : base.exLabel,
+      exLabel: shared && s?.ex.team ? (s.ex.team === 'a' ? 'EX · 红队' : 'EX · 蓝队') : base.exLabel,
+      exTitle: shared && s?.ex.team ? `EX · ${names[s.ex.team]}开启` : base.exTitle,
       roomIpc: bound?.ipcState ?? null,
       connection: sessionClient?.connection.value || 'demo'
     };

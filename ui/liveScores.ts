@@ -92,8 +92,5 @@ export function liveBeatmap(envelope: Envelope | null | undefined, connection: s
   const data = liveTosuData(envelope, connection);
   const map = data?.beatmap;
   if (!map || !validBeatmapId(map.id)) return null;
-  const room = data.tourney;
-  const stats = room?.ipcState === 4 && map.rankingStats ? map.rankingStats
-    : room && [3, 4].includes(room.ipcState ?? -1) && map.tourneyStats ? map.tourneyStats : map.stats;
-  return { ...map, stats, id: map.id };
+  return { ...map, id: map.id };
 }

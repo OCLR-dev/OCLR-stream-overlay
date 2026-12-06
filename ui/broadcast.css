@@ -761,11 +761,10 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   color: var(--star-ink, #ffffff);
 }
 .map-star-slot b { max-width: 100%; position: relative; z-index: 1; overflow: hidden; padding-inline: 6px; font-family: var(--display); font-size: 42px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
-.map-star-slot[data-range] b { font-size: 22px; }
 .map-star-caption { position: relative; z-index: 1; font-size: 11px; font-weight: 700; letter-spacing: .12em; line-height: 1; opacity: .78; }
 .map-star-caption, .map-star-slot b,
 .map-slot > span, .map-slot > b { text-shadow: var(--slot-shadow, none); }
-.current-map { position: relative; grid-column: 2; grid-row: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-width: 0; padding: 10px 18px 2px; text-align: center; text-shadow: 0 1px 4px #0008; }
+.current-map { position: relative; grid-column: 2; grid-row: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; overflow: hidden; padding: 6px 18px 2px; text-align: center; text-shadow: 0 1px 4px #0008; }
 /* Pick-team energy accent bar along the top of the center cover area. */
 .map-row[data-pick='a'] .current-map::before,
 .map-row[data-pick='b'] .current-map::before {
@@ -779,17 +778,16 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   pointer-events: none;
   content: '';
 }
-.map-chip { border: 1px solid #7c3aed99; padding: 2px 7px; background: #7c3aed26; color: #e0cdfa; font-size: 12px; font-weight: 700; }
+.map-chip { flex-shrink: 0; border: 1px solid #7c3aed99; padding: 2px 7px; background: #7c3aed26; color: #e0cdfa; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .map-chip[data-format='ex'] { color: var(--ex-ink); border-color: var(--ex-color); background: color-mix(in srgb, var(--ex-color) 12%, transparent); }
 [data-ex-team='a'] { --ex-color: var(--team-a); --ex-ink: #ffbdca; }
 [data-ex-team='b'] { --ex-color: var(--team-b); --ex-ink: #b7d3ff; }
 .map-ex-mark[data-ex-team] { color: var(--ex-ink); }
 .map-chip[data-format='tb'] { border-color: var(--mod-accent); background: var(--mod-bg); color: var(--mod-ink); }
-.current-map strong { max-width: 100%; overflow: hidden; color: #fff; font-size: 30px; font-weight: 800; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
-.map-subline { display: flex; align-items: center; justify-content: center; gap: 12px; max-width: 100%; min-width: 0; }
-.map-sub { min-width: 0; overflow: hidden; color: var(--muted); font-size: 20px; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
-.map-rule { flex: 0 1 auto; min-width: 0; max-width: 60%; color: #e6cbff; font-size: 13px; line-height: 1.2; }
-/* A long map rule becomes a seamless two-copy ticker; short rules stay put.
+.current-map strong { display: block; width: 100%; min-width: 0; overflow: hidden; padding-inline: 2px; color: #fff; font-size: 30px; font-weight: 800; line-height: 1.32; text-overflow: ellipsis; white-space: nowrap; }
+.map-subline { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; max-width: 100%; min-width: 0; }
+.map-sub { min-width: 0; max-width: 100%; overflow: hidden; padding-inline: 2px; color: var(--muted); font-size: 20px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+/* A long text becomes a seamless two-copy ticker; short text stays put.
    Keep the 28px gap in sync with ScrollingText.vue's GAP. */
 .scrolling-text { display: block; overflow: hidden; white-space: nowrap; }
 .scrolling-text-track { display: inline-flex; width: max-content; }
@@ -809,7 +807,7 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   .scrolling-text[data-scroll-motion='bounce'] .scrolling-text-track,
   .scrolling-text[data-scroll-motion='bounce'] .scrolling-text-copy { display: inline; }
 }
-.map-params { grid-column: 2; grid-row: 2; display: flex; align-items: center; gap: 7px; padding: 0 18px 5px; }
+.map-params { grid-column: 2; grid-row: 2; display: flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; padding: 0 18px 5px; }
 .map-params:not(:has(.map-status-slot)) { justify-content: center; }
 .map-params > span {
   display: inline-flex;
@@ -829,12 +827,8 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   line-height: 1;
 }
 .map-params > span b { color: #b794ff; font-size: 13px; font-weight: 700; letter-spacing: .06em; opacity: .92; }
-.map-params[data-range='true'] > span { gap: 4px; padding-inline: 7px; white-space: nowrap; }
-.map-params[data-range='true'][data-compact='true'] > span { gap: 3px; padding-inline: 5px; font-size: 18px; }
-.map-params[data-range='true'][data-compact='true'] > span b { font-size: 12px; }
 /* Conditional map status sits at the bottom-right, opposite the CS/AR chips. */
 .map-status-slot { display: flex; align-items: center; gap: 8px; overflow: hidden; margin-left: auto; min-width: 0; }
-.map-status-slot .map-rule { max-width: 340px; flex-shrink: 1; }
 .map-slot {
   position: relative;
   grid-column: 3;

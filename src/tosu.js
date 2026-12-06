@@ -59,61 +59,6 @@ function statsSnapshot(stats, mods) {
   };
 }
 
-function tourneyStatsSnapshot(raw) {
-  if (![3, 4].includes(raw.tourney?.ipcState)) return null;
-  const root = raw.beatmap;
-  const clients = (Array.isArray(raw.tourney.clients) ? raw.tourney.clients : []).filter(client =>
-    ['left', 'right'].includes(client.team) && number(client.user?.id) > 0);
-  let missing = clients.length === 0; let mismatched = false;
-  const samples = clients.map(client => {
-    const map = client.beatmap;
-    const stats = map?.stats;
-    if ((number(map?.id) > 0 && map.id !== root.id) ||
-      (map?.checksum && root.checksum && map.checksum !== root.checksum)) { mismatched = true; return null; }
-    if (!stats) { missing = true; return null; }
-    // Older v2 clients expose only stats, without a map ID. Reject explicit
-    // disagreements with the selected map rather than showing a stale sample.
-    for (const key of ['ar', 'cs', 'od', 'hp']) {
-      if (number(stats[key]?.original) !== null && number(root.stats?.[key]?.original) !== null &&
-        stats[key].original !== root.stats[key].original) { mismatched = true; return null; }
-    }
-    for (const [value, expected] of [[stats.objects?.total, root.stats?.objects?.total], [stats.maxCombo, root.stats?.maxCombo]]) {
-      if (number(value) !== null && number(expected) !== null && value !== expected) { mismatched = true; return null; }
-    }
-    const rate = playbackRate(client.play?.mods);
-    const hasDifficulty = [stats.stars?.total, ...['ar', 'cs', 'od', 'hp'].map(key => stats[key]?.converted)]
-      .some(value => number(value) !== null);
-    // Ranking can clear stats and reset mods to the empty NM placeholder.
-    // That is missing rate evidence, not a newly observed speed change.
-    const clearedMods = !hasDifficulty && !client.play?.mods?.name?.trim() && rate === 1;
-    return { ...stats, clockRate: clearedMods ? null : rate };
-  });
-  const common = pick => {
-    const values = samples.map(stats => number(pick(stats)));
-    return values.length && values[0] !== null && values.every(value => value === values[0]) ? values[0] : null;
-  };
-  const range = pick => {
-    const values = samples.map(stats => number(pick(stats)));
-    return values.length && values.every(value => value !== null && value >= 0)
-      ? { min: Math.min(...values), max: Math.max(...values) } : null;
-  };
-  const attributes = [stats => stats?.stars?.total, ...['ar', 'cs', 'od', 'hp'].map(key => stats => stats?.[key]?.converted), stats => stats?.bpm?.common, stats => stats?.clockRate];
-  const mixed = attributes.some(pick => new Set(samples.map(stats => number(pick(stats))).filter(value => value !== null)).size > 1);
-  if (attributes.some(pick => samples.some(stats => number(pick(stats)) === null))) missing = true;
-  // Keep common values for fixed-mod rows and full client ranges for FM.
-  // Every client must supply the attribute; never fill gaps with root NM data.
-  return {
-    availability: mismatched ? 'mismatched' : mixed ? 'mixed' : missing ? 'missing' : 'ready',
-    clockRate: common(stats => stats?.clockRate),
-    stars: { total: common(stats => stats?.stars?.total) },
-    ...Object.fromEntries(['ar', 'cs', 'od', 'hp'].map(key => [key, { converted: common(stats => stats?.[key]?.converted) }])),
-    bpm: { common: common(stats => stats?.bpm?.common) },
-    ranges: { stars: range(stats => stats?.stars?.total),
-      ...Object.fromEntries(['ar', 'cs', 'od', 'hp'].map(key => [key, range(stats => stats?.[key]?.converted)])),
-      bpm: range(stats => stats?.bpm?.common), clockRate: range(stats => stats?.clockRate) },
-  };
-}
-
 function playSnapshot(play) {
   if (!play) return null;
   return {
@@ -146,7 +91,6 @@ export function normalizeTosuV2(raw) {
       artist: text(map.artist), title: text(map.title), difficulty: text(map.version), mapper: text(map.mapper),
       time: { current: number(map.time?.live), firstObject: number(map.time?.firstObject), lastObject: number(map.time?.lastObject) },
       stats: statsSnapshot(map.stats, raw.play?.mods),
-      tourneyStats: tourneyStatsSnapshot(raw),
     },
     play: playSnapshot(raw.play),
     resultsScreen: playSnapshot(result),

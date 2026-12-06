@@ -4,7 +4,6 @@ import { observedTransition, observation, tiebreakerProgress, canShowWinner, cur
 import { RoomAutomation } from './automation.js';
 import { observeExScores } from './ex-scoring.js';
 import { observeFmPlayingMods } from './scoring.js';
-import { rankingMapParameters } from './map-parameters.js';
 import { PickSceneDelay } from './pick-scene-delay.js';
 import { SeriesCorrectionTracker } from './series-correction.js';
 import { SpectatorRecovery } from './spectator-recovery.js';
@@ -31,7 +30,6 @@ export class SessionApplication {
     this.winnerTimer = null;
     if (this.state.winnerPending && (!['a', 'b'].includes(this.state.winnerPending.team) || !Number.isSafeInteger(this.state.winnerPending.endsAt))) this.state.winnerPending = null;
     if (this.state.winnerPending === undefined) this.state.winnerPending = null;
-    this.parameterHold = null;
     this.exScoreEvidence = null;
     this.fmPlayingMods = null;
     // Remember when the room itself changed map, so "use the current room map"
@@ -294,7 +292,7 @@ export class SessionApplication {
     this.reviewRankingKey = null; this.reviewPlayingKey = null;
     this.pickScene.cancel();
     this.seriesCorrection.reset(); this.spectatorRecovery.reset(); this.readyReturn.reset();
-    this.parameterHold = null; this.automation.reset(); this.roomMap = { id: null, at: 0 };
+    this.automation.reset(); this.roomMap = { id: null, at: 0 };
     this.exScoreEvidence = null;
     this.fmPlayingMods = null;
     this.chatHistory.interrupt();
@@ -310,10 +308,8 @@ export class SessionApplication {
       if (this.pendingSourceStatus) await this.commitSourceStatus(this.pendingSourceStatus);
       const originals = [this.automation, this.readyReturn, this.spectatorRecovery, this.seriesCorrection];
       const [automation, readyReturn, spectatorRecovery, seriesCorrection] = originals.map(forkObserver);
-      let parameterHold = this.parameterHold;
       let roomMap = { ...this.roomMap };
       const previousAt = Date.parse(this.live.tosu.updatedAt);
-      if (!Number.isFinite(previousAt) || now - previousAt > 5000 || now < previousAt) parameterHold = null;
       const receivedAt = Date.now();
       const mapId = frame?.beatmap?.id;
       let mapPushed = false;
@@ -326,7 +322,7 @@ export class SessionApplication {
       const returned = readyReturn.recover(this.state, frame, now);
       const restoredReady = returned !== this.state;
       if (restoredReady) {
-        spectatorRecovery.reset(); seriesCorrection.reset(); parameterHold = null;
+        spectatorRecovery.reset(); seriesCorrection.reset();
         automation.rebase(returned, frame, now);
       }
       const recovered = spectatorRecovery.recover(returned, frame, now);
@@ -336,13 +332,12 @@ export class SessionApplication {
       spectatorRecovery.observe(result.state, frame, now);
       readyReturn.observe(result.state, frame, now, automation.observedRun);
       seriesCorrection.observe(result.state, frame, now);
-      const display = result.state.warmup ? { frame, hold: null } : rankingMapParameters(result.state, frame, parameterHold);
       if (result.state !== this.state) await this.save(result.state, { allowPickScene: !restoredReady });
       [automation, readyReturn, spectatorRecovery, seriesCorrection].forEach((observer, index) => originals[index].restoreEvidence(observer.checkpoint()));
-      this.parameterHold = display.hold; this.roomMap = roomMap; this.receivedAt = receivedAt;
+      this.roomMap = roomMap; this.receivedAt = receivedAt;
       this.exScoreEvidence = exScoreEvidence;
       this.fmPlayingMods = observeFmPlayingMods(this.fmPlayingMods, result.state, frame, now);
-      this.live.tosu = { status: 'live', updatedAt: new Date(now).toISOString(), data: display.frame };
+      this.live.tosu = { status: 'live', updatedAt: new Date(now).toISOString(), data: frame };
       this.live.chat = this.chatHistory.observe(frame);
       const review = this.roomReview();
       const ipc = frame.tourney?.ipcState;
