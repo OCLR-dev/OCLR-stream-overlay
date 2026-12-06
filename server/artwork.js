@@ -50,13 +50,23 @@ export function createArtworkHandler(config, fetchImpl, store, showcase = null) 
     if (!entry && !(match[2] === 'background' && liveMap)) return fail(404);
     if (match[3] && (match[2] !== 'metadata' || !current.session.pool.some(item => item.beatmapId === id && testModForCategory(item.mod) === match[3]))) return fail(404);
     if (match[2] === 'metadata') {
-      const metadata = await resolveMetadata(id, match[3] || null);
+      const wsUrl = config.wsUrl;
+      const localUrl = liveMap ? tosuFileUrl(wsUrl, '/files/beatmap/file') : null;
+      const localFile = localUrl ? {
+        url: localUrl,
+        checksum: liveMap.checksum || null,
+        stillCurrent: () => {
+          const latest = matchingLive(snapshot(), id);
+          return config.wsUrl === wsUrl && !!latest && (!liveMap.checksum || latest.checksum === liveMap.checksum);
+        },
+      } : null;
+      const metadata = await resolveMetadata(id, match[3] || null, localFile);
       if (!metadata || !snapshot().session.pool.some(item => item.beatmapId === id)) return fail(404);
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff' });
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       res.end(JSON.stringify(metadata)); return true;
     }
     const wsUrl = config.wsUrl;
-    const tosuUrl = match[2] === 'background' && liveMap ? backgroundUrl(wsUrl) : null;
+    const tosuUrl = match[2] === 'background' && liveMap ? tosuFileUrl(wsUrl, '/files/beatmap/background') : null;
     if (tosuUrl) {
       const backgroundKey = map => JSON.stringify([tosuUrl, id, map.checksum, map.setId]);
       const key = backgroundKey(liveMap);
@@ -97,12 +107,12 @@ export function createArtworkHandler(config, fetchImpl, store, showcase = null) 
   };
 }
 
-function backgroundUrl(wsUrl) {
+function tosuFileUrl(wsUrl, pathname) {
   try {
     const url = new URL(wsUrl);
     if (!['ws:', 'wss:'].includes(url.protocol) || url.username || url.password || url.search) return null;
     url.protocol = url.protocol === 'ws:' ? 'http:' : 'https:';
-    url.pathname = '/files/beatmap/background'; url.hash = '';
+    url.pathname = pathname; url.hash = '';
     return url.href;
   } catch { return null; }
 }

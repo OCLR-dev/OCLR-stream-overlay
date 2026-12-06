@@ -50,9 +50,11 @@ export function observeExScores(previous, state, frame, now) {
     const old = previous.players?.[index];
     if (!player || !validScore(player.score) || !validScore(player.judgements)) return old ?? null;
     if (!old) return player.score === 0 && player.judgements === 0
-      ? { osuId: player.osuId, score: 0, judgements: 0 } : null;
-    if (old.osuId !== player.osuId || player.score < old.score || player.judgements < old.judgements) return old;
-    return { osuId: player.osuId, score: player.score, judgements: player.judgements };
+      ? { osuId: player.osuId, score: 0, judgements: 0, hadScore: false } : null;
+    if (old.osuId !== player.osuId || player.judgements < old.judgements ||
+      (old.hadScore && player.score === 0)) return old;
+    return { osuId: player.osuId, score: player.score, judgements: player.judgements,
+      hadScore: old.hadScore || player.score > 0 };
   });
   return { key, at: now, runId: round.runId, players,
     objectCount: Number.isSafeInteger(objectCount) && objectCount > 0 ? objectCount : previous.objectCount };
@@ -66,12 +68,12 @@ export function exPlayerScores(state, frame, context, evidence) {
   return fixedPlayers(frame.tourney).flatMap((player, index) => {
     const observed = evidence.players[index];
     if (!player || !observed || player.osuId !== observed.osuId || !validScore(player.score) ||
-      !validScore(player.judgements) || player.judgements < observed.judgements) return [];
+      !validScore(player.judgements) || player.judgements < observed.judgements ||
+      (observed.hadScore && player.score === 0)) return [];
     if (ipc === 3 && (player.score !== observed.score || player.judgements !== observed.judgements)) return [];
     // Ranking can precede some viewers' last judgements. A complete chart for
     // every locked player and the ordinary stable Ranking window are required.
-    if (ipc === 4 && (player.judgements !== evidence.objectCount ||
-      context.round.status !== 'recorded' && player.score < observed.score)) return [];
+    if (ipc === 4 && player.judgements !== evidence.objectCount) return [];
     return [player];
   });
 }

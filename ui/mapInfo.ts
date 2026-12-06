@@ -10,10 +10,10 @@ export interface MapInfoSource {
   currentMap: PoolEntry | null;
   mod?: string;
   parameterMode: ParameterMode;
-  mapParameters: { id: number | null; stats: BeatmapStats | null; time: { lastObject: number | null } } | null;
+  mapParameters: { id: number | null; checksum?: string | null; stats: BeatmapStats | null; time: { lastObject: number | null } } | null;
   pickTeam?: string | null;
   ex?: boolean;
   exTeam?: string;
   exLabel?: string;
-  mapRule?: string | null;
+  exTitle?: string;
 }
