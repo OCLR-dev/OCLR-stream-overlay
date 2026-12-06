@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { parseLocation, serializeState, changeField, changeBan, derive } from '../ui/model.ts';
 
 test('old links retain zero, unknown, hash priority and invalid S11 safeguards', () => {
@@ -86,4 +87,30 @@ test('fullRoster preserves all team members independently of active playing slot
   assert.equal(view.fullRoster('b').length, 6);
   assert.equal(view.hasRoster('a'), true);
   assert.equal(view.poolName, '淘汰赛图池');
+});
+
+test('bottom map card uses concise EX team labels and static non-clipping title ellipsis', () => {
+  const redEx = derive(parseLocation('', 'mode=4v4&exTeam=a'));
+  const blueEx = derive(parseLocation('', 'mode=4v4&exTeam=b'));
+  assert.equal(redEx.exLabel, 'EX · 红队');
+  assert.equal(redEx.exTitle, 'EX · 示例A队开启');
+  assert.equal(blueEx.exLabel, 'EX · 蓝队');
+  assert.equal(blueEx.exTitle, 'EX · 示例B队开启');
+
+  const css = readFileSync(new URL('../ui/broadcast.css', import.meta.url), 'utf8');
+  assert.match(css, /\.map-chip\s*\{[^}]*flex-shrink:\s*0;[^}]*white-space:\s*nowrap;/);
+  assert.match(css, /\.current-map strong\s*\{[^}]*width:\s*100%;[^}]*line-height:\s*1\.32;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/);
+  assert.match(css, /\.map-sub\s*\{[^}]*line-height:\s*1\.3;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/);
+
+  const card = readFileSync(new URL('../ui/components/MapInfoCard.vue', import.meta.url), 'utf8');
+  assert.match(card, /:title="view\.exTitle \|\| view\.exLabel"/);
+  assert.match(card, /:aria-label="view\.exTitle \|\| view\.exLabel"/);
+  assert.doesNotMatch(card, /data-map-rule|mapRule/);
+  assert.match(card, /if \(!sameFile\) metadata\.value = null;/);
+  assert.match(card, /LOCAL_METADATA_RETRY_MS/);
+  assert.match(card, /onLocalMetadataUpdate/);
+
+  const columns = readFileSync(new URL('../ui/components/MapColumns.vue', import.meta.url), 'utf8');
+  assert.match(columns, /onLocalMetadataUpdate/);
+  assert.match(columns, /view\.value\.liveBeatmap/);
 });

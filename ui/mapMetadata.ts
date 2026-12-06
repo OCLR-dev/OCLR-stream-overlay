@@ -2,9 +2,21 @@ import type { TestMapMetadata } from './mapParameters';
 
 // The server caches failed downloads/calculations for one minute.
 export const MAP_METADATA_RETRY_MS = 65000;
+// When a live local tosu read temporarily falls back to osu.ppy.sh, retry local
+// recovery quickly (remote stays cached 24h on the server so retries are cheap).
+export const LOCAL_METADATA_RETRY_MS = 5000;
+const MD5 = /^[0-9a-f]{32}$/;
 const cache = new Map<string, Promise<TestMapMetadata | null>>();
 const queue: Array<() => void> = [];
 let active = 0;
+
+type LocalMetadataListener = (beatmapId: number, mod: string, metadata: TestMapMetadata) => void;
+const localListeners = new Set<LocalMetadataListener>();
+
+export function onLocalMetadataUpdate(listener: LocalMetadataListener) {
+  localListeners.add(listener);
+  return () => { localListeners.delete(listener); };
+}
 
 function schedule<T>(task: () => Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -20,27 +32,38 @@ function schedule<T>(task: () => Promise<T>): Promise<T> {
   });
 }
 
-// The public .osu file is the only source for archived pools whose metadata
-// omits the difficulty name. Keep one request per beatmap/mod for the whole
-// overlay, and avoid filling every browser connection while the server
-// rate-limits reads. A mod suffix returns that mod's calculated CS/AR/OD.
-export function mapFileMetadata(beatmapId: number, mod = ''): Promise<TestMapMetadata | null> {
+// Keep one request per beatmap/mod/verified-source for the overlay, and avoid
+// saturating browser connections while remote pool preloads are rate-limited.
+// Live-selected maps bypass the preload queue and only persist in the live
+// cache when the server actually served the matching local tosu MD5 file;
+// remote fallbacks and unversioned live reads are never cached permanently.
+export function mapFileMetadata(beatmapId: number, mod = '', sourceKey = 'remote'): Promise<TestMapMetadata | null> {
   if (!Number.isSafeInteger(beatmapId) || beatmapId <= 0) return Promise.resolve(null);
-  const key = `${beatmapId}:${mod}`;
+  const isLive = sourceKey.startsWith('live:');
+  const liveMd5 = isLive ? sourceKey.slice(5).trim().toLowerCase() : '';
+  const versionedLive = isLive && MD5.test(liveMd5);
+  const key = isLive
+    ? `${beatmapId}:${mod}:live:${versionedLive ? liveMd5 : 'unversioned'}`
+    : `${beatmapId}:${mod}:remote`;
   const existing = cache.get(key);
   if (existing) return existing;
-  const request = schedule(() => fetch(`/api/beatmaps/${beatmapId}/metadata${mod ? `/${mod}` : ''}`)
+  const runFetch = () => fetch(`/api/beatmaps/${beatmapId}/metadata${mod ? `/${mod}` : ''}`, { cache: 'no-store' })
     .then(async response => {
       if (!response.ok) return null;
       const value = await response.json() as TestMapMetadata;
       return value?.beatmapId === beatmapId && value.source === 'osu-file' ? value : null;
     })
-    .catch(() => null)).then(value => {
-      // Share in-flight and successful reads, but never poison the page cache
-      // permanently with a transient download or calculation failure.
-      if (!value) cache.delete(key);
-      return value;
-    });
+    .catch(() => null);
+  const request = (isLive ? runFetch() : schedule(runFetch)).then(value => {
+    const keepLive = versionedLive && value?.fileOrigin === 'tosu-local' &&
+      (!value.fileMd5 || value.fileMd5.toLowerCase() === liveMd5);
+    const keep = value && (!isLive || keepLive);
+    if (!keep && cache.get(key) === request) cache.delete(key);
+    if (value?.fileOrigin === 'tosu-local') {
+      for (const listener of localListeners) listener(beatmapId, mod, value);
+    }
+    return value;
+  });
   cache.set(key, request);
   return request;
 }
