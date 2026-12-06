@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -471,22 +472,55 @@ func (a *Launcher) StartOsuStable() error {
 	}
 }
 
-func (a *Launcher) Tourney(launch bool) error {
+func (a *Launcher) stoppedTourneyExecutable() (string, error) {
+	s := a.Snapshot()
+	path, err := resolveOsuExecutable(s.OsuPath)
+	if err != nil {
+		return "", err
+	}
+	if sameOsuInstallation(path, s.OsuStablePath) {
+		return "", errors.New("请为 osu!Stable 和 osu!Tourney 选择不同文件夹中的 osu!.exe。")
+	}
+	switch findExecutableProcess(path) {
+	case processStopped:
+		return path, nil
+	case processRunning:
+		return "", errors.New("所选 osu! 正在运行，请关闭后再试。")
+	case processMissing:
+		return "", errors.New("找不到所选 osu!.exe，请重新选择。")
+	default:
+		return "", errors.New("无法确认 osu! 是否已关闭，请稍后重试。")
+	}
+}
+
+func (a *Launcher) GenerateTourneyConfig(acronym string) error {
 	if err := a.begin(); err != nil {
 		return err
 	}
 	defer a.end()
-	if a.service == nil || a.service.exited() {
-		return errors.New("请等直播服务就绪后重试。")
+	path, err := a.stoppedTourneyExecutable()
+	if err != nil {
+		return err
 	}
-	s := a.Snapshot()
-	if sameOsuInstallation(s.OsuPath, s.OsuStablePath) {
-		return errors.New("请为 osu!Stable 和 osu!Tourney 选择不同文件夹中的 osu!.exe。")
+	err = writeTournamentConfig(filepath.Dir(path), strings.TrimSpace(acronym))
+	if err != nil && !errors.Is(err, errInvalidTourneyAcronym) {
+		return errors.New("无法写入 tournament.cfg，请检查 osu! 文件夹和配置文件的读写权限。")
 	}
-	notice := prepareTourney(s.OsuPath, a.service.pid, launch)
-	a.update(func(s *launcherState) { s.Notice = notice })
-	return nil
+	return err
 }
+
+func (a *Launcher) StartTourney() error {
+	if err := a.begin(); err != nil {
+		return err
+	}
+	defer a.end()
+	path, err := a.stoppedTourneyExecutable()
+	if err != nil {
+		return err
+	}
+	return startTourney(path)
+}
+
 func (a *Launcher) OpenBrowser(destination, edition string) error {
 	if err := a.begin(); err != nil {
 		return err
