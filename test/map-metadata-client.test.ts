@@ -8,6 +8,7 @@ import * as mapMetadata from '../ui/mapMetadata.ts';
 import * as mapParameters from '../ui/mapParameters.ts';
 import * as mapStats from '../ui/mapStats.ts';
 import * as modColors from '../ui/modColors.ts';
+import * as prismTransition from '../ui/prismTransition.ts';
 
 const { LOCAL_METADATA_RETRY_MS, mapFileMetadata, onLocalMetadataUpdate } = mapMetadata;
 
@@ -181,6 +182,7 @@ function compileComponent(relativePath: string, id: string, deps: Record<string,
     .replace(/import\s*\{([^}]+)\}\s*from\s*["']\.\.\/mapStats["'];?/g, (_, names) => `const {${names.replace(/\bas\b/g, ':')}} = mapStats;`)
     .replace(/import\s*\{([^}]+)\}\s*from\s*["']\.\.\/modColors["'];?/g, (_, names) => `const {${names.replace(/\bas\b/g, ':')}} = modColors;`)
     .replace(/import\s*\{([^}]+)\}\s*from\s*["']\.\.\/motion["'];?/g, (_, names) => `const {${names.replace(/\bas\b/g, ':')}} = motion;`)
+    .replace(/import\s*\{([^}]+)\}\s*from\s*["']\.\.\/prismTransition["'];?/g, (_, names) => `const {${names.replace(/\bas\b/g, ':')}} = prismTransition;`)
     .replace(/import\s*\{([^}]+)\}\s*from\s*["']\.\.\/useOverlay["'];?/g, (_, names) => `const {${names.replace(/\bas\b/g, ':')}} = useOverlayMod;`)
     .replace(/import\s+MapArtwork\s+from\s+["']\.\/MapArtwork\.vue["'];?/g, '')
     .replace('export default', 'return');
@@ -191,7 +193,7 @@ function compileComponent(relativePath: string, id: string, deps: Record<string,
 const overlayKey = Symbol('map-metadata-component-test');
 const StubArtwork = Vue.defineComponent({ name: 'MapArtwork', render: () => null });
 const MapColumnsComponent = compileComponent('../ui/components/MapColumns.vue', 'map-columns-test', {
-  Vue, mapMetadata, mapParameters, mapStats, modColors,
+  Vue, mapMetadata, mapParameters, mapStats, modColors, prismTransition,
   motion: { vEmphasize: {} },
   useOverlayMod: { useOverlay: () => Vue.inject(overlayKey) },
   MapArtwork: StubArtwork,
@@ -240,7 +242,7 @@ test('MapColumns does not re-fetch metadata across unchanged live frames when fa
     const root = hostNode('root');
     const app = hostRenderer.createApp({
       setup() {
-        Vue.provide(overlayKey, { view, state: Vue.reactive({ scene: 'mappool' }), motionScope: Vue.ref('s'), motionReady: Vue.ref(true) });
+        Vue.provide(overlayKey, { view, state: Vue.reactive({ scene: 'mappool' }), displayedScene: Vue.ref('mappool'), prism: { active: Vue.ref(false), direction: Vue.ref('to-playing') }, motionScope: Vue.ref('s'), motionReady: Vue.ref(true) });
         return () => Vue.h(MapColumnsComponent);
       },
     });

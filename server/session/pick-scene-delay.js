@@ -1,6 +1,7 @@
 import { currentRound, entryOf, seriesComplete } from './model.js';
 
-const DISPLAY_MS = 5000;
+export const PICK_SCENE_DELAY_MS = 7500;
+const DISPLAY_MS = PICK_SCENE_DELAY_MS;
 
 function pickKey(state) {
   const round = currentRound(state);

@@ -5,7 +5,7 @@ import MapInfo from './MapInfo.vue';
 import { computed } from 'vue';
 import { scoreDifference } from '../scoreDifference';
 import ScoreDifferenceLabel from './ScoreDifferenceLabel.vue';
-const { state, view, scoreMotion, scoreScope } = useOverlay();
+const { state, displayedScene, view, scoreMotion, scoreScope } = useOverlay();
 const scoreBar = computed(() => scoreDifference(
   view.value.scoreA,
   view.value.scoreB
@@ -17,8 +17,8 @@ const actualLead = computed(() => {
 </script>
 
 <template>
-  <section class="scene" :class="{ 'is-active': state.scene === 'playing' }"
-    :inert="state.scene !== 'playing'" :aria-hidden="state.scene !== 'playing'" data-scene-panel="playing" aria-label="Playing">
+  <section class="scene" :class="{ 'is-active': displayedScene === 'playing' }"
+    :inert="displayedScene !== 'playing'" :aria-hidden="displayedScene !== 'playing'" data-scene-panel="playing" aria-label="Playing">
     <div class="scene-body playing-body"><PovGrid /></div>
     <footer class="scene-footer playing-footer">
       <div class="score-stage" id="scoreStage" :data-lead="view.shared ? actualLead : state.lead" role="group"
@@ -31,10 +31,10 @@ const actualLead = computed(() => {
         <span class="score-tip" :style="{ opacity: scoreBar.scale === 0 ? 0 : 1 }" aria-hidden="true"></span>
         <span class="score-caption">SCORE DIFFERENCE / 实时分差</span>
         <ScoreDifferenceLabel side="left" :difference="scoreBar"
-          :enabled="state.scene === 'playing' && view.showPlayingScores"
+          :enabled="displayedScene === 'playing' && view.showPlayingScores"
           :motion-enabled="scoreMotion" :scope="scoreScope" />
         <ScoreDifferenceLabel side="right" :difference="scoreBar"
-          :enabled="state.scene === 'playing' && view.showPlayingScores"
+          :enabled="displayedScene === 'playing' && view.showPlayingScores"
           :motion-enabled="scoreMotion" :scope="scoreScope" />
       </div>
       <MapInfo />

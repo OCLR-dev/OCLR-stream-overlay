@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reactive } from 'vue';
 import { useOverlay } from '../useOverlay';
-const { state } = useOverlay();
+const { displayedScene } = useOverlay();
 // Randomize once on mount and again at each ribbon's invisible loop boundary.
 // Reactive match updates never regenerate this independent decorative state.
 type BandName = 'field' | 'top' | 'bottom';
@@ -39,7 +39,7 @@ function renew(event: AnimationEvent, name: BandName, ribbon: Ribbon) {
 </script>
 
 <template>
-  <div v-show="state.scene === 'roll' || state.scene === 'playing' || state.scene === 'mappool' || state.scene === 'victory'" class="lazer-ribbon-edge" aria-hidden="true">
+  <div v-show="displayedScene === 'roll' || displayedScene === 'playing' || displayedScene === 'mappool' || displayedScene === 'victory'" class="lazer-ribbon-edge" aria-hidden="true">
     <div class="lazer-prism-wash"></div>
     <div v-for="band in bands" :key="band.name" class="lazer-ribbon-band" :class="`lazer-ribbon-band--${band.name}`">
       <div v-if="band.name === 'bottom'" class="lazer-ribbon-foot"></div>

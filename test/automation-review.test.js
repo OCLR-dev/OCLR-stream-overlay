@@ -79,7 +79,7 @@ for (const kind of ['pick', 'resume', 'winner']) test(`${kind} deadline retries 
   if (kind === 'winner') { await command(store, 'set-series', { a: 6, b: 0, reason: '终局' }); await command(store, 'winner-soon', { team: 'a' }); }
   const before = structuredClone(store.state); const save = store.save.bind(store);
   store.save = async () => { throw new Error('test save failure'); };
-  t.mock.timers.tick(kind === 'resume' ? 10000 : 5000); await store.tail; await Promise.resolve();
+  t.mock.timers.tick(kind === 'resume' ? 10000 : kind === 'pick' ? 7500 : 5000); await store.tail; await Promise.resolve();
   assert.deepEqual(store.state, before);
   store.save = save;
   t.mock.timers.tick(1000); await store.tail; await Promise.resolve();

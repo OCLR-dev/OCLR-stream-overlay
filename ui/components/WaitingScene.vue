@@ -8,7 +8,7 @@ import { tierLabel } from '../rosterDisplay';
 import RosterPlayerName from './RosterPlayerName.vue';
 import TierBadge from './TierBadge.vue';
 
-const { state, view } = useOverlay();
+const { state, displayedScene, view } = useOverlay();
 
 const lineupMode = computed(() => {
   const { mode } = state;
@@ -78,8 +78,8 @@ const poolGroups = computed(() => {
 </script>
 
 <template>
-  <section class="scene" :class="{ 'is-active': state.scene === 'waiting' }" :inert="state.scene !== 'waiting'"
-    :aria-hidden="state.scene !== 'waiting'" data-scene-panel="waiting" aria-label="等待选手">
+  <section class="scene" :class="{ 'is-active': displayedScene === 'waiting' }" :inert="displayedScene !== 'waiting'"
+    :aria-hidden="displayedScene !== 'waiting'" data-scene-panel="waiting" aria-label="等待选手">
     <div class="scene-head waiting-head">
       <div class="title-line">
         <span class="scene-eyebrow">{{ view.meta.format }}</span>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { vEmphasize } from '../motion';
+import { resolveMapConfirmEmphasis, type MapConfirmMark } from '../prismTransition';
 import { useOverlay } from '../useOverlay';
 import { modColorStyle } from '../modColors';
 import MapArtwork from './MapArtwork.vue';
@@ -8,7 +9,27 @@ import { LOCAL_METADATA_RETRY_MS, MAP_METADATA_RETRY_MS, mapFileMetadata, onLoca
 import { mapStarDisplay } from '../mapStats';
 import { testModForCategory, type TestMapMetadata } from '../mapParameters';
 import type { PoolEntry } from '../session';
-const { view, state, motionScope, motionReady } = useOverlay();
+const { view, displayedScene, prism, motionScope, motionReady } = useOverlay();
+const settledMarks = new Map<string, MapConfirmMark>();
+const syncSettledMarks = () => {
+  settledMarks.clear();
+  for (const entry of view.value.pool) settledMarks.set(entry.id, [entry.status, entry.actionTeam]);
+};
+// Keep a pre-transition baseline while prism doors obscure the mappool so any
+// Ban/Pick confirmed mid-transition plays cleanly once the pool is uncovered.
+watch(motionScope, syncSettledMarks, { immediate: true, flush: 'sync' });
+watch([() => view.value.pool, () => prism.active.value], ([, active]) => {
+  if (!active) syncSettledMarks();
+}, { immediate: true, flush: 'post' });
+const confirmBinding = (entry: { id: string; status: string; actionTeam: 'a' | 'b' | null }) => {
+  const { value, when } = resolveMapConfirmEmphasis(
+    [entry.status, entry.actionTeam],
+    settledMarks.get(entry.id),
+    prism.active.value,
+  );
+  const returningToPool = prism.active.value && prism.direction.value === 'to-mappool';
+  return { value, scope: motionScope.value, enabled: motionReady.value, visible: displayedScene.value === 'mappool' && !returningToPool, when, kind: 'confirm' as const };
+};
 const maxColumns = 6;
 const groups = computed(() => ['NM', 'HD', 'HR', 'DT', 'FM', 'TB'].map(mod => ({
   mod, entries: view.value.pool.filter(entry => entry.mod === mod)
@@ -202,7 +223,7 @@ onBeforeUnmount(() => {
         <li v-for="(entry, index) in group.entries" :key="entry.id" class="map-entry"
           :class="{ 'is-banned': entry.status === 'banned', 'is-picked': entry.status === 'picked' || entry.status === 'used', 'has-winner': !!entry.winnerTeam }"
           :data-has-state="entry.status === 'banned' || !!entry.winnerTeam || picked(entry) ? 'true' : undefined" :data-winner="entry.winnerTeam || undefined" :data-map-index="entry.id" :data-compact="compactCards.has(entry.id) ? 'true' : undefined" :data-tight="tightCards.has(entry.id) ? 'true' : undefined" :data-star="entry.beatmapId > 0 ? 'true' : undefined" :data-map-state="entry.status" :data-team="entry.actionTeam" :data-mod="group.mod" :style="{ '--map-number-length': String(cardNumber(entry, index).length) }">
-          <span class="map-confirmation" aria-hidden="true" v-emphasize="{ value: [entry.status, entry.actionTeam], scope: motionScope, enabled: motionReady, visible: state.scene === 'mappool', when: entry.status === 'banned' || entry.status === 'picked', kind: 'confirm' }"><b>{{ entry.status === 'banned' ? 'BAN' : group.mod === 'TB' ? 'TB' : 'PICK' }}</b><span>{{ entry.actionTeam ? view.names[entry.actionTeam] : '已确认' }}</span></span>
+          <span class="map-confirmation" aria-hidden="true" v-emphasize="confirmBinding(entry)"><b>{{ entry.status === 'banned' ? 'BAN' : group.mod === 'TB' ? 'TB' : 'PICK' }}</b><span>{{ entry.actionTeam ? view.names[entry.actionTeam] : '已确认' }}</span></span>
           <span v-if="entry.status === 'banned'" class="map-state-veil" aria-hidden="true"></span>
           <span v-if="entry.status === 'banned' || entry.winnerTeam || (group.mod === 'TB' && entry.status !== 'open') || picked(entry)" class="map-state-label" :class="{ 'map-state-label--corner': entry.status === 'banned' || !!entry.winnerTeam || picked(entry), 'map-state-label--winner': !!entry.winnerTeam }">
             <span class="map-status" :data-winner="entry.winnerTeam" :title="entry.statusLabel" :aria-label="entry.statusLabel">{{ stateText(entry) }}</span>
