@@ -12,6 +12,7 @@ import { mapParameterMode } from './mapParameters';
 import { buildDemoRecapRounds, buildRecapRounds, isChampionshipRound } from './victoryDisplay';
 import { currentPoolEntry } from '../src/playing-layout.js';
 import { displayRoster, observedRoomPlayers, playingRoster } from './rosterDisplay';
+import { usePrismSceneTransition } from './usePrismTransition';
 
 export function createOverlay(shared = false) {
   const state = reactive(parseLocation(shared ? '' : location.search, shared ? '' : location.hash));
@@ -239,8 +240,29 @@ export function createOverlay(shared = false) {
     document.body.classList.remove('is-clean', 'is-shared-output');
     for (const key of ['scene', 'clean', 'mode', 'activeMode', 'lead']) delete document.body.dataset[key];
   });
+  const prism = usePrismSceneTransition({
+    targetScene: computed(() => state.scene),
+    motionReady,
+    motionScope,
+    calloutSource: computed(() => ({
+      shared,
+      warmup: view.value.warmup,
+      ex: view.value.ex,
+      exTeam: state.exTeam,
+      exLabel: view.value.exLabel,
+      mod: view.value.mod,
+      mapType: state.mapType,
+      mapMod: state.mapMod,
+      names: view.value.names,
+      pickTeam: view.value.pickTeam,
+      currentMap: view.value.currentMap,
+      mapParameters: view.value.mapParameters,
+      parameterMode: view.value.parameterMode,
+    })),
+  });
+  const displayedScene = prism.displayedScene;
   const receivedScore = (value: string) => /^\d[\d']*$/.test(value);
-  const roomTotals = computed(() => (state.scene === 'playing' || view.value.warmup) &&
+  const roomTotals = computed(() => (displayedScene.value === 'playing' || view.value.warmup) &&
     (view.value.fixedExScores && view.value.showPlayingScores || receivedScore(view.value.scoreA) && receivedScore(view.value.scoreB)));
   // Header totals and the difference share a lifecycle: only fresh Playing
   // updates interpolate; joining, Ranking and a new run establish exact baselines.
@@ -249,7 +271,7 @@ export function createOverlay(shared = false) {
   const scoreScope = computed(() => JSON.stringify([motionScope.value, session.value?.currentRoundId,
     session.value?.rounds.find(r => r.id === session.value?.currentRoundId)?.runId,
     view.value.currentMap?.beatmapId, view.value.warmup]));
-  return { state, view, motionScope, motionReady, roomTotals, scoreMotion, scoreScope, session, feedback, update, select, ban, toggleClean, cycleMap, mapLabels };
+  return { state, displayedScene, prism, view, motionScope, motionReady, roomTotals, scoreMotion, scoreScope, session, feedback, update, select, ban, toggleClean, cycleMap, mapLabels };
 }
 export type OverlayController = ReturnType<typeof createOverlay>;
 export const overlayKey: InjectionKey<OverlayController> = Symbol('overlay');

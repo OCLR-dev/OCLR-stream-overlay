@@ -45,14 +45,14 @@ test('v1 custom migration preserves BO, text rule, CA, source URL and undo; orig
   assert.equal(send(restored.state, 'undo').match.custom, true);
 });
 
-test('custom Pick keeps seven seconds, restarts only on a fresh room map and survives a failed due save', async t => {
+test('custom Pick keeps 7.5 seconds, restarts only on a fresh room map and survives a failed due save', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const store = new SessionStore({ state: setup() }); t.after(() => store.close());
   await store.command({ id: crypto.randomUUID(), version: store.state.version, type: 'bp', payload: {} });
   await store.command({ id: crypto.randomUUID(), version: store.state.version, type: 'prepare-round', payload: { entryId: 'm1', pickedBy: 'a' } });
   t.mock.timers.tick(5000); await store.tail; assert.equal(store.state.scene, 'mappool');
   store.pickScene.observeRoomMap(store.state, 1);
-  t.mock.timers.tick(6999); await store.tail; assert.equal(store.state.scene, 'mappool');
+  t.mock.timers.tick(7499); await store.tail; assert.equal(store.state.scene, 'mappool');
   const save = store.save.bind(store); store.save = async () => { throw new Error('test save failure'); };
   t.mock.timers.tick(1); await store.tail; await Promise.resolve(); assert.equal(store.state.scene, 'mappool');
   store.save = save; t.mock.timers.tick(1000); await store.tail; await Promise.resolve();

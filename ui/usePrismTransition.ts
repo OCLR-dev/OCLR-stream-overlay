@@ -1,0 +1,226 @@
+import { onUnmounted, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue';
+import type { Scene, Team } from './model.ts';
+import {
+  decidePrismTransition, evaluatePrismFrame, prismPhases,
+  type PrismDirection, type PrismFrame,
+} from './prismTransition.ts';
+import type { PrismMapCallout } from './components/PrismSceneTransition.vue';
+import { mapFileMetadata } from './mapMetadata.ts';
+import { mapParameterDisplay, testModForCategory, type ParameterMode, type TestMapMetadata } from './mapParameters.ts';
+import type { MapInfoSource } from './mapInfo.ts';
+import { starRatingDisplay } from './mapStats.ts';
+
+export interface PrismCalloutSource {
+  shared: boolean;
+  warmup: boolean;
+  ex: boolean;
+  exTeam: 'none' | Team;
+  exLabel: string;
+  mod: string;
+  mapType: 'normal' | 'tb';
+  mapMod: string;
+  names: Record<Team, string>;
+  pickTeam: Team | null;
+  currentMap: {
+    beatmapId: number;
+    mod: string;
+    label: string;
+    title?: string | null;
+    artist?: string | null;
+    difficulty?: string | null;
+  } | null;
+  mapParameters: MapInfoSource['mapParameters'];
+  parameterMode: ParameterMode;
+}
+
+const EMPTY_CALLOUT: PrismMapCallout = {
+  hasMap: false,
+  slot: '',
+  mod: null,
+  kicker: '',
+  title: '',
+  subtitle: '',
+  accentTone: 'neutral',
+};
+
+function stripDifficultySuffix(title: string, difficulty: string) {
+  const marker = difficulty ? `[${difficulty}]` : '';
+  const index = marker ? title.indexOf(marker) : -1;
+  if (index < 0) return title;
+  return [
+    title.slice(0, index).trimEnd(),
+    title.slice(index + marker.length).trimStart(),
+  ].filter(Boolean).join(' ');
+}
+
+export function buildPrismCallout(source: PrismCalloutSource, metadata: TestMapMetadata | null = null): PrismMapCallout {
+  if (!source.shared) {
+    const mod = source.mapType === 'tb' ? 'TB' : source.mapMod;
+    const isTb = mod === 'TB';
+    const exTone = source.ex && (source.exTeam === 'a' || source.exTeam === 'b') ? source.exTeam : null;
+    return {
+      hasMap: true,
+      slot: source.mod || mod,
+      mod,
+      kicker: isTb ? 'TIEBREAKER · 决胜图' : source.ex ? source.exLabel : 'UP NEXT',
+      title: '谱面标题占位',
+      subtitle: '难度',
+      accentTone: isTb ? 'tb' : exTone || 'neutral',
+    };
+  }
+
+  const map = source.currentMap;
+  if (!map) return { ...EMPTY_CALLOUT };
+
+  const mod = map.mod || null;
+  const isTb = mod === 'TB';
+  const difficulty = map.difficulty?.trim() || metadata?.difficulty?.trim() || '';
+  const rawTitle = map.title?.trim() || metadata?.title?.trim() || '';
+  const title = stripDifficultySuffix(rawTitle, difficulty) || map.label || '谱面';
+
+  const parameters = mapParameterDisplay(map.beatmapId ?? null, source.parameterMode, source.mapParameters, metadata, mod);
+  const star = starRatingDisplay(parameters.stars);
+  const bpmRow = parameters.rows.find(row => row.label === 'BPM');
+
+  const parts: string[] = [];
+  if (difficulty) parts.push(`[${difficulty}]`);
+  else if (map.artist?.trim() || metadata?.artist?.trim()) parts.push((map.artist?.trim() || metadata?.artist?.trim())!);
+  if (star.value && star.value !== '—') parts.push(`★ ${star.value}`);
+  if (bpmRow?.value && bpmRow.value !== '—') parts.push(`${bpmRow.value} BPM`);
+
+  const exTone = source.ex && (source.exTeam === 'a' || source.exTeam === 'b') ? source.exTeam : null;
+  const accentTone: PrismMapCallout['accentTone'] = isTb
+    ? 'tb'
+    : exTone || source.pickTeam || 'neutral';
+
+  let kicker = 'UP NEXT';
+  if (source.warmup) kicker = 'WARM-UP · 热身图';
+  else if (isTb) kicker = 'TIEBREAKER · 决胜图';
+  else if (exTone) kicker = `${source.names[exTone]} · EX PICK`;
+  else if (source.pickTeam) kicker = `${source.names[source.pickTeam]} · PICK`;
+
+  return {
+    hasMap: true,
+    slot: map.label || mod || 'MAP',
+    mod,
+    kicker,
+    title,
+    subtitle: parts.join(' · '),
+    accentTone,
+  };
+}
+
+export function usePrismSceneTransition(options: {
+  targetScene: Ref<Scene> | ComputedRef<Scene>;
+  motionReady: Ref<boolean>;
+  motionScope: Ref<string> | ComputedRef<string>;
+  calloutSource: ComputedRef<PrismCalloutSource>;
+}) {
+  const displayedScene = ref<Scene>(options.targetScene.value);
+  const active = ref(false);
+  const direction = ref<PrismDirection>('to-playing');
+  const frame = shallowRef<PrismFrame>(evaluatePrismFrame('to-playing', 0));
+  const callout = shallowRef<PrismMapCallout>({ ...EMPTY_CALLOUT });
+
+  let rafId = 0;
+  let startedAt = 0;
+  let runToken = 0;
+
+  let media: MediaQueryList | undefined;
+  const reducedMotion = () => {
+    if (typeof matchMedia !== 'function') return false;
+    if (!media) {
+      media = matchMedia('(prefers-reduced-motion: reduce)');
+      media.addEventListener('change', onMediaChange);
+    }
+    return media.matches;
+  };
+  const onMediaChange = (event: MediaQueryListEvent) => {
+    if (event.matches && active.value) cancel();
+  };
+
+  function cancel() {
+    runToken += 1;
+    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+    rafId = 0;
+    active.value = false;
+    displayedScene.value = options.targetScene.value;
+  }
+
+  function start(nextDirection: PrismDirection, initialProgress = 0) {
+    runToken += 1;
+    const token = runToken;
+    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+
+    const snapshot = options.calloutSource.value;
+    direction.value = nextDirection;
+    callout.value = nextDirection === 'to-playing' ? buildPrismCallout(snapshot) : { ...EMPTY_CALLOUT };
+
+    const currentMap = snapshot.currentMap;
+    if (nextDirection === 'to-playing' && snapshot.shared && currentMap && currentMap.beatmapId > 0) {
+      const frozen = snapshot;
+      void mapFileMetadata(currentMap.beatmapId, testModForCategory(currentMap.mod)).then(metadata => {
+        if (token !== runToken || !active.value || !metadata) return;
+        callout.value = buildPrismCallout(frozen, metadata);
+      });
+    }
+
+    const phases = prismPhases(nextDirection);
+    const startProgress = Math.max(0, Math.min(1, initialProgress));
+    const initial = evaluatePrismFrame(nextDirection, startProgress);
+    frame.value = initial;
+    displayedScene.value = initial.displayedScene;
+    active.value = true;
+    const now0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    startedAt = now0 - startProgress * phases.totalMs;
+
+    const tick = (now: number) => {
+      if (token !== runToken || !active.value) return;
+      const elapsed = Math.max(0, now - startedAt);
+      const progress = Math.min(1, elapsed / phases.totalMs);
+      const next = evaluatePrismFrame(nextDirection, progress);
+      frame.value = next;
+      if (displayedScene.value !== next.displayedScene) displayedScene.value = next.displayedScene;
+
+      if (progress < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        rafId = 0;
+        active.value = false;
+        displayedScene.value = options.targetScene.value;
+      }
+    };
+
+    if (typeof requestAnimationFrame === 'function') {
+      rafId = requestAnimationFrame(tick);
+    } else {
+      cancel();
+    }
+  }
+
+  watch(options.motionScope, () => {
+    cancel();
+  }, { flush: 'sync' });
+
+  watch(options.targetScene, targetScene => {
+    const decision = decidePrismTransition({
+      displayedScene: displayedScene.value,
+      targetScene,
+      active: active.value,
+      currentDirection: direction.value,
+      currentFrame: frame.value,
+      motionReady: options.motionReady.value,
+      reducedMotion: reducedMotion(),
+    });
+    if (decision.action === 'start') start(decision.direction, decision.initialProgress);
+    else if (decision.action === 'cancel') cancel();
+    else if (!active.value) displayedScene.value = targetScene;
+  }, { flush: 'sync' });
+
+  onUnmounted(() => {
+    cancel();
+    media?.removeEventListener('change', onMediaChange);
+  });
+
+  return { displayedScene, active, direction, frame, callout };
+}
