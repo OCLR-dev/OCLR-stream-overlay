@@ -2,11 +2,11 @@
 import { useOverlay } from '../useOverlay';
 import MapInfo from './MapInfo.vue';
 
-const { state, view } = useOverlay();
+const { displayedScene, view } = useOverlay();
 </script>
 
 <template>
-  <section class="scene" :class="{ 'is-active': state.scene === 'pause' }" :inert="state.scene !== 'pause'" :aria-hidden="state.scene !== 'pause'" data-scene-panel="pause" aria-labelledby="pause-title">
+  <section class="scene" :class="{ 'is-active': displayedScene === 'pause' }" :inert="displayedScene !== 'pause'" :aria-hidden="displayedScene !== 'pause'" data-scene-panel="pause" aria-labelledby="pause-title">
     <div class="scene-body pause-body">
       <div class="scene-head pause-head">
         <div class="title-line">

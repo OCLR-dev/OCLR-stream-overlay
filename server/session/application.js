@@ -42,7 +42,7 @@ export class SessionApplication {
     this.live = { chat: this.chatHistory.value, tosu: { status: 'idle', updatedAt: null, data: null }, oclr: { status: 'idle', updatedAt: null, error: null }, note: '等待房间资料，自动化意图保持开启' };
     this.pickScene = new PickSceneDelay(token => this.enqueue(async () => {
       if (!this.pickScene.matches(token, this.state)) return;
-      const next = observedTransition(this.state, observation(this.state, 'scene', { scene: 'playing' }), '本次 Pick 展示满 5 秒：自动切到 Playing（本局仍等待比赛开始）', randomUUID(), { undo: false });
+      const next = observedTransition(this.state, observation(this.state, 'scene', { scene: 'playing' }), '本次 Pick 展示满 7.5 秒：自动切到 Playing（本局仍等待比赛开始）', randomUUID(), { undo: false });
       await this.save(next);
       this.emit();
     }).catch(() => { this.pickScene.retry(token, this.state); this.live.note = '自动切换画面未保存，请检查本机存储'; this.emit(); }));

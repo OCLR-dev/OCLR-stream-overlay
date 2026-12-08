@@ -16,7 +16,7 @@ import {
 } from '../victoryDisplay';
 import type { RosterMember, Team } from '../model';
 
-const { state, view, session, motionScope } = useOverlay();
+const { state, displayedScene, view, session, motionScope } = useOverlay();
 
 const rosterSlot = (player: RosterMember) => `#${player.slot}`;
 const displayName = (player: RosterMember) =>
@@ -86,9 +86,9 @@ const orderSummary = (team: Team) => {
 <template>
   <section
     class="scene victory-scene"
-    :class="{ 'is-active': state.scene === 'victory' }"
-    :inert="state.scene !== 'victory'"
-    :aria-hidden="state.scene !== 'victory'"
+    :class="{ 'is-active': displayedScene === 'victory' }"
+    :inert="displayedScene !== 'victory'"
+    :aria-hidden="displayedScene !== 'victory'"
     data-scene-panel="victory"
     aria-labelledby="victory-title"
   >
@@ -127,7 +127,7 @@ const orderSummary = (team: Team) => {
 
           <div
             class="victory-copy victory-copy--winner"
-            v-emphasize="{ value: [view.winnerTeam, view.winner], scope: motionScope, enabled: state.scene === 'victory', kind: 'winner' }"
+            v-emphasize="{ value: [view.winnerTeam, view.winner], scope: motionScope, enabled: displayedScene === 'victory', kind: 'winner' }"
           >
             <div class="victory-winner-lockup" :data-team="view.winnerTeam">
               <TeamFlag class="victory-winner-flag" :team="winnerTeamData" :name="view.winner || ''" />
@@ -253,7 +253,7 @@ const orderSummary = (team: Team) => {
 
           <div
             class="victory-copy victory-copy--symmetrical"
-            v-emphasize="{ value: [view.drawnExhibition, view.winner], scope: motionScope, enabled: state.scene === 'victory', kind: 'winner' }"
+            v-emphasize="{ value: [view.drawnExhibition, view.winner], scope: motionScope, enabled: displayedScene === 'victory', kind: 'winner' }"
           >
             <h3 class="victory-team-title" data-size="lg">
               {{ view.drawnExhibition ? '表演赛平局' : '全场胜者待确认' }}
