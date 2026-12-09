@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SessionStore } from '../server/session/store.js';
 
-const command = (store, type = 'begin-roll', payload = {}) => store.command({ id: crypto.randomUUID(), version: store.state.version, type, payload });
+const command = (store, type = 'display', payload = { scene: 'roll' }) =>
+  store.command({ id: crypto.randomUUID(), version: store.state.version, type, payload });
 
 test('snapshot sequence is strictly increasing per Store, isolated from other Stores and persistence', async t => {
   const one = new SessionStore(); t.after(() => one.close());
@@ -30,7 +31,10 @@ test('same-millisecond live-only snapshots advance seq without changing session.
   const store = new SessionStore(); t.after(() => store.close());
   const snapshots = [];
   const unsubscribe = store.subscribe(value => snapshots.push(value)); t.after(unsubscribe);
-  const frame = message => ({ beatmap: { id: null }, tourney: { ipcState: 1, teams: { left: null, right: null }, players: [], totalScore: { left: null, right: null }, chat: [{ name: 'Player', message }] } });
+  const frame = message => ({
+    beatmap: { id: null },
+    tourney: { ipcState: 1, teams: { left: null, right: null }, players: [], totalScore: { left: null, right: null }, chat: [{ name: 'Player', message }] },
+  });
   await store.frame(frame('first'));
   await store.frame(frame('second'));
   assert.equal(snapshots.length, 3);

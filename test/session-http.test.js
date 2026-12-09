@@ -29,7 +29,7 @@ test('two independent output subscribers receive the same command and refresh re
   const { base, store } = await start(t);
   const one = await stream(base); const two = await stream(base); t.after(() => { one.close(); two.close(); });
   assert.equal((await one.next()).session.id, (await two.next()).session.id);
-  const response = await post(base, cmd(store.state, 'begin-roll')); assert.equal(response.status, 200);
+  const response = await post(base, cmd(store.state, 'display', { scene: 'roll' })); assert.equal(response.status, 200);
   const [a, b] = await Promise.all([one.next(), two.next()]);
   assert.equal(a.session.scene, 'roll'); assert.deepEqual(a.session, b.session);
   const restored = await (await fetch(`${base}/api/session`)).json(); assert.equal(restored.session.version, a.session.version);
@@ -37,7 +37,7 @@ test('two independent output subscribers receive the same command and refresh re
 });
 
 test('local writes require exact same Origin and JSON, while OCLR remains GET-only and private state files stay hidden', async t => {
-  const { base, store } = await start(t); const c = cmd(store.state, 'bp');
+  const { base, store } = await start(t); const c = cmd(store.state, 'display', { scene: 'mappool' });
   assert.equal((await post(base, c, { Origin: '' })).status, 403);
   assert.equal((await post(base, c, { Origin: 'https://foreign.example' })).status, 403);
   assert.equal((await post(base, c, { 'Content-Type': 'text/plain' })).status, 403);
@@ -49,8 +49,8 @@ test('local writes require exact same Origin and JSON, while OCLR remains GET-on
 });
 
 test('conflicting operator requests are serialized; repeated command ID applies once', async t => {
-  const { base, store } = await start(t); const c = cmd(store.state, 'begin-roll');
-  const results = await Promise.all([post(base, c), post(base, { ...c, id: crypto.randomUUID(), type: 'bp' })]);
+  const { base, store } = await start(t); const c = cmd(store.state, 'display', { scene: 'roll' });
+  const results = await Promise.all([post(base, c), post(base, { ...c, id: crypto.randomUUID(), payload: { scene: 'mappool' } })]);
   assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
   const applied = store.state.history[0].id;
   const retry = await post(base, { ...c, id: applied }); assert.equal(retry.status, 200);
@@ -60,7 +60,7 @@ test('conflicting operator requests are serialized; repeated command ID applies 
 test('tosu awards and operator series correction are published to all output subscribers', async t => {
   const { base, store } = await start(t);
   const setup = { title: 'Isolated test', stage: 'group', mode: '3v3', source: '4x3', teams: { a: { name: 'Red', roster: [] }, b: { name: 'Blue', roster: [] } }, pool: [{ id: 'nm1', mod: 'NM', label: 'NM1', beatmapId: 100 }] };
-  for (const [type, payload] of [ ['setup', setup], ['bp', {}], ['set-action', { action: { kind: 'pick', team: 'a' } }], ['apply-bp', { entryId: 'nm1' }], ['auto', { bp: true, scenes: true, locked: false, profile: 'stable-tourney', left: 'Red room', right: 'Blue room' }] ]) {
+  for (const [type, payload] of [ ['setup', setup], ['display', { scene: 'mappool' }], ['apply-pool-action', { entryId: 'nm1', action: 'pick', team: 'a' }], ['auto', { bp: true, scenes: true, results: true, profile: 'stable-tourney', left: 'Red room', right: 'Blue room' }] ]) {
     assert.equal((await post(base, cmd(store.state, type, payload))).status, 200);
   }
   const one = await stream(base); const two = await stream(base); t.after(() => { one.close(); two.close(); });
@@ -70,7 +70,7 @@ test('tosu awards and operator series correction are published to all output sub
   const [a, b] = await Promise.all([one.next(), two.next()]);
   assert.deepEqual(a.session.series, { a: 1, b: 0 }); assert.deepEqual(a.session.series, b.session.series);
   assert.equal(a.session.scene, 'playing');
-  assert.equal((await post(base, cmd(store.state, 'set-series', { a: 0, b: 1, reason: 'Operator correction' }))).status, 200);
+  assert.equal((await post(base, cmd(store.state, 'set-series', { a: 0, b: 1 }))).status, 200);
   const [correctedA, correctedB] = await Promise.all([one.next(), two.next()]);
   assert.deepEqual(correctedA.session.series, { a: 0, b: 1 }); assert.deepEqual(correctedA.session.series, correctedB.session.series);
   await store.frame(frame(4), 3000); await store.frame(frame(4), 3500);
@@ -83,9 +83,9 @@ test('large historical catalogues remain connected over SSE and later commands a
   const output = await stream(base); t.after(() => output.close());
   const initial = await output.next();
   assert.equal(initial.catalog.fixturePayload.length, store.catalog.fixturePayload.length);
-  assert.equal((await post(base, cmd(store.state, 'begin-roll'))).status, 200);
+  assert.equal((await post(base, cmd(store.state, 'display', { scene: 'roll' }))).status, 200);
   assert.equal((await output.next()).session.scene, 'roll');
-  assert.equal((await post(base, cmd(store.state, 'bp'))).status, 200);
+  assert.equal((await post(base, cmd(store.state, 'display', { scene: 'mappool' }))).status, 200);
   assert.equal((await output.next()).session.scene, 'mappool');
 });
 

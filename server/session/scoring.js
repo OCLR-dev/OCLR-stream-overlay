@@ -1,17 +1,6 @@
-import { exPlayerScores, fixedExRound, validScore } from './ex-scoring.js';
-import { currentRound } from './model.js';
+import { activeExContext, exPlayerScores, poolEntryForFrame, validScore } from './ex-scoring.js';
 
 const SIDES = ['left', 'right'];
-
-function mapEntry(state, frame) {
-  const id = frame?.beatmap?.id;
-  if (!Number.isSafeInteger(id) || id <= 0) return null;
-  const round = currentRound(state);
-  const recorded = round?.status !== 'void' && state.pool.find(value => value.id === round?.entryId);
-  if (recorded?.beatmapId === id) return recorded;
-  const matches = state.pool.filter(value => value.beatmapId === id);
-  return matches.length === 1 ? matches[0] : null;
-}
 
 function easyMod(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
@@ -23,19 +12,18 @@ function easyMod(value) {
 
 const playerKey = player => `${player.side}:${player.osuId}`;
 
-function fmPlayingKey(state, frame) {
+function fmPlayingKey(state, frame, runId = null) {
   const room = frame?.tourney;
   if (room?.ipcState !== 3 || !room.teams?.left || !room.teams?.right) return null;
-  const entry = mapEntry(state, frame);
+  const entry = poolEntryForFrame(state, frame);
   if (entry?.mod !== 'FM') return null;
-  const round = currentRound(state);
-  return JSON.stringify([state.id, state.warmup, round?.id, round?.runId, entry.id, entry.beatmapId, room.teams.left, room.teams.right]);
+  return JSON.stringify([state.id, state.warmup, runId || null, entry.id, entry.beatmapId, room.teams.left, room.teams.right]);
 }
 
 // A blank Mods field can outlive several Playing frames. Keep positively
 // identified EZ players for this attempt while their scores continue to move.
-export function observeFmPlayingMods(previous, state, frame, now) {
-  const key = fmPlayingKey(state, frame);
+export function observeFmPlayingMods(previous, state, frame, now, runId = null) {
+  const key = fmPlayingKey(state, frame, runId);
   if (!key) return null;
   const continuous = previous?.key === key && now >= previous.at && now - previous.at <= 5000;
   const ezPlayers = new Set(continuous ? previous.ezPlayers : []);
@@ -58,15 +46,19 @@ function adjustedScore(player, fm, playingEzPlayers) {
 
 // Playing can use observed EZ Mods with current scores. Ranking and result
 // recording always use the actual frame and validate complete FM input.
-export function competitionScore(state, frame, exEvidence, playingEzPlayers) {
+export function competitionScore(state, frame, exEvidence, playingEzPlayers, runMode = null, runId = null) {
   const room = frame?.tourney;
   const rawTotalScore = Object.fromEntries(SIDES.map(side => [side, validScore(room?.totalScore?.[side]) ? room.totalScore[side] : null]));
-  const ex = fixedExRound(state);
+  const ex = activeExContext(state, frame, runMode);
   if (ex) {
-    const fm = ex.entry.mod === 'FM';
-    const players = exPlayerScores(state, frame, ex, exEvidence).map(player => ({
-      ipcId: player.ipcId, osuId: player.osuId, side: player.side, mods: player.mods ?? null,
-      rawScore: player.score, score: adjustedScore(player, fm, playingEzPlayers),
+    const fm = ex.entry?.mod === 'FM';
+    const players = exPlayerScores(state, frame, ex, exEvidence, runId).map(player => ({
+      ipcId: player.ipcId,
+      osuId: player.osuId,
+      side: player.side,
+      mods: player.mods ?? null,
+      rawScore: player.score,
+      score: adjustedScore(player, fm, playingEzPlayers),
     }));
     const totalScore = Object.fromEntries(SIDES.map(side => {
       const members = players.filter(player => player.side === side);
@@ -74,14 +66,23 @@ export function competitionScore(state, frame, exEvidence, playingEzPlayers) {
       return [side, members.length === 3 && members.every(player => validScore(player.score)) && validScore(sum) ? sum : null];
     }));
     const missing = SIDES.some(side => totalScore[side] === null);
-    const reason = missing ? room?.ipcState === 4
-      ? 'EX 六路成绩尚未齐全，等待结算；仍缺失时请按裁判确认的结果记胜。'
-      : '等待 EX 上场选手的本图分数，请核对红队 Client 0–2、蓝队 Client 4–6。' : null;
-    return { rule: 'ex-slots', fm, entryId: ex.entry.id, totalScore, rawTotalScore, players, reason };
+    const reason = missing
+      ? room?.ipcState === 4
+        ? 'EX 六路成绩尚未齐全，等待结算；仍缺失时请按裁判确认的结果记胜。'
+        : '等待 EX 上场选手的本图分数，请核对红队 Client 0–2、蓝队 Client 4–6。'
+      : null;
+    return { rule: 'ex-slots', fm, entryId: ex.entry?.id ?? null, totalScore, rawTotalScore, players, reason };
   }
-  const entry = mapEntry(state, frame);
-  if (!entry?.mod) return { rule: 'unknown', totalScore: rawTotalScore, rawTotalScore,
-    reason: SIDES.some(side => rawTotalScore[side] !== null) ? '图池分组未确认，显示房间原始队分' : null };
+
+  const entry = poolEntryForFrame(state, frame);
+  if (!entry?.mod) {
+    return {
+      rule: 'unknown',
+      totalScore: rawTotalScore,
+      rawTotalScore,
+      reason: SIDES.some(side => rawTotalScore[side] !== null) ? '图池分组未确认，显示房间原始队分' : null,
+    };
+  }
   if (entry.mod !== 'FM') return { rule: 'client', totalScore: rawTotalScore, rawTotalScore, reason: null };
 
   const active = (room?.players || []).filter(player => player.osuId > 0);
@@ -89,9 +90,15 @@ export function competitionScore(state, frame, exEvidence, playingEzPlayers) {
   const players = active.map(player => {
     const duplicate = ids.has(player.osuId);
     ids.add(player.osuId);
-    return { osuId: player.osuId, side: player.side, mods: player.mods ?? null, rawScore: player.score ?? null,
-      score: duplicate ? null : adjustedScore(player, true, playingEzPlayers) };
+    return {
+      osuId: player.osuId,
+      side: player.side,
+      mods: player.mods ?? null,
+      rawScore: player.score ?? null,
+      score: duplicate ? null : adjustedScore(player, true, playingEzPlayers),
+    };
   }).sort((a, b) => a.osuId - b.osuId);
+
   const totalScore = Object.fromEntries(SIDES.map(side => {
     const members = players.filter(player => player.side === side);
     if (playingEzPlayers) {
@@ -111,16 +118,29 @@ export function competitionScore(state, frame, exEvidence, playingEzPlayers) {
       validScore(rawSum) && rawSum === rawTotalScore[side] && validScore(sum);
     return [side, complete ? sum : null];
   }));
-  return { rule: 'fm-ez-v1', entryId: entry.id, totalScore, rawTotalScore, players,
-    reason: playingEzPlayers || SIDES.every(side => totalScore[side] !== null) ? null : 'FM 选手分数或 Mods 不完整，暂无法计算 EZ 加成后的队分，请等待数据恢复或人工核对赛果' };
+
+  return {
+    rule: 'fm-ez-v1',
+    entryId: entry.id,
+    totalScore,
+    rawTotalScore,
+    players,
+    reason: playingEzPlayers || SIDES.every(side => totalScore[side] !== null)
+      ? null
+      : 'FM 选手分数或 Mods 不完整，暂无法计算 EZ 加成后的队分，请等待数据恢复或人工核对赛果',
+  };
 }
 
-export function scoringLive(state, live, exEvidence, fmPlayingMods) {
+export function scoringLive(state, live, exEvidence, fmPlayingMods, runMode = null, runId = null) {
   const frame = live.tosu.data;
   if (!frame?.tourney) return live;
   const playingEzPlayers = frame.tourney.ipcState === 3
-    ? (fmPlayingMods?.key === fmPlayingKey(state, frame) ? fmPlayingMods.ezPlayers : new Set()) : undefined;
-  const score = competitionScore(state, frame, exEvidence, playingEzPlayers);
-  return { ...live, tosu: { ...live.tosu, data: { ...frame, tourney: { ...frame.tourney, competitionScore: score } } },
-    note: [3, 4].includes(frame.tourney.ipcState) && score.reason ? `${live.note}。${score.reason}` : live.note };
+    ? (fmPlayingMods?.key === fmPlayingKey(state, frame, runId) ? fmPlayingMods.ezPlayers : new Set())
+    : undefined;
+  const score = competitionScore(state, frame, exEvidence, playingEzPlayers, runMode, runId);
+  return {
+    ...live,
+    tosu: { ...live.tosu, data: { ...frame, tourney: { ...frame.tourney, competitionScore: score } } },
+    note: [3, 4].includes(frame.tourney.ipcState) && score.reason ? `${live.note}。${score.reason}` : live.note,
+  };
 }

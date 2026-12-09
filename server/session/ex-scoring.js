@@ -1,21 +1,46 @@
-import { currentRound, entryOf } from './model.js';
+import { entryOf } from './model.js';
 
 const slots = { left: [0, 1, 2], right: [4, 5, 6] };
 export const validScore = value => Number.isSafeInteger(value) && value >= 0;
 
-export function fixedExRound(state) {
-  const round = currentRound(state);
-  const entry = entryOf(state, round?.entryId);
-  const mode = (round?.runId && round.exMode) || state.match.mode;
-  if (mode !== '4v4' || !['a', 'b'].includes(round?.exTeam) || round.status === 'void' || !entry || entry.mod === 'TB') return null;
-  return { round, entry };
+export function poolEntryForFrame(state, frame) {
+  const mapId = frame?.beatmap?.id;
+  if (!Number.isSafeInteger(mapId) || mapId <= 0) return null;
+  if (state.activePick) {
+    const picked = entryOf(state, state.activePick.entryId);
+    if (picked?.beatmapId === mapId) return picked;
+  }
+  const matches = (state.pool || []).filter(entry => entry.beatmapId === mapId);
+  return matches.length === 1 ? matches[0] : null;
 }
 
-function contextKey(state, frame, { round, entry }) {
+export function activeExContext(state, frame, runMode = null) {
+  const mode = runMode || state.match?.mode;
+  if (mode !== '4v4' || !['a', 'b'].includes(state.ex?.team) || state.match?.stage === 'exhibition') return null;
+  const mapId = frame?.beatmap?.id;
+  if (!Number.isSafeInteger(mapId) || mapId <= 0) return null;
+  const entry = poolEntryForFrame(state, frame);
+  if (entry?.mod === 'TB') return null;
+  if ((state.pool || []).length > 0 && !entry) return null;
+  return {
+    entry: entry || { id: null, beatmapId: mapId, mod: null },
+    exTeam: state.ex.team,
+    mapId,
+  };
+}
+
+function contextKey(state, frame, context) {
   const room = frame?.tourney;
-  if (entry.beatmapId !== frame?.beatmap?.id || !room?.teams?.left?.trim() || !room.teams.right?.trim()) return null;
-  return JSON.stringify([state.id, round.id, entry.beatmapId, entry.mod, round.exTeam,
-    state.auto.wsUrl, room.teams.left, room.teams.right]);
+  if (context.mapId !== frame?.beatmap?.id || !room?.teams?.left?.trim() || !room.teams.right?.trim()) return null;
+  return JSON.stringify([
+    state.id,
+    context.mapId,
+    context.entry?.mod || null,
+    context.exTeam,
+    state.auto?.wsUrl,
+    room.teams.left,
+    room.teams.right,
+  ]);
 }
 
 function fixedPlayers(room) {
@@ -28,51 +53,71 @@ function fixedPlayers(room) {
   return lineup.map(player => player && lineup.filter(other => other?.osuId === player.osuId).length === 1 ? player : null);
 }
 
-// Keep one witness per active slot. The start reset must be seen in Playing:
-// Ready and the first Playing frames can still carry scores from a prior play.
-export function observeExScores(previous, state, frame, now) {
-  const context = fixedExRound(state);
+// Keep one witness per active slot (Client 0-2, 4-6). The start reset must be
+// observed in Playing: Ready and the first Playing frames can carry prior scores.
+export function observeExScores(previous, state, frame, now, runId = null, runMode = null) {
+  const context = activeExContext(state, frame, runMode);
   if (!context) return null;
   const key = contextKey(state, frame, context);
   const ipc = frame?.tourney?.ipcState;
-  const { round } = context;
   if (!key) return null;
-  if ([1, 2].includes(ipc) && (round.status === 'prepared' || round.status === 'playing' && !previous?.players)) {
-    return { key, at: now, runId: round.runId, players: null, objectCount: null };
+
+  if ([1, 2].includes(ipc)) {
+    return { key, at: now, runId: null, players: null, objectCount: null };
   }
   if (previous?.key !== key || now < previous.at || now - previous.at > 5000 ||
-    (previous.runId && previous.runId !== round.runId)) return null;
+      (previous.runId && runId && previous.runId !== runId)) {
+    return null;
+  }
   if (ipc === 0 && !previous.players) return { ...previous, at: now };
-  if (ipc === 4 && previous.players) return { ...previous, at: now, runId: round.runId };
-  if (ipc !== 3 || !['prepared', 'playing'].includes(round.status)) return null;
+  if (ipc === 4 && previous.players) return { ...previous, at: now, runId: runId ?? previous.runId };
+  if (ipc !== 3) return null;
+
   const objectCount = frame.beatmap.stats?.objects?.total;
   const players = fixedPlayers(frame.tourney).map((player, index) => {
     const old = previous.players?.[index];
     if (!player || !validScore(player.score) || !validScore(player.judgements)) return old ?? null;
-    if (!old) return player.score === 0 && player.judgements === 0
-      ? { osuId: player.osuId, score: 0, judgements: 0, hadScore: false } : null;
+    if (!old) {
+      return player.score === 0 && player.judgements === 0
+        ? { osuId: player.osuId, score: 0, judgements: 0, hadScore: false }
+        : null;
+    }
     if (old.osuId !== player.osuId || player.judgements < old.judgements ||
-      (old.hadScore && player.score === 0)) return old;
-    return { osuId: player.osuId, score: player.score, judgements: player.judgements,
-      hadScore: old.hadScore || player.score > 0 };
+        (old.hadScore && player.score === 0)) {
+      return old;
+    }
+    return {
+      osuId: player.osuId,
+      score: player.score,
+      judgements: player.judgements,
+      hadScore: old.hadScore || player.score > 0,
+    };
   });
-  return { key, at: now, runId: round.runId, players,
-    objectCount: Number.isSafeInteger(objectCount) && objectCount > 0 ? objectCount : previous.objectCount };
+  return {
+    key,
+    at: now,
+    runId: runId ?? previous.runId,
+    players,
+    objectCount: Number.isSafeInteger(objectCount) && objectCount > 0 ? objectCount : previous.objectCount,
+  };
 }
 
-export function exPlayerScores(state, frame, context, evidence) {
+export function exPlayerScores(state, frame, context, evidence, runId = null) {
   const ipc = frame?.tourney?.ipcState;
   const key = contextKey(state, frame, context);
   if (!key || evidence?.key !== key || !evidence.players || ![3, 4].includes(ipc) ||
-    (evidence.runId && evidence.runId !== context.round.runId)) return [];
+      (evidence.runId && runId && evidence.runId !== runId)) {
+    return [];
+  }
   return fixedPlayers(frame.tourney).flatMap((player, index) => {
     const observed = evidence.players[index];
     if (!player || !observed || player.osuId !== observed.osuId || !validScore(player.score) ||
-      !validScore(player.judgements) || player.judgements < observed.judgements ||
-      (observed.hadScore && player.score === 0)) return [];
+        !validScore(player.judgements) || player.judgements < observed.judgements ||
+        (observed.hadScore && player.score === 0)) {
+      return [];
+    }
     if (ipc === 3 && (player.score !== observed.score || player.judgements !== observed.judgements)) return [];
-    // Ranking can precede some viewers' last judgements. A complete chart for
-    // every locked player and the ordinary stable Ranking window are required.
+    // Ranking can precede some viewers' last judgements. Require full objectCount.
     if (ipc === 4 && player.judgements !== evidence.objectCount) return [];
     return [player];
   });

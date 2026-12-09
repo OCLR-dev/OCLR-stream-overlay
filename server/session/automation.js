@@ -1,328 +1,470 @@
+import { randomUUID } from 'node:crypto';
+import { tosuRoomTeams } from '../../src/tosu.js';
 import { resultFacts } from './room-facts.js';
 import { competitionScore } from './scoring.js';
-import { exRosterMissing } from './ex-scoring.js';
-import { randomUUID } from 'node:crypto';
-import { observedTransition, observation, currentRound, entryOf, seriesComplete, SessionRejection } from './model.js';
-import { tosuRoomTeams } from '../../src/tosu.js';
+import { poolEntryForFrame } from './ex-scoring.js';
+import {
+  observedTransition,
+  observation,
+  entryOf,
+  seriesComplete,
+  isTiebreakerScore,
+  automaticResultEligible,
+  SessionRejection,
+} from './model.js';
 
-const playerKeys = room => room.players.filter(p => p.osuId > 0).map(p => `${p.side}:${p.osuId}`).sort();
-const validRoom = (state, frame) => {
-  const config = state.auto;
-  const room = frame?.tourney;
-  // Ranking clients may be cleared before the next map arrives. After a
-  // known finish, room/map observation does not require game-score clients.
-  const finished = ['ranking', 'recorded'].includes(currentRound(state)?.status);
-  return tosuRoomTeams(frame) && config.profile === 'stable-tourney' && config.left && config.right && room &&
-    room.teams.left === config.left && room.teams.right === config.right &&
-    ([1, 2].includes(room.ipcState) || finished || room.players.some(p => p.side === 'left' && p.osuId > 0) && room.players.some(p => p.side === 'right' && p.osuId > 0)) &&
-    [0, 1, 2, 3, 4].includes(room.ipcState) && Number.isSafeInteger(frame?.beatmap?.id) && frame.beatmap.id > 0;
-};
-const preparedContext = (state, frame) => {
-  const round = currentRound(state); const room = frame?.tourney;
-  const expectedMap = entryOf(state, round?.entryId)?.beatmapId;
-  const mapId = frame?.beatmap?.id;
-  const unresolvedReplayMap = round?.replayOf && !(Number.isSafeInteger(mapId) && mapId > 0);
-  if (round?.status !== 'prepared' || round.identityUnresolved || state.phase !== 'bp' || state.action || state.paused || state.incident || seriesComplete(state) ||
-    !tosuRoomTeams(frame) || state.auto.profile !== 'stable-tourney' || room.teams.left !== state.auto.left || room.teams.right !== state.auto.right ||
-    !expectedMap || mapId !== expectedMap && !unresolvedReplayMap) return null;
-  return JSON.stringify([state.id, round.id, round.entryId, expectedMap, state.auto.left, state.auto.right]);
-};
-
-// Only the server owns this observer. Browsers never ingest frames or advance BP.
-// Continuity is deliberately volatile: restore/reconnect always establishes a baseline.
+// Server-owned volatile observer. Continuity never enters persisted state:
+// reconnect/restart/unpause always establishes a clean baseline without blocking.
 export class RoomAutomation {
-  constructor() { this.reset(); }
-  checkpoint() { return structuredClone({ ...this }); }
-  restoreEvidence(checkpoint) { Object.assign(this, checkpoint); }
-  reset() { this.sourceRoom = null; this.presentation = null; this.baseline = null; this.pending = null; this.ranking = null; this.observedRun = null; this.lastAt = null; this.notice = null; this.playEdge = null; this.endRun = null; this.scoreCandidate = null; this.runPlayers = null; this.confirmedPlayers = null; this.preparedStart = null; this.initialPick = null; }
+  constructor() {
+    this.reset();
+  }
+
+  checkpoint() {
+    return structuredClone({ ...this });
+  }
+
+  restoreEvidence(checkpoint) {
+    Object.assign(this, checkpoint);
+  }
+
+  reset() {
+    this.sourceRoom = null;
+    this.baseline = null;
+    this.lastAt = null;
+    this.readySeen = false;
+    this.pendingMap = null;
+    this.activeRun = null;
+    this.scoreCandidate = null;
+    this.presentation = null;
+    this.initialPick = null;
+    this.suppressRoomReturn = false;
+    this.notice = null;
+  }
 
   armInitialPick(state) {
-    this.initialPick = { sessionId: state.id, actionId: state.action.id };
+    if (state.bpCursor?.current?.kind === 'pick') {
+      this.initialPick = { sessionId: state.id };
+    }
   }
 
-  invalidate({ action = false, result = false } = {}) {
-    if (action) { this.pending = null; this.initialPick = null; }
-    if (result) { this.endRun = null; this.scoreCandidate = null; }
+  invalidate({ bp = false, result = false } = {}) {
+    if (bp) {
+      this.pendingMap = null;
+      this.initialPick = null;
+    }
+    if (result) {
+      this.scoreCandidate = null;
+    }
   }
 
-  observePreparedStart(state, frame, now) {
-    const key = preparedContext(state, frame); const ipc = frame?.tourney?.ipcState;
-    const previous = this.preparedStart;
-    const continuous = previous?.key === key && now >= previous.at && now - previous.at <= 5000;
-    // Only an observed ready room arms this intent. Loading/restoring at
-    // Playing or Ranking cannot manufacture it. No run is created here.
-    this.preparedStart = key && ([1, 2].includes(ipc) || continuous && [0, 3].includes(ipc)) ? { key, at: now } : null;
+  onReplayLastMap() {
+    this.activeRun = null;
+    this.scoreCandidate = null;
+    this.pendingMap = null;
+    this.suppressRoomReturn = this.baseline?.ipc === 4 || this.presentation?.ipc === 4;
   }
 
   rebase(state, frame, now) {
-    const presentation = this.presentation;
     const sourceRoom = this.sourceRoom;
+    const presentation = this.presentation;
     this.reset();
     this.sourceRoom = sourceRoom;
-    if (!state.paused && !state.incident && state.auto.scenes && presentation?.sessionId === state.id &&
-      presentation.left === state.auto.left && presentation.right === state.auto.right &&
-      frame?.tourney?.teams.left === state.auto.left && frame.tourney.teams.right === state.auto.right) this.presentation = presentation;
-    if (!state.paused && !state.incident && validRoom(state, frame)) {
-      // Seed only the observation position, never an endRun or a Playing edge.
-      // This consumes the known pre-command snapshot so the next new map is not
-      // accidentally swallowed as the first baseline after incident handling.
-      this.baseline = { mapId: frame.beatmap.id, ipc: frame.tourney.ipcState };
+    const room = frame?.tourney;
+    const mapId = frame?.beatmap?.id;
+    if (!state.paused && state.auto.scenes && presentation?.sessionId === state.id &&
+        presentation.left === state.auto.left && presentation.right === state.auto.right &&
+        room?.teams?.left === state.auto.left && room?.teams?.right === state.auto.right) {
+      this.presentation = presentation;
+    }
+    if (!state.paused && tosuRoomTeams(frame) && [0, 1, 2, 3, 4].includes(room?.ipcState) &&
+        Number.isSafeInteger(mapId) && mapId > 0) {
+      this.baseline = { mapId, ipc: room.ipcState };
+      this.readySeen = [1, 2].includes(room.ipcState);
       this.lastAt = now;
     }
-    this.observePreparedStart(state, frame, now);
   }
 
-  hold(state, reason) {
-    this.reset();
-    const round = currentRound(state);
-    if (!state.incident && ['playing', 'ranking'].includes(round?.status)) {
-      state = observedTransition(state, observation(state, 'hold', { reason }, round), `本图异常待核对：${reason}`, randomUUID());
-    }
-    return { state, note: reason };
-  }
-
-  ingest(state, frame, now = Date.now(), exScoreEvidence) {
+  ingest(state, frame, now = Date.now(), exScoreEvidence = null) {
+    // Pipeline 1: Room binding (always syncs tosu room teams, never holds/locks).
     const teams = tosuRoomTeams(frame);
-    const bindingChanged = teams && (state.auto.profile !== 'stable-tourney' || state.auto.left !== teams.left || state.auto.right !== teams.right);
-    const namesChanged = teams && (state.match.teams.a.name !== teams.left || state.match.teams.b.name !== teams.right);
-    if (teams && (bindingChanged || namesChanged)) {
-      // Room sides own both connection identity and the displayed team names.
-      // A display-only name refresh must not reset an observed game's finish.
-      const changedRoom = this.sourceRoom && (this.sourceRoom.left !== teams.left || this.sourceRoom.right !== teams.right);
-      if (changedRoom) state = this.hold(state, 'tosu 房间已变化，原局观战连续性中断；新房间队名已自动读取').state;
-      state = observedTransition(state, observation(state, 'bind-room', teams), `自动读取 tosu 房间与播出队名：${teams.left} / ${teams.right}`, randomUUID(), { undo: false });
-      if (bindingChanged) {
-        const initialPick = this.initialPick;
-        this.reset();
-        if (!changedRoom) this.initialPick = initialPick;
+    if (teams) {
+      const bindingChanged = state.auto.profile !== 'stable-tourney' ||
+        state.auto.left !== teams.left || state.auto.right !== teams.right;
+      const namesChanged = state.match.teams.a.name !== teams.left || state.match.teams.b.name !== teams.right;
+      const changedRoom = Boolean(this.sourceRoom && (this.sourceRoom.left !== teams.left || this.sourceRoom.right !== teams.right));
+      if (bindingChanged || namesChanged) {
+        state = observedTransition(
+          state,
+          observation(state, 'bind-room', teams),
+          `自动读取 tosu 房间与播出队名：${teams.left} / ${teams.right}`,
+          randomUUID(),
+          { undo: false },
+        );
+        if (bindingChanged) {
+          const initialPick = this.initialPick;
+          this.reset();
+          if (!changedRoom) this.initialPick = initialPick;
+        }
       }
     }
     this.sourceRoom = teams;
-    // Presentation can join a live room mid-map. It never creates a round,
-    // seeds an observed run or supplies evidence for result recording.
-    const previous = this.presentation;
-    const result = this.ingestProgress(state, frame, now, exScoreEvidence);
-    const config = result.state.auto;
-    const room = frame?.tourney;
-    const bound = config.scenes && tosuRoomTeams(frame) && config.profile === 'stable-tourney' && config.left && config.right &&
-      room?.teams.left === config.left && room.teams.right === config.right && [0, 1, 2, 3, 4].includes(room.ipcState);
-    const mapId = frame?.beatmap?.id;
-    this.presentation = bound ? { ipc: room.ipcState, mapId, sessionId: result.state.id, left: config.left, right: config.right } : null;
-    const playingEvent = bound && room.ipcState === 3 && (!previous || previous.ipc !== 3 || previous.mapId !== mapId);
-    const round = currentRound(result.state);
-    // Keep the next Pick on air when the previous map briefly reports Playing.
-    // A prepared retry of that map still follows its own Playing event.
-    const waitingForMap = result.state.phase === 'bp' && (result.state.action?.kind === 'pick' ||
-      round?.status === 'prepared' && entryOf(result.state, round.entryId)?.beatmapId !== mapId);
-    const finishedMap = playingEvent && waitingForMap && mapId > 0 && result.state.rounds.some(attempt =>
-      ['ranking', 'recorded'].includes(attempt.status) && entryOf(result.state, attempt.entryId)?.beatmapId === mapId);
-    if (playingEvent && !finishedMap && !result.state.warmup && !result.state.paused && !result.state.incident && result.state.phase !== 'winner' && !seriesComplete(result.state) &&
-      (result.state.scene !== 'playing' || result.state.sceneOverride)) {
-      result.state = observedTransition(result.state, observation(result.state, 'scene', { scene: 'playing' }), '房间正在 Playing：自动跟随播出画面（不补建本局或计胜）', randomUUID(), { undo: false });
-    }
-    const rankingExit = bound && previous?.ipc === 4 && [1, 2].includes(room.ipcState) &&
-      previous.sessionId === result.state.id && previous.left === config.left && previous.right === config.right;
-    if (rankingExit && !result.state.warmup && !result.state.paused && result.state.phase !== 'winner' && !seriesComplete(result.state) &&
-      (!round || ['prepared', 'ranking', 'recorded'].includes(round.status)) &&
-      (result.state.scene !== 'mappool' || result.state.sceneOverride)) {
-      // Returning to the room is a presentation event, even without a new map.
-      // Keep pending results/incidents intact; this never advances BP or awards.
-      result.state = observedTransition(result.state, observation(result.state, 'room-return', {}, round), 'tosu 离开 Ranking 返回房间：自动回到图池（保留本局赛果）', randomUUID(), { undo: false });
-      if (!result.state.incident) result.note = '已返回房间，自动回到图池；尚未记录的本局赛果保留';
-    }
-    if (bound && room.ipcState === 3 && !result.state.paused && !result.state.incident && !round) {
-      result.note = '正在接收 Playing 实时队分；尚无本局记录，仅展示，不自动记胜';
-      if (result.state.sceneOverride) result.note = `保持所选画面，实时队分继续更新。${result.note}`;
-    }
-    return result;
-  }
 
-  ingestProgress(state, frame, now, exScoreEvidence) {
-    const config = state.auto;
-    if (currentRound(state)?.identityUnresolved) {
-      this.reset(); return { state, note: '旧比赛记录关联不明确，请人工处理该图；实时画面继续跟随' };
+    if (!teams) {
+      return { state, note: '等待 tosu 提供赛事房间队名；收到后自动跟随，无需手动填写' };
     }
-    if (state.incident) {
-      this.reset(); return { state, note: '本图异常待处理：自动推进与计胜已挂起；恢复观战不等于确认重赛' };
-    }
-    if (state.paused || !(config.bp || config.scenes || config.results)) {
-      this.reset(); return { state, note: state.paused ? '明确暂停中，结束暂停后自动建立基线' : '自动跟随已明确关闭' };
-    }
-    if (!tosuRoomTeams(frame)) {
-      return this.hold(state, '等待 tosu 提供赛事房间队名；收到后自动跟随，无需手动填写');
-    }
-    const room = frame?.tourney;
-    const mapId = frame?.beatmap?.id;
-    this.observePreparedStart(state, frame, now);
-    const valid = validRoom(state, frame);
-    if (!valid) {
-      const preparedStart = this.preparedStart;
-      const initialPick = this.initialPick;
-      const held = this.hold(state, '房间或观战客户端资料不完整，不能据此判断 abort、选手掉线或 Panic');
-      // Loading can temporarily clear player IDs after a known ready room.
-      // Keep only that prepared start intent, never a previous run or finish.
-      if (preparedStart?.key === preparedContext(held.state, frame)) this.preparedStart = preparedStart;
-      if ([0, 1, 2].includes(room?.ipcState)) this.initialPick = initialPick;
-      return held;
-    }
-    const ipc = room.ipcState;
-    if (this.lastAt !== null && (now - this.lastAt > 5000 || now < this.lastAt)) return this.hold(state, '观战数据连续性中断，请核对比赛是否仍在进行');
-    this.lastAt = now;
-    const counted = currentRound(state);
-    const calculation = competitionScore(state, frame, exScoreEvidence);
-    const fixedEx = calculation.rule === 'ex-slots';
-    const totals = calculation.totalScore;
-    // osu!tourney hides and clears aggregate scores after showing results,
-    // while its clients still retain the verified final scores and IPC stays 4.
-    const clients = room.players.filter(p => p.osuId > 0);
-    const confirmed = this.confirmedPlayers?.roundId === counted?.id ? this.confirmedPlayers : null;
-    const sameClients = !fixedEx && confirmed?.scores && clients.length === confirmed.scores.size &&
-      clients.every(p => confirmed.scores.has(`${p.side}:${p.osuId}`));
-    // Resetting a client to zero is display cleanup. A changed positive score
-    // from the same confirmed clients is new evidence, even if totals are hidden.
-    const changedClientScore = sameClients && clients.some(p => Number.isSafeInteger(p.score) && p.score > 0 &&
-      p.score !== confirmed.scores.get(`${p.side}:${p.osuId}`));
-    const clearedDisplay = !fixedEx && counted?.finalScore && room.scoreVisible === false &&
-      room.totalScore.left === 0 && room.totalScore.right === 0 && !changedClientScore;
-    if (confirmed && !clearedDisplay && ipc === 4 && counted?.status === 'recorded' && counted.resultSource === 'tosu' && !counted.autoProtected &&
-      entryOf(state, counted.entryId)?.beatmapId === mapId &&
-      (!fixedEx && confirmed.totalScore && (room.totalScore.left !== confirmed.totalScore.left || room.totalScore.right !== confirmed.totalScore.right) ||
-        totals.left !== null && totals.right !== null && (totals.left !== counted.finalScore?.a || totals.right !== counted.finalScore?.b))) {
-      const next = observedTransition(state, observation(state, 'review-result', { reason: '自动计胜后成绩仍有变化，请人工核对胜方' }, counted), '成绩仍在变化：撤回本局自动计胜，等待人工核对', randomUUID());
+    if (state.paused) {
       this.reset();
-      return { state: next, note: '成绩仍在变化，暂不加分。全部结束后请选择正确胜方' };
+      this.sourceRoom = teams;
+      return { state, note: '明确暂停中，结束暂停后自动建立基线' };
     }
+
+    const config = state.auto;
+    if (!(config.bp || config.scenes || config.results)) {
+      this.reset();
+      this.sourceRoom = teams;
+      return { state, note: '自动跟随已明确关闭' };
+    }
+
+    const room = frame?.tourney;
+    const ipc = room?.ipcState;
+    const mapId = frame?.beatmap?.id;
+    const validIpc = [0, 1, 2, 3, 4].includes(ipc);
+    const validMap = Number.isSafeInteger(mapId) && mapId > 0;
+    const bound = config.profile === 'stable-tourney' && config.left && config.right &&
+      room?.teams?.left === config.left && room?.teams?.right === config.right && validIpc;
+
+    if (!bound || !validMap) {
+      return { state, note: '等待完整房间与谱面信号' };
+    }
+
+    if (this.lastAt !== null && (now - this.lastAt > 5000 || now < this.lastAt)) {
+      this.reset();
+      this.sourceRoom = teams;
+    }
+    this.lastAt = now;
+
     if (this.initialPick && ipc !== 0) {
       const intent = this.initialPick;
       this.initialPick = null;
-      // A newly confirmed Roll supplies the first Pick's owner even when the
-      // room selected its map earlier. Observe it afresh, never replay a saved
-      // action at startup or use Playing/Ranking as a selection event.
-      if (intent.sessionId === state.id && intent.actionId === state.action?.id &&
-        config.bp && [1, 2].includes(ipc) && state.action?.kind === 'pick' &&
-        !state.rounds.length && !state.bpHistory?.length) {
-        this.pending = { mapId, at: now, frames: 0, actionId: state.action.id, roundId: null, initial: true, eventId: randomUUID() };
+      if (intent.sessionId === state.id && config.bp && [1, 2].includes(ipc) &&
+          state.bpCursor?.current?.kind === 'pick' && !state.mapResults.length &&
+          !Object.keys(state.picks).length && !state.activePick) {
+        this.pendingMap = { mapId, at: now, frames: 0, eventId: randomUUID(), initial: true };
       }
     }
+
+    const previousPresentation = this.presentation;
+    this.presentation = { ipc, mapId, sessionId: state.id, left: config.left, right: config.right };
+
     if (!this.baseline) {
       this.baseline = { mapId, ipc };
-      if (ipc === 3 && this.preparedStart?.key === preparedContext(state, frame)) this.playEdge = mapId;
-      else if (!this.pending) return { state, note: '已建立房间基线，等待新的换图 / Playing 转换' };
-    }
-    const leaving = currentRound(state);
-    if (leaving?.status === 'playing' && this.observedRun === leaving.runId && this.ranking?.runId === leaving.runId &&
-      this.baseline.ipc === 4 && ([1, 2].includes(ipc) || ipc === 4 && mapId !== entryOf(state, leaving.entryId)?.beatmapId)) {
-      // A fast room return / next selection can follow a single Ranking frame.
-      // Release BP from the observed finish, without treating its transient
-      // scores (or the next map's scores) as a confirmed result.
-      state = observedTransition(state, observation(state, 'finish-attempt', {}, leaving), 'tosu 已离开本图 Ranking：开放下一 BP，原局成绩待核对', randomUUID());
-      this.observedRun = null; this.ranking = null; this.endRun = null;
-      this.scoreCandidate = null; this.runPlayers = null;
-    }
-    const active = currentRound(state);
-    if (['playing', 'ranking'].includes(active?.status) && (this.observedRun || this.endRun || this.ranking)) {
-      if (mapId !== entryOf(state, active.entryId)?.beatmapId && active.status === 'playing') return this.hold(state, '本局尚未正常结算但房间谱面已变化，请核对 abort 或重赛');
-      if (active.status === 'playing' && ![3, 4].includes(ipc)) return this.hold(state, '观战已离开 Playing，原因待核对；不能据此宣布本局结束或重赛');
-      const players = fixedEx ? null : playerKeys(room);
-      const rosterMissing = fixedEx ? exRosterMissing(room, exScoreEvidence) : this.runPlayers?.some(key => !players.includes(key));
-      if (rosterMissing) return this.hold(state, '本局观战选手或窗口缺失，请区分选手掉线与观战故障');
-    }
-    let next = state;
-    let note = this.notice || '自动跟随房间';
-    if (mapId !== this.baseline.mapId) {
-      this.baseline.mapId = mapId;
-      this.pending = { mapId, at: now, frames: 1, actionId: state.action?.id || null, roundId: currentRound(state)?.id || null, eventId: randomUUID() };
-      this.observedRun = null; this.ranking = null;
-      this.endRun = null; this.scoreCandidate = null;
-      this.notice = null;
-    } else if (this.pending) {
-      const pending = this.pending;
-      pending.frames++;
-      if (pending.initial && ![1, 2].includes(ipc)) {
-        this.pending = null;
-        note = '首图尚未确认选图就已离开准备状态，请核对本图';
-      } else if (now - pending.at >= config.mapDebounceMs && pending.frames >= 2) {
-        this.pending = null; // Consume even rejected events; a later BP action cannot reuse this snapshot.
-        const candidates = state.pool.filter(e => e.beatmapId === mapId);
-        const entry = candidates.length === 1 ? candidates[0] : null;
-        const round = currentRound(state);
-        const applicable = state.action?.id === pending.actionId || (!state.action && pending.actionId === null && round?.id === pending.roundId);
-        if (!entry) note = candidates.length > 1 ? '同一谱面对应多个槽位，请手动选择条目' : '房间谱面不在本场图池中';
-        else if (!applicable) note = '换图所属动作已结束，等待新的换图';
-        else if (!seriesComplete(state) && state.phase !== 'winner' && round?.status !== 'playing' &&
-          (state.phase === 'bp' || state.action || round?.status === 'prepared' || ['ranking', 'recorded'].includes(round?.status))) {
-          try {
-            if (config.bp && state.action) next = observedTransition(state, observation(state, 'confirm-bp', { entryId: entry.id }), `房间换图 ${entry.label} · 按当前动作跟随`, pending.eventId);
-            else if (round?.status === 'prepared') note = '本次 Pick 已确认；如需纠正，请手动修改选图';
-          } catch (error) {
-            if (!(error instanceof SessionRejection)) throw error;
-            note = error.message;
-          }
-        } else note = '当前阶段不应用自动 BP';
-        this.notice = note === '自动跟随房间' ? null : note;
-      } else note = '等待换图稳定';
+      this.readySeen = [1, 2].includes(ipc);
+      if (config.scenes && ipc === 3 && !state.warmup && !seriesComplete(state) && !state.winnerConfirmed &&
+          (state.scene !== 'playing' || state.sceneOverride)) {
+        state = observedTransition(
+          state,
+          observation(state, 'scene', { scene: 'playing' }),
+          '房间正在 Playing：自动跟随播出画面',
+          randomUUID(),
+          { undo: false },
+        );
+      }
+      if (!this.pendingMap) {
+        const baseNote = ipc === 3
+          ? '正在接收 Playing 实时队分；中途接入不补记胜负'
+          : '已建立房间基线，等待新的换图 / Playing 转换';
+        return { state, note: state.sceneOverride ? `保持所选画面，实时数据继续更新。${baseNote}` : baseNote };
+      }
     }
 
-    this.observePreparedStart(next, frame, now);
-    const round = currentRound(next);
-    const sameMap = round && entryOf(next, round.entryId)?.beatmapId === mapId;
-    if (ipc === 4 && sameMap) {
-      const scores = totals;
-      const signature = JSON.stringify(fixedEx ? [totals, calculation.players] : calculation);
-      if (!this.scoreCandidate || this.scoreCandidate.signature !== signature) {
-        this.scoreCandidate = { ...scores, calculation, signature, at: now, frames: 1 };
-      } else this.scoreCandidate.frames++;
-    } else { this.scoreCandidate = null; this.endRun = null; }
-    if (ipc === 3 && this.baseline.ipc !== 3) this.playEdge = mapId;
-    if (ipc !== 3) this.playEdge = null;
-    if (sameMap && !this.pending && next.phase !== 'winner') {
-      if (ipc === 3 && this.playEdge === mapId && round.status === 'prepared' && next.phase === 'bp' && !next.action && !seriesComplete(next)) {
-        next = observedTransition(next, observation(next, 'start-attempt', {}, round), 'tosu Playing → 本局开始', randomUUID());
-        this.observedRun = currentRound(next).runId;
-        this.runPlayers = fixedEx ? null : playerKeys(room);
-        this.playEdge = null;
-        this.preparedStart = null;
-      } else if (ipc === 3 && round.status === 'playing') {
-        // This also arms a manual start, but only on a continuous live Playing frame.
-        this.observedRun = round.runId;
-        if (!fixedEx) this.runPlayers ||= playerKeys(room);
-        this.ranking = null;
-      } else if (ipc === 4 && this.observedRun === round.runId && round.status === 'playing') {
-        if (this.baseline.ipc === 3) this.ranking = { at: now, frames: 0, runId: round.runId };
-        if (this.ranking?.runId === round.runId) {
-          this.ranking.frames++;
-          if (now - this.ranking.at >= config.rankingDebounceMs && this.ranking.frames >= 2) {
-            next = observedTransition(next, observation(next, 'finish-attempt', { scores: { a: totals.left, b: totals.right }, scoring: calculation }, round), 'tosu 连续 Playing → Ranking：保留 Playing 画面与总分', randomUUID());
-            this.endRun = { roundId: round.id, runId: round.runId };
-            this.observedRun = null; this.ranking = null;
+    const prevMapId = this.baseline.mapId;
+    const prevIpc = this.baseline.ipc;
+    let note = this.notice || '自动跟随房间';
+
+    // Map change detection & EX auto-clear when switching to a different beatmapId.
+    if (mapId !== prevMapId) {
+      this.baseline.mapId = mapId;
+      this.pendingMap = { mapId, at: now, frames: 1, eventId: randomUUID() };
+      this.notice = null;
+
+      const pickedEntry = state.activePick ? entryOf(state, state.activePick.entryId) : null;
+      const newEntry = poolEntryForFrame(state, frame);
+      if (state.ex.team !== null && (newEntry?.mod === 'TB' || !pickedEntry || pickedEntry.beatmapId !== mapId)) {
+        state = observedTransition(
+          state,
+          observation(state, 'clear-ex'),
+          '房间已切换谱面：自动关闭本图 EX',
+          randomUUID(),
+          { undo: false },
+        );
+      }
+
+      if (this.activeRun && this.activeRun.mapId !== mapId) {
+        this.activeRun = null;
+        this.scoreCandidate = null;
+      }
+    }
+
+    // Pipeline 3a: Leaving Ranking(4) -> Idle/Ready(1/2).
+    if (prevIpc === 4 && [1, 2].includes(ipc)) {
+      this.activeRun = null;
+      this.scoreCandidate = null;
+      if (this.suppressRoomReturn) {
+        this.suppressRoomReturn = false;
+      } else if (!state.warmup) {
+        const shouldAdvanceCursor = Boolean(!seriesComplete(state) && !state.winnerConfirmed &&
+          state.bpCursor && !state.bpCursor.current && !isTiebreakerScore(state));
+        const shouldSwitchScene = Boolean(!seriesComplete(state) && !state.winnerConfirmed &&
+          config.scenes && (state.scene !== 'mappool' || state.sceneOverride));
+        if (state.ex.team !== null || state.skipNextAutoAward || state.activePick !== null ||
+            shouldAdvanceCursor || shouldSwitchScene) {
+          state = observedTransition(
+            state,
+            observation(state, 'room-return'),
+            'tosu 离开 Ranking 返回房间：自动回到图池并重置当局状态',
+            randomUUID(),
+            { undo: false },
+          );
+          note = '已返回房间，自动回到图池';
+        }
+      }
+    }
+
+    // Pipeline 2: Auto BP & lobby pre-start Pick replacement (400ms debounce, >= 2 frames).
+    if (mapId === prevMapId && this.pendingMap) {
+      const pending = this.pendingMap;
+      pending.frames++;
+      if (pending.initial && ![1, 2].includes(ipc)) {
+        this.pendingMap = null;
+        note = '首图尚未确认选图就已离开准备状态';
+      } else if (now - pending.at >= config.mapDebounceMs && pending.frames >= 2) {
+        this.pendingMap = null;
+        if ([1, 2].includes(ipc) && config.bp && !state.warmup && !seriesComplete(state) && !state.winnerConfirmed) {
+          const matches = state.pool.filter(e => e.beatmapId === mapId);
+          const entry = matches.length === 1 ? matches[0] : null;
+          if (!entry) {
+            note = matches.length > 1 ? '同一谱面对应多个槽位，请手动选择条目' : '房间谱面不在本场图池中';
+          } else if (entry.mod === 'TB') {
+            note = '房间已切换至 TB 决胜图，等待开打';
+          } else if (state.activePick && !state.activePick.started && entry.id !== state.activePick.entryId) {
+            try {
+              state = observedTransition(
+                state,
+                observation(state, 'replace-pick', { entryId: entry.id }),
+                `准备期换图：自动替换 Pick 为 ${entry.label}`,
+                pending.eventId,
+              );
+              note = `准备期换图已自动替换为 ${entry.label}`;
+            } catch (error) {
+              if (!(error instanceof SessionRejection)) throw error;
+              note = error.message;
+            }
+          } else if (!state.activePick && state.bpCursor?.current) {
+            if (state.bpCursor.current.kind === 'pick' && isTiebreakerScore(state)) {
+              note = '已达决胜比分，停止普通 Pick 分配，等待 TB 开打';
+            } else {
+              try {
+                state = observedTransition(
+                  state,
+                  observation(state, 'confirm-bp', { entryId: entry.id }),
+                  `房间换图 ${entry.label} · 按 BP 顺位自动记录`,
+                  pending.eventId,
+                );
+              } catch (error) {
+                if (!(error instanceof SessionRejection)) throw error;
+                note = error.message;
+              }
+            }
           }
         }
-      } else if (ipc !== 3 && ipc !== 4) { this.observedRun = null; this.ranking = null; }
-    } else { this.observedRun = null; this.ranking = null; }
-    // Keep observing a known continuous finish if totals arrive after Ranking.
-    // A fresh connection at Ranking has no endRun and can never backfill a win.
-    const finished = currentRound(next);
-    const evidence = resultFacts(fixedEx ? { players: calculation.players, totalScore: totals } : room);
-    if (config.results && ipc === 4 && sameMap && this.endRun?.roundId === finished.id && this.endRun.runId === finished.runId && finished.status === 'ranking' && !['manual', 'retracted', 'series-correction'].includes(finished.resultSource)) {
-      const score = this.scoreCandidate;
-      const ready = score && score.frames >= 2 && now - score.at >= config.rankingDebounceMs &&
-        [score.left, score.right].every(n => Number.isSafeInteger(n) && n >= 0) && score.left !== score.right;
-      if (ready) {
-        next = observedTransition(next, observation(next, 'confirm-result', { scores: { left: score.left, right: score.right }, evidence, scoring: score.calculation }, finished),
-          `tosu 最终队分 ${score.left}:${score.right} · 自动加赢图`, randomUUID());
-        if (next.rounds.find(round => round.id === finished.id).status !== 'recorded') {
-          this.baseline.ipc = ipc;
-          return { state: next, note: '本图分数或赛制尚不满足自动计胜条件' };
-        }
-        this.confirmedPlayers = fixedEx ? { roundId: finished.id } : { roundId: finished.id, totalScore: { ...room.totalScore },
-          scores: new Map(clients.map(p => [`${p.side}:${p.osuId}`, p.score])) };
-        this.endRun = null;
-        note = '本局已按最终队分自动计胜；可撤回、修正胜方或人工校正系列分';
-        this.notice = note;
-      } else if (!ready) note = '成绩还未确认，暂不加分；请等待全部结束，必要时人工核对胜方';
+        this.notice = note === '自动跟随房间' ? null : note;
+      } else {
+        note = '等待换图稳定';
+      }
     }
+
+    // Pipeline 3b: Ready tracking, mid-game abort recovery, Run start, Playing scene follow.
+    if ([1, 2].includes(ipc)) {
+      if (this.activeRun && !this.activeRun.ranking && !this.activeRun.awardedResultId) {
+        // Mid-game abort (Playing -> Idle/Ready without Ranking): clear memory run, keep ex.team intact.
+        this.activeRun = null;
+        this.scoreCandidate = null;
+        note = '本局中途返回房间：已重置计时并保留 EX 与选图，重新开打即可继续';
+      }
+      this.readySeen = true;
+    } else if (ipc === 3) {
+      this.suppressRoomReturn = false;
+      if (!this.activeRun && this.readySeen && !state.warmup) {
+        this.activeRun = {
+          id: randomUUID(),
+          mapId,
+          startedAt: now,
+          exMode: state.match.mode,
+          ranking: null,
+          awardedResultId: null,
+          awardedFinalScore: null,
+          fixedEx: false,
+          confirmedPlayers: null,
+          retracted: false,
+        };
+        this.scoreCandidate = null;
+      } else if (this.activeRun && this.activeRun.mapId === mapId && this.activeRun.ranking) {
+        // Brief Ranking blip returned to Playing.
+        this.activeRun.ranking = null;
+        this.scoreCandidate = null;
+      }
+
+      const playingEvent = !previousPresentation || previousPresentation.ipc !== 3 || previousPresentation.mapId !== mapId;
+      const pickedEntry = state.activePick ? entryOf(state, state.activePick.entryId) : null;
+      const waitingOtherPick = Boolean(state.activePick && pickedEntry && pickedEntry.beatmapId !== mapId);
+      const alreadyFinished = waitingOtherPick && state.mapResults.some(r => r.beatmapId === mapId);
+      const needsMarkStarted = Boolean(state.activePick && !state.activePick.started &&
+        (!pickedEntry || pickedEntry.beatmapId === mapId));
+      const needsScene = Boolean(config.scenes && playingEvent && !alreadyFinished &&
+        !state.warmup && !seriesComplete(state) && !state.winnerConfirmed &&
+        (state.scene !== 'playing' || state.sceneOverride));
+
+      if ((needsMarkStarted && !alreadyFinished && !state.warmup) || needsScene) {
+        state = observedTransition(
+          state,
+          observation(state, 'start-play', { beatmapId: mapId }),
+          'tosu 进入 Playing：自动切换比赛画面',
+          randomUUID(),
+          { undo: false },
+        );
+      }
+    } else if (ipc === 4 && !this.activeRun) {
+      this.readySeen = false;
+    }
+
+    // Pipeline 4: Auto Result Awarding & post-award late score-change auto-retraction.
+    if (ipc === 4 && this.activeRun && this.activeRun.mapId === mapId) {
+      const calculation = competitionScore(state, frame, exScoreEvidence, undefined, this.activeRun.exMode, this.activeRun.id);
+      const fixedEx = calculation.rule === 'ex-slots';
+      const totals = calculation.totalScore;
+      const clients = (room.players || []).filter(p => p.osuId > 0);
+
+      if (this.activeRun.awardedResultId) {
+        const awarded = state.mapResults.find(r => r.id === this.activeRun.awardedResultId);
+        if (awarded && awarded.source === 'tosu') {
+          const confirmed = this.activeRun.confirmedPlayers;
+          const sameClients = !this.activeRun.fixedEx && confirmed?.scores &&
+            clients.length === confirmed.scores.size &&
+            clients.every(p => confirmed.scores.has(`${p.side}:${p.osuId}`));
+          const changedClientScore = sameClients && clients.some(p =>
+            Number.isSafeInteger(p.score) && p.score > 0 &&
+            p.score !== confirmed.scores.get(`${p.side}:${p.osuId}`),
+          );
+          const clearedDisplay = !this.activeRun.fixedEx && room.scoreVisible === false &&
+            room.totalScore.left === 0 && room.totalScore.right === 0 && !changedClientScore;
+          const changedTotals = !clearedDisplay && (
+            (!this.activeRun.fixedEx && confirmed?.totalScore &&
+              (room.totalScore.left !== confirmed.totalScore.left || room.totalScore.right !== confirmed.totalScore.right) &&
+              (room.totalScore.left > 0 || room.totalScore.right > 0)) ||
+            changedClientScore ||
+            (totals.left !== null && totals.right !== null &&
+              (totals.left !== awarded.finalScore?.a || totals.right !== awarded.finalScore?.b))
+          );
+
+          if (changedTotals) {
+            state = observedTransition(
+              state,
+              observation(state, 'retract-auto-result', { resultId: awarded.id }),
+              '自动计胜后成绩仍有变化：已自动撤回本次计胜与 EX 扣除（不阻塞流程）',
+              randomUUID(),
+            );
+            this.activeRun.awardedResultId = null;
+            this.activeRun.retracted = true;
+            note = '成绩仍在变化，已自动撤回本次计胜，请核对后手动记胜';
+            this.notice = note;
+          }
+        }
+      } else if (!this.activeRun.retracted) {
+        if (!this.activeRun.ranking && prevIpc === 3) {
+          this.activeRun.ranking = { at: now, frames: 0 };
+        }
+        if (this.activeRun.ranking) {
+          this.activeRun.ranking.frames++;
+          const signature = JSON.stringify(fixedEx ? [totals, calculation.players] : calculation);
+          if (!this.scoreCandidate || this.scoreCandidate.signature !== signature) {
+            this.scoreCandidate = { left: totals.left, right: totals.right, calculation, signature, at: now, frames: 1 };
+          } else {
+            this.scoreCandidate.frames++;
+          }
+
+          if (config.results && !state.warmup && !state.paused && !seriesComplete(state) &&
+              !state.winnerConfirmed && !state.skipNextAutoAward) {
+            const rankingStable = this.activeRun.ranking.frames >= 2 &&
+              now - this.activeRun.ranking.at >= config.rankingDebounceMs;
+            const scoreStable = this.scoreCandidate.frames >= 2 &&
+              now - this.scoreCandidate.at >= config.rankingDebounceMs;
+            const validScores = [this.scoreCandidate.left, this.scoreCandidate.right].every(n => Number.isSafeInteger(n) && n >= 0) &&
+              this.scoreCandidate.left !== this.scoreCandidate.right;
+
+            if (rankingStable && scoreStable && validScores) {
+              let matchedEntry = null;
+              let poolOk = true;
+              if (state.pool.length > 0) {
+                matchedEntry = poolEntryForFrame(state, frame);
+                if (!matchedEntry) {
+                  poolOk = false;
+                  const count = state.pool.filter(e => e.beatmapId === mapId).length;
+                  note = count > 1
+                    ? '同一谱面对应多个图池条目，跳过自动计胜'
+                    : '房间谱面不在本场图池中，跳过自动计胜（防漏开热身误加分）';
+                }
+              }
+
+              const evidence = resultFacts(fixedEx ? { players: calculation.players, totalScore: totals } : room);
+              if (poolOk && automaticResultEligible(state, evidence)) {
+                const payload = {
+                  entryId: matchedEntry?.id ?? null,
+                  beatmapId: mapId,
+                  mod: matchedEntry?.mod ?? null,
+                  label: matchedEntry?.label || frame.beatmap?.title || `谱面 ${mapId}`,
+                  title: matchedEntry?.title || frame.beatmap?.title || '',
+                  scores: { left: this.scoreCandidate.left, right: this.scoreCandidate.right },
+                  evidence,
+                  scoring: this.scoreCandidate.calculation,
+                };
+                const next = observedTransition(
+                  state,
+                  observation(state, 'confirm-result', payload),
+                  `tosu 最终队分 ${payload.scores.left}:${payload.scores.right} · 自动计胜`,
+                  randomUUID(),
+                );
+                if (next !== state) {
+                  state = next;
+                  const savedResult = matchedEntry
+                    ? state.mapResults.find(r => r.entryId === matchedEntry.id)
+                    : state.mapResults.at(-1);
+                  this.activeRun.awardedResultId = savedResult?.id ?? null;
+                  this.activeRun.awardedFinalScore = savedResult?.finalScore ?? null;
+                  this.activeRun.fixedEx = fixedEx;
+                  this.activeRun.confirmedPlayers = fixedEx
+                    ? { scores: new Map(calculation.players.map(p => [`${p.side}:${p.osuId}`, p.rawScore])) }
+                    : { totalScore: { ...room.totalScore }, scores: new Map(clients.map(p => [`${p.side}:${p.osuId}`, p.score])) };
+                  note = '本局已按最终队分自动计胜；可撤回、修改胜方或调整系列分';
+                  this.notice = note;
+                }
+              } else if (poolOk) {
+                note = '本图分数或赛制尚不满足自动计胜条件';
+              }
+            } else {
+              note = '成绩还未确认，暂不加分；请等待全部结束，必要时人工核对胜方';
+            }
+          }
+        }
+      }
+    } else if (ipc !== 4) {
+      this.scoreCandidate = null;
+    }
+
     this.baseline.ipc = ipc;
-    if (next.sceneOverride) note = `${config.scenes ? '画面人工覆盖中，下一次有效换图 / 比赛开始 / 结算时自动接回。' : '自动选画面已关闭，保持人工画面；比赛数据跟随继续。'}${note}`;
-    return { state: next, note };
+    if (state.sceneOverride) {
+      note = `${config.scenes ? '画面人工覆盖中，下一次有效换图 / 比赛开始 / 结算时自动接回。' : '自动选画面已关闭，保持人工画面；比赛数据跟随继续。'}${note}`;
+    }
+    return { state, note };
   }
 }

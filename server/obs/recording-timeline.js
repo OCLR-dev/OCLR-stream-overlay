@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tosuRoomTeams } from '../../src/tosu.js';
-import { currentRound, entryOf } from '../session/model.js';
+import { entryOf } from '../session/model.js';
 import { ObsError } from './socket.js';
 
 const readError = '读不到本场录像打点，请检查本机存储。';
@@ -12,8 +12,23 @@ function roomFrame(tosu) {
   const data = tosu?.data;
   const teams = tosuRoomTeams(data);
   if (tosu?.status !== 'live' || !teams || !Number.isSafeInteger(data.beatmap?.id) || data.beatmap.id <= 0) return null;
-  return { key: JSON.stringify([teams.left, teams.right, data.beatmap.id]), mapId: data.beatmap.id,
-    title: data.beatmap.title || String(data.beatmap.id), ipc: data.tourney.ipcState, at: Date.parse(tosu.updatedAt) };
+  return {
+    key: JSON.stringify([teams.left, teams.right, data.beatmap.id]),
+    mapId: data.beatmap.id,
+    title: data.beatmap.title || String(data.beatmap.id),
+    ipc: data.tourney.ipcState,
+    at: Date.parse(tosu.updatedAt),
+  };
+}
+
+function matchPoolEntry(session, mapId) {
+  if (!Number.isSafeInteger(mapId) || mapId <= 0) return null;
+  if (session.activePick) {
+    const picked = entryOf(session, session.activePick.entryId);
+    if (picked?.beatmapId === mapId) return picked;
+  }
+  const matches = (session.pool || []).filter(map => map.beatmapId === mapId);
+  return matches.length === 1 ? matches[0] : null;
 }
 
 function timecode(duration) {
@@ -37,42 +52,50 @@ export class RecordingTimeline {
 
   observe(session, tosu) {
     const room = roomFrame(tosu);
-    const round = currentRound(session);
-    const entry = entryOf(session, round?.entryId);
-    const roomEntries = room ? session.pool.filter(map => map.beatmapId === room.mapId) : [];
-    const roomLabel = roomEntries.length === 1 ? roomEntries[0].label || room.title : room?.title;
+    const matchedEntry = room ? matchPoolEntry(session, room.mapId) : null;
+    const roomLabel = matchedEntry ? (matchedEntry.label || matchedEntry.title || room.title) : room?.title;
+    const activePickEntry = session.activePick ? entryOf(session, session.activePick.entryId) : null;
 
     if (session.id !== this.match?.id) {
-      const match = { id: session.id, version: session.version, groups: [], attempts: new Set(),
-        results: new Set(), room: null, error: '', loading: !!this.directory };
+      const match = {
+        id: session.id,
+        version: session.version,
+        groups: [],
+        startedMaps: new Set(),
+        results: new Set(),
+        room: null,
+        error: '',
+        loading: !!this.directory,
+      };
       this.match = match;
       if (this.directory) {
         match.file = join(this.directory, encodeURIComponent(session.id) + '.json');
         void this.queue(() => this.load(match));
       }
     }
+
     const match = this.match;
     const previous = match.room;
-    const continuous = previous && room && previous.key === room.key && room.at >= previous.at && room.at - previous.at <= 5000;
-    // Loading can occur between Ready and Playing. Carry the observed Ready through it.
-    match.room = room && { ...room, ready: [1, 2].includes(room.ipc) || (room.ipc === 0 && continuous && previous.ready),
-      unassigned: room.ipc === 3 && continuous && previous.unassigned };
-    match.mapLabel = room?.ipc === 3 && room.mapId !== entry?.beatmapId ? roomLabel
-      : round?.status !== 'void' && entry ? entry.label || entry.title : roomLabel;
+    const continuous = previous && room && previous.key === room.key &&
+      room.at >= previous.at && room.at - previous.at <= 5000;
+    // Loading(0) can occur between Ready(1/2) and Playing(3). Carry Ready through it.
+    match.room = room && {
+      ...room,
+      ready: [1, 2].includes(room.ipc) || (room.ipc === 0 && continuous && previous.ready),
+    };
+    match.mapLabel = room?.ipc === 3
+      ? roomLabel
+      : (activePickEntry ? (activePickEntry.label || activePickEntry.title) : roomLabel);
 
-    const attempt = ['prepared', 'playing'].includes(round?.status) && room && room.mapId === entry?.beatmapId ? round : null;
-    if (match.room?.unassigned && attempt?.status === 'playing' && !attempt.replayOf) {
-      match.attempts.add(attempt.id);
-      match.room.unassigned = false;
-    }
     if (room?.ipc === 3 && continuous && previous.ready) {
-      match.room.unassigned = !attempt;
-      if (!attempt || !match.attempts.has(attempt.id)) {
-        if (attempt) match.attempts.add(attempt.id);
-        const id = attempt?.runId ? `run:${attempt.runId}` : attempt ? `attempt:${attempt.id}` : `room:${crypto.randomUUID()}`;
-        const map = attempt ? entry.label || entry.title || roomLabel : roomLabel;
-        this.auto(match, id, `${map} ${attempt?.replayOf ? '重赛开打' : '开打'}`, attempt?.id);
-      }
+      const mapKey = matchedEntry ? `entry:${matchedEntry.id}` : `map:${room.mapId}`;
+      const results = session.mapResults || [];
+      const isReplay = match.startedMaps.has(mapKey) ||
+        (matchedEntry && results.some(r => r.entryId === matchedEntry.id)) ||
+        results.some(r => r.beatmapId === room.mapId);
+      match.startedMaps.add(mapKey);
+      const id = `start:${room.mapId}:${room.at}:${crypto.randomUUID()}`;
+      this.auto(match, id, `${roomLabel} ${isReplay ? '重赛开打' : '开打'}`);
     }
 
     if (session.version !== match.version) {
@@ -102,10 +125,14 @@ export class RecordingTimeline {
         match.loadFailed = true;
         match.error = readError;
       }
-    } finally { match.loading = false; }
+    } finally {
+      match.loading = false;
+    }
   }
 
-  auto(match, id, label, attemptId) { void this.mark(match, id, label, attemptId).catch(() => {}); }
+  auto(match, id, label) {
+    void this.mark(match, id, label).catch(() => {});
+  }
 
   manual(matchId) {
     const match = this.match;
@@ -114,7 +141,7 @@ export class RecordingTimeline {
     return this.mark(match, `manual:${crypto.randomUUID()}`, label);
   }
 
-  mark(match, id, label, attemptId) {
+  mark(match, id, label) {
     // Request at the event, before waiting for another marker to finish writing.
     const stamp = this.timestamp().catch(() => new ObsError(timecodeError));
     return this.queue(async () => {
@@ -125,14 +152,14 @@ export class RecordingTimeline {
         throw time;
       }
       if (match.loadFailed) throw new ObsError(readError);
-      if (match.groups.some(group => group.markers.some(marker => marker.id === id || (attemptId && marker.attemptId === attemptId)))) return false;
+      if (match.groups.some(group => group.markers.some(marker => marker.id === id))) return false;
       const groups = structuredClone(match.groups);
       let group = groups.find(item => item.id === time.group.id);
       if (!group) {
         group = { id: time.group.id, rejoined: time.group.reconnected || (time.group.attached && groups.length > 0), markers: [] };
         groups.push(group);
       }
-      group.markers.push({ id, duration: time.duration, label, ...(attemptId && { attemptId }) });
+      group.markers.push({ id, duration: time.duration, label });
       try {
         if (match.file) {
           await mkdir(dirname(match.file), { recursive: true, mode: 0o700 });
@@ -155,11 +182,15 @@ export class RecordingTimeline {
 
   snapshot() {
     const match = this.match;
-    return { matchId: match?.id ?? null, loading: !!match?.loading, error: match?.error ?? '',
+    return {
+      matchId: match?.id ?? null,
+      loading: !!match?.loading,
+      error: match?.error ?? '',
       groups: match?.groups.map((group, index) => ({
         title: `录像 ${index + 1}${group.rejoined ? ' · 重新接入' : ''}`,
         markers: [...group.markers].sort((a, b) => a.duration - b.duration)
           .map(marker => ({ id: marker.id, time: timecode(marker.duration), label: marker.label })),
-      })) ?? [] };
+      })) ?? [],
+    };
   }
 }

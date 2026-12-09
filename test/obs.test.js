@@ -616,11 +616,11 @@ test('a foreign source with the old name cannot be taken over while rebuilding d
 test('actual match commands drive Program independently of Preview, scene displays, wins and EX counts', async t => {
   const { obs, studio, store, act } = await setup(t);
   await act('setting', { field: 'pool', value: [{ id: 'nm', mod: 'NM', label: 'NM1', beatmapId: 101 }, { id: 'tb', mod: 'TB', label: 'TB', beatmapId: 102 }] });
-  await act('prepare-round', { entryId: 'nm', pickedBy: 'a' });
+  await act('apply-pool-action', { entryId: 'nm', action: 'pick', team: 'a' });
   await ready(obs); await obs.command({ action: 'create' }); await obs.command({ action: 'return' });
   current(studio, regular, 'A1').sceneItemLocked = false;
   const lockCount = studio.log.filter(r => r.type === 'SetSceneItemLocked').length;
-  const setEx = async team => { await act('ex', { team, remaining: { a: 2, b: 2 } }); await obs.tail; };
+  const setEx = async team => { await act('set-ex', { team, remaining: { a: 2, b: 2 } }); await obs.tail; };
   await setEx('a'); await act('undo'); await obs.tail;
   await setEx('a'); await setEx('b');
   await act('display', { scene: 'playing' }); await obs.tail;
@@ -632,9 +632,11 @@ test('actual match commands drive Program independently of Preview, scene displa
   assert.equal(current(studio, ex, 'A1').sceneItemLocked, true);
   assert.equal(studio.preview, '预览');
   assert.deepEqual(store.snapshot().session.series, { a: 0, b: 0 }); assert.deepEqual(store.state.ex.remaining, { a: 2, b: 2 });
-  await act('set-series', { a: 5, b: 5, reason: '已核对' });
-  await act('void-round', { reason: '已核对' }); await obs.tail;
-  await act('prepare-round', { entryId: 'tb', tiebreaker: true }); await obs.tail;
+  await act('set-series', { a: 5, b: 5 });
+  await act('apply-pool-action', { entryId: 'nm', action: 'clear' });
+  // Live room switches to TB -> EX auto-clears and OBS switches back to regular 8-slot layout
+  await store.frame({ beatmap: { id: 102 }, tourney: { ipcState: 1, teams: { left: 'L', right: 'R' }, totalScore: { left: 0, right: 0 }, players: [] } });
+  await obs.tail;
   assert.equal(obs.snapshot().target, 'regular'); assert.equal(studio.program, regular);
   assert.deepEqual(store.snapshot().session.series, { a: 5, b: 5 });
   studio.cut('休息'); store.emit(); await obs.tail;
@@ -819,7 +821,7 @@ test('Program screenshot names its scene and drops old captures after returning 
 });
 
 const markers = obs => obs.recording.snapshot().groups.flatMap(group => group.markers.map(m => [m.time, m.label]));
-const prepare = act => act('prepare-round', { entryId: 'hd2', pickedBy: 'a' });
+const prepare = act => act('apply-pool-action', { entryId: 'hd2', action: 'pick', team: 'a' });
 const practicePool = [{ id: 'hd2', beatmapId: 102, label: 'HD2', mod: 'HD' }];
 const practiceSetup = act => act('setup', { title: '录像测试', stage: 'group', mode: '4v4', source: '4x3', pool: practicePool,
   teams: { a: { name: '左队待设置', roster: [] }, b: { name: '右队待设置', roster: [] } } });
@@ -835,13 +837,12 @@ test('recording uses OBS time for actual starts, replay and confirmation with th
   const { obs, store, studio, act } = await setup(t, { store: new SessionStore({ file }) });
   const matchId = store.state.id;
   await practiceSetup(act);
-  await act('bp');
+  await act('display', { scene: 'mappool' });
   await prepare(act);
   studio.record = { outputActive: true, outputPaused: false, outputDuration: 150000 };
   await ready(obs);
   await practiceFrame(store, 1);
   await act('display', { scene: 'playing' });
-  await act('start');
   await obs.recording.tail;
   assert.deepEqual(markers(obs), []);
   studio.record.outputDuration = 198421;
@@ -852,23 +853,16 @@ test('recording uses OBS time for actual starts, replay and confirmation with th
   studio.record.outputDuration = 342300;
   await obs.command({ action: 'mark-recording', matchId });
 
-  await act('referee-replay', { reason: '裁判要求重赛' });
-  await obs.recording.tail;
-  assert.equal(markers(obs).length, 2);
+  // Same map returns to Ready and starts again -> automatically labeled 重赛开打!
   await practiceFrame(store, 1);
   studio.record.outputDuration = 426897;
   await practiceFrame(store, 3);
-  const originalRun = store.state.rounds.at(-1).runId;
   store.emit();
   await obs.recording.tail;
-  assert.equal(store.state.rounds.at(-1).runId, originalRun);
   assert.deepEqual(markers(obs).at(-1), ['00:07:06', 'HD2 重赛开打']);
 
-  await act('set-series', { a: 6, b: 4, reason: '核对比分' });
+  await act('set-series', { a: 6, b: 4 });
   await act('display', { scene: 'victory' });
-  await act('winner-soon', { team: 'a' });
-  await act('cancel-winner');
-  await store.confirmWinnerNow();
   assert.equal(markers(obs).length, 3);
 
   studio.recording('PAUSED', 2900000);
@@ -906,7 +900,7 @@ test('recording uses OBS time for actual starts, replay and confirmation with th
   assert.equal(JSON.parse(await readFile(join(dir, 'recording-timelines', matchId + '.json'))).groups.length, 3);
 });
 
-test('a newly observed room start and its later recorded run share a single marker', async t => {
+test('a newly observed room start via Ready -> Loading -> Playing writes a single marker without requiring a Pick', async t => {
   const { obs, store, studio, act } = await setup(t);
   await practiceSetup(act);
   studio.recording('STARTED', 10000);
@@ -924,26 +918,21 @@ test('a newly observed room start and its later recorded run share a single mark
   await frame(0);
   await frame(3);
   await frame(3);
-  await act('bp');
+  await act('display', { scene: 'mappool' });
   await prepare(act);
-  await act('start');
   await obs.recording.tail;
   assert.deepEqual(markers(obs), [['00:00:10', 'HD2 开打']]);
 });
 
-test('Winner markers follow committed manual, deadline and exhibition draw events', async t => {
+test('Winner markers follow committed manual and exhibition draw WinnerConfirmed events', async t => {
   const first = await setup(t);
   await ready(first.obs);
   first.studio.recording('STARTED', 3260333);
-  await first.act('set-series', { a: 6, b: 4, reason: '核对比分' });
+  await first.act('set-series', { a: 6, b: 4 });
   await first.act('display', { scene: 'victory' });
-  await first.act('winner-soon', { team: 'a' });
-  await first.act('cancel-winner');
   await first.obs.recording.tail;
   assert.deepEqual(markers(first.obs), []);
-  await first.act('winner-soon', { team: 'a' });
-  first.store.state.winnerPending.endsAt = Date.now() - 1;
-  await first.store.confirmWinnerNow();
+  await first.act('winner', { team: 'a' });
   await first.act('winner', { team: 'a' });
   await first.obs.recording.tail;
   assert.deepEqual(markers(first.obs), [['00:54:20', 'Winner · 左队待设置 6–4']]);
@@ -954,7 +943,7 @@ test('Winner markers follow committed manual, deadline and exhibition draw event
     teams: { a: { name: '红', roster: [] }, b: { name: '蓝', roster: [] } },
     exhibition: { roundName: '表演赛', series: { type: 'fixed_maps', count: 4, allowDraw: true }, tiedMapPolicy: 'count_as_draw', autoResults: false },
   });
-  await draw.act('set-series', { a: 2, b: 2, reason: '核对比分' });
+  await draw.act('set-series', { a: 2, b: 2 });
   await ready(draw.obs);
   draw.studio.recording('STARTED', 30215);
   await draw.act('display', { scene: 'victory' });
@@ -967,7 +956,7 @@ test('a delayed time read never labels a later recording or prevents continuing 
   const { obs, store, studio, act } = await setup(t);
   await ready(obs);
   await practiceSetup(act);
-  await act('bp');
+  await act('display', { scene: 'mappool' });
   await prepare(act);
   studio.recording('STARTED', 10000);
   await practiceFrame(store, 1);
@@ -982,7 +971,7 @@ test('a delayed time read never labels a later recording or prevents continuing 
   release();
   await obs.recording.tail;
   assert.deepEqual(markers(obs), []);
-  assert.equal(store.state.rounds.at(-1).status, 'playing');
+  assert.equal(store.state.activePick.started, true);
   studio.failNext = 'GetRecordStatus';
   await assert.rejects(obs.command({ action: 'mark-recording', matchId: store.state.id }), /读不到 OBS 录像时间/);
 });
@@ -992,7 +981,7 @@ test('a tosu replay earns one start marker, even when saving the timeline fails'
   t.after(() => rm(dir, { recursive: true, force: true }));
   const { obs, store, studio, act } = await setup(t, { store: new SessionStore({ file: join(dir, 'session.json') }) });
   await practiceSetup(act);
-  await act('bp');
+  await act('display', { scene: 'mappool' });
   await prepare(act);
   await ready(obs);
   studio.recording('STARTED', 4123);
@@ -1002,11 +991,10 @@ test('a tosu replay earns one start marker, even when saving the timeline fails'
   await frame(1);
   await frame(3);
   await obs.recording.tail;
-  assert.equal(store.state.rounds.at(-1).status, 'playing');
+  assert.equal(store.state.activePick.started, true);
   assert.deepEqual(markers(obs), []);
   assert.match(obs.snapshot().recordingError.message, /未保存/);
   await rm(directory);
-  await act('referee-replay', { reason: '裁判要求重赛' });
   studio.record.outputDuration = 9750;
   await frame(1);
   await frame(3);
