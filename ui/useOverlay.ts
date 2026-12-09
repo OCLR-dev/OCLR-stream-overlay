@@ -1,5 +1,5 @@
 import { computed, inject, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch, type InjectionKey } from 'vue';
-import { banLabel, changeBan, changeField, derive, mapIcons, mapLabels, mapMods, normalizeScene, parseLocation, scenes, serializeState, teamNames, urlKeys, type Field, type RosterMember, type Team, type Scene } from './model';
+import { banLabel, changeBan, changeField, derive, mapIcons, mapLabels, mapMods, normalizeScene, parseLocation, scenes, serializeState, teamNames, urlKeys, type Field, type RosterMember, type Team } from './model';
 import { useSession } from './session';
 import { useMotionReady } from './motion';
 import { poolDisplay, poolWinner } from './poolDisplay';
@@ -18,6 +18,10 @@ export function createOverlay(shared = false) {
   const state = reactive(parseLocation(shared ? '' : location.search, shared ? '' : location.hash));
   const sessionClient = shared ? useSession() : null;
   const session = computed(() => sessionClient?.snapshot.value?.session || null);
+  const liveBeatmapId = computed(() => {
+    const map = liveBeatmap(sessionClient?.snapshot.value, sessionClient?.connection.value);
+    return map ? map.id : null;
+  });
   // The pause countdown is an absolute deadline from the local session service;
   // tick locally only while it exists, so the shared output stays cheap.
   const clock = ref(Date.now());
@@ -29,64 +33,54 @@ export function createOverlay(shared = false) {
   onUnmounted(() => clearInterval(pauseClockTimer));
   const motionScope = computed(() => shared ? `${session.value?.id}:${sessionClient?.presentationEpoch.value}:${sessionClient?.connection.value}` : 'demo');
   const motionReady = useMotionReady(motionScope);
-  if (shared) watch(session, s => {
-    state.clean = true; state.seriesA = s?.series.a ?? null;
+  if (shared) watch([session, liveBeatmapId], ([s, mapId]) => {
+    state.clean = true;
+    state.seriesA = s?.series.a ?? null;
     state.seriesB = s?.series.b ?? null;
     if (!s) return;
-    state.scene = normalizeScene(s.scene); state.mode = s.match.mode; state.source = s.match.source; state.stage = s.match.stage;
-    state.pickFirst = s.roll.pickFirst || 'unknown'; state.banFirst = s.match.stage === 'exhibition' ? 'unknown' : s.roll.banFirst || 'unknown';
-    state.pauseType = s.pauseType; state.exTeam = s.ex.team || 'none'; state.exA = s.ex.remaining.a; state.exB = s.ex.remaining.b;
-    const entry = currentPoolEntry(s);
+    state.scene = normalizeScene(s.scene);
+    state.mode = s.match.mode;
+    state.source = s.match.source;
+    state.stage = s.match.stage;
+    state.pickFirst = s.roll.pickFirst || 'unknown';
+    state.banFirst = s.match.stage === 'exhibition' ? 'unknown' : s.roll.banFirst || 'unknown';
+    state.pauseType = s.pauseType;
+    state.exTeam = s.ex.team || 'none';
+    state.exA = s.ex.remaining.a;
+    state.exB = s.ex.remaining.b;
+    const entry = currentPoolEntry(s, mapId);
     state.mapType = entry?.mod === 'TB' ? 'tb' : 'normal';
     state.mapMod = ['NM', 'HD', 'HR', 'DT', 'FM', 'CA'].includes(entry?.mod || '') ? entry!.mod as typeof state.mapMod : 'NM';
   }, { immediate: true });
   const rankingScores = shallowRef<RankingScoreHold | null>(null);
-  // Display memory for the brief Panic reload gap. It never supplies a result,
-  // and it is dropped as soon as the connection or scene changes.
-  const lastScores = shallowRef<{ key: string; left: number; right: number } | null>(null);
-  const scoreKey = (envelope: { session: { id: string; currentRoundId: string | null } } | null | undefined) =>
-    envelope?.session ? `${envelope.session.id}:${envelope.session.currentRoundId || ''}` : '';
   const playingScores = shallowRef<ReturnType<typeof liveTeamScores>>(null);
   if (shared) watch([() => sessionClient?.snapshot.value, () => sessionClient?.connection.value, () => state.scene],
     ([envelope, connection, scene]) => {
       rankingScores.value = retainRankingScores(envelope, connection, scene, rankingScores.value);
       playingScores.value = liveTeamScores(envelope, connection);
-      const scores = rankingScores.value?.scores || playingScores.value;
-      if (connection === 'synced' && scene === 'playing' && scores &&
-        Number.isSafeInteger(scores.left) && scores.left! >= 0 && Number.isSafeInteger(scores.right) && scores.right! >= 0) {
-        lastScores.value = { key: scoreKey(envelope), left: scores.left!, right: scores.right! };
-      } else if (connection !== 'synced' || scene !== 'playing') {
-        lastScores.value = null;
-      }
     }, { immediate: true, flush: 'sync' });
-  // Panic reloads briefly report an invalid room. Keep the last complete totals
-  // on screen until Playing comes back or the scene switches.
-  const automaticPanicGap = computed(() => {
-    const s = session.value;
-    return !!s?.incident && s.incident.source === 'tosu' && s.incident.kind === 'unverified' &&
-      s.incident.roundId === s.currentRoundId && sessionClient?.connection.value === 'synced';
-  });
   const view = computed(() => {
     const s = session.value;
     const winnerDemo = !shared && state.scene === 'victory' ? state.winnerDemo : 'pending';
-    const recapRounds = shared ? buildRecapRounds(s?.rounds ?? [], s?.pool ?? []) : buildDemoRecapRounds(winnerDemo, state.stage);
+    const recapRounds = shared ? buildRecapRounds(s?.mapResults ?? [], s?.pool ?? []) : buildDemoRecapRounds(winnerDemo, state.stage);
     const demoDraw = winnerDemo === 'draw';
     const base = demoDraw
       ? derive({ ...state, stage: 'exhibition' }, { type: 'fixed_maps', count: recapRounds.length, allowDraw: true })
       : derive(state, s?.match.exhibition?.series);
-    const winnerTeam = shared ? s?.winner ?? null : winnerDemo === 'a' || winnerDemo === 'b' ? winnerDemo : null;
+    const winnerTeam = shared
+      ? (s?.winnerConfirmed ? s.winner : null)
+      : winnerDemo === 'a' || winnerDemo === 'b' ? winnerDemo : null;
     const series = !shared && recapRounds.length
       ? { a: recapRounds.filter(item => item.winner === 'a').length, b: recapRounds.filter(item => item.winner === 'b').length }
       : { a: state.seriesA, b: state.seriesB };
     const season = s?.match.edition?.match(/^s\d+$/) ? s.match.edition.toUpperCase() : 'S11';
     const envelope = sessionClient?.snapshot.value;
-    const remembered = automaticPanicGap.value && lastScores.value?.key === (s ? `${s.id}:${s.currentRoundId || ''}` : '')
-      ? lastScores.value : null;
-    const scores = rankingScores.value?.scores || playingScores.value ||
-      (remembered ? { left: remembered.left, right: remembered.right } : null);
+    const scores = rankingScores.value?.scores || playingScores.value;
     const names = s ? { a: s.match.teams.a.name, b: s.match.teams.b.name } : shared ? { a: '左队待设置', b: '右队待设置' } : teamNames;
-    const round = s?.rounds.find(r => r.id === s.currentRoundId);
-    const recordedMap = !s?.warmup && s?.pool.find(e => e.id === round?.entryId) || null;
+    const activeEntry = !s?.warmup && s?.activePick ? s.pool.find(e => e.id === s.activePick!.entryId) || null : null;
+    const lastResultEntryId = !s?.warmup && !activeEntry ? s?.mapResults.at(-1)?.entryId ?? null : null;
+    const lastResultEntry = lastResultEntryId ? s?.pool.find(e => e.id === lastResultEntryId) || null : null;
+    const recordedMap = activeEntry ?? lastResultEntry;
     const observed = observedRoomPlayers(envelope, sessionClient?.connection.value);
     const waitingRoster = (team: Team) => s?.match.teams[team].roster ?? [];
     const roster = (team: Team): RosterMember[] => shared
@@ -106,7 +100,7 @@ export function createOverlay(shared = false) {
     };
     const hasRoster = (team: Team) => !shared || availableRoster(team).length > 0;
     const meta = s?.match.custom ? matchFormat(s.match) : base.meta;
-    const seriesTarget = s?.match.custom ? meta.target ? `${meta.format} · 先 ${meta.target}` : '先赢目标待配置' : base.seriesTarget;
+    const seriesTarget = s?.match.custom ? (meta.target ? `${meta.format} · 先 ${meta.target}` : '先赢目标待配置') : base.seriesTarget;
     const poolName = shared
       ? (s?.match.poolId && envelope?.catalog?.pools?.find(p => p.id === s.match.poolId)?.name) || `${meta.label}图池`
       : base.poolName;
@@ -114,7 +108,9 @@ export function createOverlay(shared = false) {
     const arrived = (team: Team) => presentCount(team) > 0;
     const bound = liveRoom(envelope, sessionClient?.connection.value);
     const liveMap = state.scene === 'playing' || bound ? liveBeatmap(envelope, sessionClient?.connection.value) : null;
-    const currentMap = state.scene === 'playing' ? livePlayingMap(envelope, sessionClient?.connection.value, recordedMap) || recordedMap : recordedMap;
+    const currentMap = state.scene === 'playing'
+      ? livePlayingMap(envelope, sessionClient?.connection.value, recordedMap) || recordedMap
+      : recordedMap;
     const mapParameters = currentMap && liveMap?.id === currentMap.beatmapId ? liveMap : null;
     const formatted = (n: number | null | undefined) => formatTeamScore(n);
     const scoreA = shared ? formatted(scores?.left) : base.scoreA;
@@ -126,24 +122,54 @@ export function createOverlay(shared = false) {
     const pauseRemainingMs = pauseTimer ? Math.max(0, Math.min(pauseTimer.durationSeconds * 1000, pauseTimer.endsAt - clock.value)) : 0;
     const pauseSecondsLeft = Math.ceil(pauseRemainingMs / 1000);
     const pauseClock = pauseTimer ? `${String(Math.floor(pauseSecondsLeft / 60)).padStart(2, '0')}:${String(pauseSecondsLeft % 60).padStart(2, '0')}` : '';
+    const pauseTeam = shared && s?.pauseType === 'tactical' ? s.pauseTeam : null;
+    const pauseTeamName = pauseTeam ? names[pauseTeam] : null;
     const pool = shared ? (s?.pool || []).map(entry => {
       const { status, team } = poolDisplay(s!, entry.id);
       const winnerTeam = status === 'picked' || status === 'used' ? poolWinner(s!, entry.id) : null;
-      const current = !!round && round.entryId === entry.id && ['prepared', 'playing'].includes(round.status);
-      return { ...entry, status, actionTeam: team, winnerTeam, current,
-        statusLabel: entry.mod === 'TB' && !winnerTeam && status !== 'open' ? 'TB 决胜图' : winnerTeam ? `${names[winnerTeam]} 胜利` : team && status !== 'open' ? `${names[team]} ${status === 'banned' ? '禁用' : 'Pick'}` : '', icon: status === 'banned' ? '×' : status !== 'open' ? '✓' : '' };
+      const current = s?.activePick?.entryId === entry.id;
+      return {
+        ...entry, status, actionTeam: team, winnerTeam, current,
+        statusLabel: entry.mod === 'TB' && !winnerTeam && status !== 'open'
+          ? 'TB 决胜图'
+          : winnerTeam
+            ? `${names[winnerTeam]} 胜利`
+            : team && status !== 'open'
+              ? `${names[team]} ${status === 'banned' ? '禁用' : 'Pick'}`
+              : '',
+        icon: status === 'banned' ? '×' : status !== 'open' ? '✓' : '',
+      };
     }) : mapMods.map((mod, index) => {
       const status = index === 0 ? state.map : 'open';
-      return { id: String(index), beatmapId: 0, mod, label: `${mod}${mapMods.slice(0, index + 1).filter(m => m === mod).length}`, title: '谱面标题占位', artist: '艺术家', difficulty: '难度', status, actionTeam: null, winnerTeam: null, current: false,
-        statusLabel: status === 'open' ? '' : mapLabels[status], icon: status === 'open' ? '' : mapIcons[status] };
+      return {
+        id: String(index), beatmapId: 0, mod, label: `${mod}${mapMods.slice(0, index + 1).filter(m => m === mod).length}`,
+        title: '谱面标题占位', artist: '艺术家', difficulty: '难度', status, actionTeam: null, winnerTeam: null, current: false,
+        statusLabel: status === 'open' ? '' : mapLabels[status], icon: status === 'open' ? '' : mapIcons[status],
+      };
     });
     const banEntry = (team: Team, index: 0 | 1) => {
       if (!shared || s?.emptyBans?.[team][index]) return null;
-      const ids = [...new Set([...(s?.bans[team] || []), ...pool.map(e => e.id)])]
-        .filter(id => pool.some(e => e.id === id && e.status === 'banned' && e.actionTeam === team));
-      return pool.find(e => e.id === ids[index]) || null;
+      const id = s?.bans[team][index];
+      return id ? pool.find(e => e.id === id) || null : null;
     };
-    return { ...base, meta, brand: s?.match.custom ? s.match.title : null, seriesTarget, rosterSlots: !!s?.match.custom, shared, warmup: !!s?.warmup, names, roster, fullRoster, hasRoster, poolName, players: (['a', 'b'] as const).flatMap(roster), arrived, presentCount,
+    const recordedWinsA = s ? s.mapResults.filter(r => r.winner === 'a').length : 0;
+    const recordedWinsB = s ? s.mapResults.filter(r => r.winner === 'b').length : 0;
+    return {
+      ...base,
+      meta,
+      brand: s?.match.custom ? s.match.title : null,
+      seriesTarget,
+      rosterSlots: !!s?.match.custom,
+      shared,
+      warmup: !!s?.warmup,
+      names,
+      roster,
+      fullRoster,
+      hasRoster,
+      poolName,
+      players: (['a', 'b'] as const).flatMap(roster),
+      arrived,
+      presentCount,
       ready: (team: Team) => shared ? s?.ready[team] || false : false,
       orderLabel: (value: string) => value === 'a' || value === 'b' ? names[value] : '未确认',
       banText: (team: Team, index: 0 | 1) => {
@@ -162,16 +188,25 @@ export function createOverlay(shared = false) {
       },
       scoreA, scoreB, resultA, resultB, pool, currentMap, mapParameters, liveBeatmap: liveMap,
       pauseTimer, pauseClock, pauseTimerEnded: !!pauseTimer && pauseSecondsLeft === 0,
+      pauseTeam,
+      pauseTeamName,
+      pauseTypeLabel: pauseTeamName ? `战术暂停 · ${pauseTeamName}` : base.pauseTypeLabel,
+      pauseA: shared ? (pauseTeam === 'a' ? '本次使用中' : '—') : base.pauseA,
+      pauseB: shared ? (pauseTeam === 'b' ? '本次使用中' : '—') : base.pauseB,
       pickTeam: playingPickTeam(s, currentMap),
       showPlayingScores: !shared || !!scores,
       fixedExScores: envelope?.live.tosu.data?.tourney?.competitionScore?.rule === 'ex-slots',
       parameterMode: mapParameterMode(envelope?.live.sources?.tosu === 'simulated', currentMap?.mod),
-      winnerTeam, winner: winnerTeam ? names[winnerTeam] : null,
-      drawnExhibition: shared ? !!s?.exhibition?.draw && s.phase === 'winner' && !s.winner : demoDraw,
+      winnerTeam,
+      winner: winnerTeam ? names[winnerTeam] : null,
+      winnerForced: shared ? Boolean(s?.winnerConfirmed && s.winnerForced) : false,
+      drawnExhibition: shared ? Boolean(s?.winnerConfirmed && s.winner === null && s.exhibition?.draw) : demoDraw,
       isChampionship: !base.exhibition && !s?.warmup && (shared ? isChampionshipRound(s?.match.stageName) : state.stage === 'final'),
-      recapRounds, series,
-      hasSeriesAdjustment: shared ? ((s?.seriesAdjustment?.a || 0) !== 0 || (s?.seriesAdjustment?.b || 0) !== 0) : false,
-      roll: s?.roll || null, title: s?.match.title || 'OCLR S11',
+      recapRounds,
+      series,
+      hasSeriesAdjustment: shared && s ? (s.series.a !== recordedWinsA || s.series.b !== recordedWinsB) : false,
+      roll: s?.roll || null,
+      title: s?.match.title || 'OCLR S11',
       season,
       chat: shared ? presentMatchChat(liveRoomChat(envelope, sessionClient?.connection.value).slice(-100),
         envelope?.live.tosu.data?.tourney?.players || [], base.count * 2) : [],
@@ -181,7 +216,7 @@ export function createOverlay(shared = false) {
       exLabel: shared && s?.ex.team ? (s.ex.team === 'a' ? 'EX · 红队' : 'EX · 蓝队') : base.exLabel,
       exTitle: shared && s?.ex.team ? `EX · ${names[s.ex.team]}开启` : base.exTitle,
       roomIpc: bound?.ipcState ?? null,
-      connection: sessionClient?.connection.value || 'demo'
+      connection: sessionClient?.connection.value || 'demo',
     };
   });
   const feedback = ref('Ban 槽默认未确认。');
@@ -214,7 +249,11 @@ export function createOverlay(shared = false) {
   };
   const onLocation = () => Object.assign(state, parseLocation(location.search, location.hash));
   const stopWatch = watch(state, () => {
-    if (shared) { document.body.classList.add('is-clean', 'is-shared-output'); document.title = session.value?.match.custom ? `${session.value.match.title} · 共享输出` : 'OCLR · 共享直播输出'; return; }
+    if (shared) {
+      document.body.classList.add('is-clean', 'is-shared-output');
+      document.title = session.value?.match.custom ? `${session.value.match.title} · 共享输出` : 'OCLR · 共享直播输出';
+      return;
+    }
     const url = new URL(location.href);
     for (const key of [...Object.values(urlKeys), 'banA1', 'banA2', 'banB1', 'banB2']) url.searchParams.delete(key);
     url.hash = serializeState(state);
@@ -222,7 +261,7 @@ export function createOverlay(shared = false) {
     document.body.classList.toggle('is-clean', state.clean);
     Object.assign(document.body.dataset, {
       scene: state.scene, clean: String(state.clean), mode: state.mode,
-      activeMode: `${view.value.count}v${view.value.count}`, lead: state.lead
+      activeMode: `${view.value.count}v${view.value.count}`, lead: state.lead,
     });
     document.title = state.clean ? '干净输出 · Esc 退出 · OCLR S11 Neon Broadcast' : 'OCLR S11 直播 UI · Neon Broadcast 视觉评审';
   }, { immediate: true, flush: 'sync' });
@@ -268,11 +307,17 @@ export function createOverlay(shared = false) {
   // updates interpolate; joining, Ranking and a new run establish exact baselines.
   const scoreMotion = computed(() => roomTotals.value && motionReady.value &&
     (!view.value.shared || view.value.connection === 'synced' && view.value.roomIpc === 3));
-  const scoreScope = computed(() => JSON.stringify([motionScope.value, session.value?.currentRoundId,
-    session.value?.rounds.find(r => r.id === session.value?.currentRoundId)?.runId,
-    view.value.currentMap?.beatmapId, view.value.warmup]));
+  const scoreScope = computed(() => JSON.stringify([
+    motionScope.value,
+    session.value?.activePick?.entryId ?? null,
+    session.value?.activePick?.at ?? null,
+    session.value?.mapResults.length ?? 0,
+    view.value.currentMap?.beatmapId ?? null,
+    view.value.warmup,
+  ]));
   return { state, displayedScene, prism, view, motionScope, motionReady, roomTotals, scoreMotion, scoreScope, session, feedback, update, select, ban, toggleClean, cycleMap, mapLabels };
 }
+
 export type OverlayController = ReturnType<typeof createOverlay>;
 export const overlayKey: InjectionKey<OverlayController> = Symbol('overlay');
 export function useOverlay() {

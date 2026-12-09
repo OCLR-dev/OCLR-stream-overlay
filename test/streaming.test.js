@@ -91,7 +91,7 @@ test('explicit import copies authoritative scoring, no roster/result guesses; po
   assert.equal(store.state.match.fixtureId, null);
   await store.command(s.importCommand({ id: 'import-1', version: store.state.version, fixtureId: id(1) }));
   assert.equal(store.state.match.stage, 'final'); assert.equal(store.state.match.provenance, 'oclr-streaming');
-  assert.deepEqual(store.state.match.teams.a.roster, []); assert.equal(store.state.rounds.length, 0);
+  assert.deepEqual(store.state.match.teams.a.roster, []); assert.equal(store.state.mapResults.length, 0);
   const before = structuredClone(store.state);
   await assert.rejects(store.command(s.importCommand({ id: 'import-2', version: store.state.version, fixtureId: id(1) })), /初始化/);
   assert.deepEqual(store.state, before);
@@ -130,28 +130,30 @@ test('an open exhibition imports from a mixed task page and counts fixed-map dra
   assert.deepEqual(match.teams, { a: { id: id(4), name: 'Crimson', roster: [] }, b: { id: id(5), name: 'Azure', roster: [] } });
   assert.deepEqual(store.state.pool.map(e => e.beatmapId), [101, 102, 103]);
   await command('set-roll', { winner: 'a', pickFirst: 'a', banFirst: 'a' });
-  assert.equal(store.state.action.kind, 'pick', 'explicit Roll first-Pick starts exhibition picks without inventing bans');
-  assert.equal(store.state.action.team, 'a');
-  assert.ok(store.state.queue.every(action => action.kind === 'pick'));
+  assert.equal(store.state.bpCursor.current.kind, 'pick', 'explicit Roll first-Pick starts exhibition picks without inventing bans');
+  assert.equal(store.state.bpCursor.current.team, 'a');
+  assert.ok(store.state.bpCursor.queue.every(action => action.kind === 'pick'));
   await assert.rejects(command('set-stage', { stage: 'group' }), /初始化表演赛/);
-  await assert.rejects(command('set-series', { a: 2, b: 2, reason: 'test' }), /赛制范围/);
+  await command('set-series', { a: 2, b: 2 });
+  assert.deepEqual(store.state.series, { a: 2, b: 1 });
+  await command('set-series', { a: 0, b: 0 });
   await assert.rejects(command('winner', { team: 'a' }), /尚未确认/);
   for (const [index, winner] of ['a', 'b', null].entries()) {
-    await command('prepare-round', { entryId: id(11 + index), pickedBy: 'a' });
-    await command('start');
-    await command('ranking');
-    await command('record-result', { roundId: store.state.currentRoundId, winner, keepDisplay: true });
+    await command('apply-pool-action', { entryId: id(11 + index), action: 'pick', team: 'a' });
+    await command('record-map-result', { entryId: id(11 + index), winner });
   }
   assert.deepEqual(store.snapshot().session.exhibition, { limit: 3, played: 3, complete: true, winner: null, draw: true });
   assert.deepEqual(store.snapshot().session.series, { a: 1, b: 1 });
   await command('winner', { team: null });
   assert.equal(store.state.scene, 'victory');
   assert.equal(store.state.winner, null);
-  await command('correct-result', { roundId: store.state.currentRoundId, winner: 'b', reason: 'test correction' });
+  assert.equal(store.state.winnerConfirmed, true);
+  await command('update-map-result', { id: store.state.mapResults.at(-1).id, winner: 'b' });
   assert.equal(store.snapshot().session.exhibition.winner, 'b');
-  assert.equal(store.state.phase, 'bp');
+  assert.equal(store.state.winnerConfirmed, false);
   await command('winner', { team: 'b' });
   assert.equal(store.state.winner, 'b');
+  assert.equal(store.state.winnerConfirmed, true);
   await command('next-match');
   assert.equal(store.state.match.stage, 'group');
   assert.equal(store.state.match.exhibition, undefined);
@@ -170,9 +172,11 @@ test('first-to and missing exhibition rules remain distinct from the official ta
     assert.equal(store.state.match.mode, series ? '1v1' : '4v4');
     assert.equal(store.state.match.exhibition.autoResults, false);
     assert.deepEqual(store.state.match.exhibition.series, series);
-    if (series) await assert.rejects(store.command({ id: 'bad-score', version: 1, type: 'set-series',
-      payload: { a: 3, b: 3, reason: 'invalid first-to tie' } }), /赛制范围/);
-    await store.command({ id: 'score', version: 1, type: 'set-series', payload: { a: 3, b: 1, reason: 'test' } });
+    if (series) {
+      await store.command({ id: 'tie-score', version: 1, type: 'set-series', payload: { a: 3, b: 3 } });
+      assert.equal(store.snapshot().session.exhibition.winner, null, 'tied target has no unambiguous winner');
+    }
+    await store.command({ id: 'score', version: store.state.version, type: 'set-series', payload: { a: 3, b: 1 } });
     assert.equal(store.snapshot().session.exhibition.winner, series ? 'a' : null);
     assert.equal(store.snapshot().session.exhibition.complete, !!series);
   }
@@ -188,7 +192,7 @@ test('automatic exhibition wins require a supported total and the configured num
     await s.connect({ edition: 's11', token });
     const store = new SessionStore();
     await store.command(s.importCommand({ id: 'import', version: 0, fixtureId: id(1) }));
-    await store.command({ id: 'pick', version: 1, type: 'prepare-round', payload: { entryId: id(11), pickedBy: 'a' } });
+    await store.command({ id: 'pick', version: 1, type: 'apply-pool-action', payload: { entryId: id(11), action: 'pick', team: 'a' } });
     const players = ['left', 'right'].flatMap((side, team) => Array.from({ length: teamSize }, (_, index) => ({
       side, osuId: team * 10 + index + 1, score: (team === 0 ? 900 : 800) / teamSize,
     })));
@@ -197,7 +201,7 @@ test('automatic exhibition wins require a supported total and the configured num
         totalScore: { left: 900, right: 800 }, players } }, 1000 + 500 * index);
     }
     const { session } = store.snapshot();
-    assert.equal(session.rounds[0].status, expected ? 'recorded' : 'ranking');
+    assert.equal(session.mapResults.length, expected);
     assert.deepEqual(session.series, { a: expected, b: 0 });
     assert.equal(session.exhibition.complete, !!expected);
   }

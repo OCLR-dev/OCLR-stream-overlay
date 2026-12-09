@@ -1,9 +1,14 @@
 import type { Envelope, PoolEntry, Session } from './session';
 
 export function playingPickTeam(session: Session | null | undefined, map: PoolEntry | null) {
-  const round = session?.rounds.find(r => r.id === session.currentRoundId);
-  if (session?.warmup || !map || map.mod === 'TB' || !round || round.status === 'void' || round.entryId !== map.id) return null;
-  return round.pickedBy;
+  if (!session || session.warmup || !map || map.mod === 'TB') return null;
+  if (session.activePick?.entryId === map.id) return session.activePick.team;
+  for (let i = (session.mapResults || []).length - 1; i >= 0; i--) {
+    const result = session.mapResults[i]!;
+    if (result.entryId === map.id) return result.pickedBy;
+  }
+  const picked = session.picks?.[map.id];
+  return picked ? picked.team : null;
 }
 
 function liveTosuData(envelope: Envelope | null | undefined, connection: string | undefined) {
@@ -30,28 +35,36 @@ export function liveRoomChat(envelope: Envelope | null | undefined, connection: 
 // does not establish a run or provide eligibility for automatic result recording.
 export function liveTeamScores(envelope: Envelope | null | undefined, connection: string | undefined) {
   const room = liveRoom(envelope, connection);
-  // A result hold never hides fresh room totals. Source validity still applies.
   if (!room || (room.ipcState !== 3 && room.ipcState !== 4)) return null;
   return room.competitionScore?.totalScore ?? room.totalScore;
 }
 
-export function resultTeamScores(envelope: Envelope | null | undefined, connection: string | undefined) {
-  const session = envelope?.session;
-  const round = session?.warmup ? undefined : session?.rounds.find(r => r.id === session.currentRoundId);
-  if (session?.incident && session.incident.roundId === round?.id) return null;
-  // A recorded score stays available independently of telemetry. Never fill a
-  // missing side in that saved snapshot with a different live sample.
-  if (round?.finalScore) return { left: round.finalScore.a, right: round.finalScore.b };
-  const room = liveRoom(envelope, connection);
-  const map = liveBeatmap(envelope, connection);
-  if (room?.ipcState !== 4 || !map || session?.incident) return null;
-  const entry = session?.pool.find(e => e.id === round?.entryId);
-  if (round && entry?.beatmapId !== map.id) return null;
-  return room.competitionScore?.totalScore ?? room.totalScore;
+function validBeatmapId(id: number | null | undefined): id is number {
+  return typeof id === 'number' && Number.isSafeInteger(id) && id > 0;
 }
 
-function validBeatmapId(id: number | null): id is number {
-  return id !== null && Number.isSafeInteger(id) && id > 0;
+export function resultTeamScores(envelope: Envelope | null | undefined, connection: string | undefined) {
+  const session = envelope?.session;
+  const activeEntry = session && !session.warmup && session.activePick
+    ? session.pool.find(e => e.id === session.activePick!.entryId) ?? null
+    : null;
+  const rawMapId = envelope?.live.tosu.data?.beatmap.id;
+  // A recorded result stays available independently of telemetry when no new
+  // active pick is in progress, provided it matches the current beatmap.
+  if (session && !session.warmup && !session.activePick) {
+    const targetMapId = validBeatmapId(rawMapId) ? rawMapId : null;
+    for (let i = (session.mapResults || []).length - 1; i >= 0; i--) {
+      const result = session.mapResults[i]!;
+      if (targetMapId !== null && result.beatmapId !== targetMapId) continue;
+      if (result.finalScore) return { left: result.finalScore.a, right: result.finalScore.b };
+      break;
+    }
+  }
+  const room = liveRoom(envelope, connection);
+  const map = liveBeatmap(envelope, connection);
+  if (room?.ipcState !== 4 || !map) return null;
+  if (activeEntry && activeEntry.beatmapId !== map.id) return null;
+  return room.competitionScore?.totalScore ?? room.totalScore;
 }
 
 function matchingPoolEntry(pool: PoolEntry[], id: number, recordedMap: PoolEntry | null) {
@@ -77,15 +90,26 @@ export function livePlayingMap(envelope: Envelope | null | undefined, connection
   const entry = matchingPoolEntry(envelope!.session.pool, map.id, recordedMap);
   if (entry) {
     // Pool imports may contain only a title. Fill display text from the same
-    // fresh beatmap without mutating the pool, round or its known mod/slot.
+    // fresh beatmap without mutating the pool or its known mod/slot.
     const text = (saved: string, live: string | null | undefined) => saved?.trim() ? saved : live?.trim() || '';
-    return { ...entry, title: text(entry.title, map.title), artist: text(entry.artist, map.artist),
-      difficulty: text(entry.difficulty, map.difficulty) };
+    return {
+      ...entry,
+      title: text(entry.title, map.title),
+      artist: text(entry.artist, map.artist),
+      difficulty: text(entry.difficulty, map.difficulty),
+    };
   }
   // Display the current tosu beatmap independently of room binding and scores.
   // Missing or ambiguous pool slots must not invent a mod/label or write BP.
-  return { id: `room-map-${map.id}`, beatmapId: map.id, mod: '', label: '—',
-    title: map.title || `谱面 ${map.id}`, artist: map.artist || '', difficulty: map.difficulty || '' };
+  return {
+    id: `room-map-${map.id}`,
+    beatmapId: map.id,
+    mod: '',
+    label: '—',
+    title: map.title || `谱面 ${map.id}`,
+    artist: map.artist || '',
+    difficulty: map.difficulty || '',
+  };
 }
 
 export function liveBeatmap(envelope: Envelope | null | undefined, connection: string | undefined) {

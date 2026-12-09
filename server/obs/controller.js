@@ -86,18 +86,20 @@ export class ObsController {
     });
     this.unsubscribe = store.subscribe(({ session, live }) => {
       this.recording.observe(session, live?.tosu);
-      this.observe(session);
+      this.observe(session, live?.tosu);
       this.observeShowcaseClient(live?.tosu);
     });
     if (this.settings.enabled && !this.storageError) this.connect();
     return this;
   }
 
-  observe(session) {
-    if (session.id === this.matchId && session.version === this.version) return;
+  observe(session, tosu = null) {
+    const liveMapId = tosu?.status === 'live' ? tosu.data?.beatmap?.id ?? null : null;
+    if (session.id === this.matchId && session.version === this.version && liveMapId === this.liveMapId) return;
     this.matchId = session.id;
     this.version = session.version;
-    const { ex } = playingLayout(session.match.mode, session.ex.team, currentPoolEntry(session)?.mod === 'TB');
+    this.liveMapId = liveMapId;
+    const { ex } = playingLayout(session.match.mode, session.ex.team, currentPoolEntry(session, liveMapId)?.mod === 'TB');
     const target = session.match.mode === '4v4' && session.match.stage !== 'exhibition' ? (ex ? 'ex' : 'regular') : null;
     if (this.target === target && this.source === session.match.source) return;
     this.target = target;
