@@ -3,30 +3,39 @@ import { entryOf } from './model.js';
 const slots = { left: [0, 1, 2], right: [4, 5, 6] };
 export const validScore = value => Number.isSafeInteger(value) && value >= 0;
 
-export function poolEntryForFrame(state, frame) {
+export function poolEntryForFrame(state, frame, preferredEntryId = null) {
   const mapId = frame?.beatmap?.id;
   if (!Number.isSafeInteger(mapId) || mapId <= 0) return null;
   if (state.activePick) {
     const picked = entryOf(state, state.activePick.entryId);
     if (picked?.beatmapId === mapId) return picked;
   }
+  if (preferredEntryId) {
+    const preferred = entryOf(state, preferredEntryId);
+    if (preferred?.beatmapId === mapId) return preferred;
+  }
   const matches = (state.pool || []).filter(entry => entry.beatmapId === mapId);
   return matches.length === 1 ? matches[0] : null;
 }
 
-export function activeExContext(state, frame, runMode = null) {
+export function exObservationContext(state, frame, runMode = null, preferredEntryId = null) {
   const mode = runMode || state.match?.mode;
-  if (mode !== '4v4' || !['a', 'b'].includes(state.ex?.team) || state.match?.stage === 'exhibition') return null;
+  if (mode !== '4v4' || state.match?.stage === 'exhibition') return null;
   const mapId = frame?.beatmap?.id;
   if (!Number.isSafeInteger(mapId) || mapId <= 0) return null;
-  const entry = poolEntryForFrame(state, frame);
+  const entry = poolEntryForFrame(state, frame, preferredEntryId);
   if (entry?.mod === 'TB') return null;
   if ((state.pool || []).length > 0 && !entry) return null;
   return {
     entry: entry || { id: null, beatmapId: mapId, mod: null },
-    exTeam: state.ex.team,
     mapId,
   };
+}
+
+export function activeExContext(state, frame, runMode = null, preferredEntryId = null) {
+  if (!['a', 'b'].includes(state.ex?.team)) return null;
+  const base = exObservationContext(state, frame, runMode, preferredEntryId);
+  return base ? { ...base, exTeam: state.ex.team } : null;
 }
 
 function contextKey(state, frame, context) {
@@ -36,7 +45,6 @@ function contextKey(state, frame, context) {
     state.id,
     context.mapId,
     context.entry?.mod || null,
-    context.exTeam,
     state.auto?.wsUrl,
     room.teams.left,
     room.teams.right,
@@ -55,8 +63,9 @@ function fixedPlayers(room) {
 
 // Keep one witness per active slot (Client 0-2, 4-6). The start reset must be
 // observed in Playing: Ready and the first Playing frames can carry prior scores.
-export function observeExScores(previous, state, frame, now, runId = null, runMode = null) {
-  const context = activeExContext(state, frame, runMode);
+// Observe passively on 4v4 non-TB runs so enabling or switching EX mid-Playing works.
+export function observeExScores(previous, state, frame, now, runId = null, runMode = null, preferredEntryId = null) {
+  const context = exObservationContext(state, frame, runMode, preferredEntryId);
   if (!context) return null;
   const key = contextKey(state, frame, context);
   const ipc = frame?.tourney?.ipcState;

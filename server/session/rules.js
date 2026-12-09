@@ -21,6 +21,12 @@ export const drawnMapsOf = s => (s.mapResults || []).filter(result => result.win
 
 export const mapsPlayedOf = (s, score = seriesOf(s)) => score.a + score.b + drawnMapsOf(s);
 
+export const isRaceToTarget = s => {
+  const exhibition = exhibitionOf(s);
+  if (!exhibition) return true;
+  return exhibition.series?.type === 'first_to';
+};
+
 export function clampSeries(s, desired, changedSide = null) {
   const target = targetOf(s);
   const fixed = fixedSeries(s);
@@ -39,16 +45,26 @@ export function clampSeries(s, desired, changedSide = null) {
         b = Math.min(b, budget - a);
       }
     }
+  } else if (isRaceToTarget(s) && a === target && b === target) {
+    const maxLoser = Math.max(0, target - 1);
+    if (changedSide === 'a') {
+      a = maxLoser;
+    } else if (changedSide === 'b') {
+      b = maxLoser;
+    } else {
+      a = maxLoser;
+      b = maxLoser;
+    }
   }
   return { a, b };
 }
 
 export function validSeries(s, score = seriesOf(s)) {
   const fixed = fixedSeries(s);
-  const firstTo = exhibitionOf(s)?.series?.type === 'first_to';
+  const race = isRaceToTarget(s);
   return SIDES.every(team => Number.isSafeInteger(score[team]) && score[team] >= 0 && score[team] <= targetOf(s)) &&
     (!fixed || mapsPlayedOf(s, score) <= fixed.count) &&
-    (!firstTo || !SIDES.every(team => score[team] === targetOf(s)));
+    (!race || !SIDES.every(team => score[team] === targetOf(s)));
 }
 
 export function seriesComplete(s) {

@@ -7,6 +7,7 @@ const REMOVED_LEGACY_KEYS = [
   'rounds', 'currentRoundId', 'currentSelectionId', 'selections', 'results',
   'pendingResults', 'seriesAdjustment', 'incident', 'poolMarks', 'poolChoice',
   'bpHistory', 'planVerification', 'winnerPending', 'exRevision', 'arrived', 'phase',
+  'action', 'queue', 'bpFlow', 'rules', 'automationVersion', 'locked',
 ];
 
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -86,9 +87,12 @@ function upgradeLegacyDomain(raw, trail = []) {
     b: Math.max(0, recordedRounds.filter(round => round.winner === 'b').length + (Number.isSafeInteger(adj.b) ? adj.b : 0)),
   };
 
-  // Extract mapResults from recorded rounds; historical EX debit is unknown -> exDeducted: null.
+  // Extract mapResults from recorded rounds; preserve known v2 EX consumption when exRevision still matches.
   const epochIso = new Date(0).toISOString();
   const seenResultIds = new Set();
+  const claimedSelections = new Set();
+  const selections = isPlainObject(draft.selections) ? draft.selections : null;
+  const exRevision = isPlainObject(draft.exRevision) ? draft.exRevision : null;
   const mapResults = recordedRounds.map(round => {
     const entry = pool.find(item => item.id === round.entryId) || null;
     let id = typeof round.id === 'string' && round.id ? round.id : randomUUID();
@@ -99,6 +103,16 @@ function upgradeLegacyDomain(raw, trail = []) {
       Number.isSafeInteger(round.finalScore.a) && Number.isSafeInteger(round.finalScore.b)
       ? { a: round.finalScore.a, b: round.finalScore.b }
       : null;
+    let exDeducted = null;
+    if (typeof round.selectionId === 'string' && round.selectionId && selections && !claimedSelections.has(round.selectionId)) {
+      const consumption = selections[round.selectionId]?.consumption;
+      if (isPlainObject(consumption) && isSide(consumption.team) &&
+          Number.isSafeInteger(consumption.revision) &&
+          exRevision?.[consumption.team] === consumption.revision) {
+        exDeducted = consumption.team;
+        claimedSelections.add(round.selectionId);
+      }
+    }
     return {
       id,
       entryId: typeof round.entryId === 'string' && round.entryId ? round.entryId : null,
@@ -113,7 +127,7 @@ function upgradeLegacyDomain(raw, trail = []) {
       ...(round.scoreCalculation ? { scoreCalculation: structuredClone(round.scoreCalculation) } : {}),
       source: round.resultSource === 'tosu' ? 'tosu' : 'manual',
       counted: isSide(winner),
-      exDeducted: null,
+      exDeducted,
       at: typeof round.at === 'string' && round.at ? round.at : epochIso,
     };
   });
@@ -151,6 +165,7 @@ function upgradeLegacyDomain(raw, trail = []) {
   for (const mark of Array.isArray(draft.poolMarks) ? draft.poolMarks : []) {
     if (mark && typeof mark.entryId === 'string' && mark.entryId) finalMarks.set(mark.entryId, mark);
   }
+  // Pass 1: apply open/picked marks and free any ban slots moved to another status or team.
   for (const [entryId, mark] of finalMarks) {
     if (mark.status === 'open') {
       clearEntryFromBans(entryId);
@@ -164,28 +179,32 @@ function upgradeLegacyDomain(raw, trail = []) {
       };
     } else if (mark.status === 'banned' && isSide(mark.team)) {
       delete picks[entryId];
-      if (!bans[mark.team].includes(entryId)) {
-        clearEntryFromBans(entryId);
-        const freeSlot = [0, 1].find(slot => bans[mark.team][slot] === null);
-        if (freeSlot !== undefined) {
-          bans[mark.team][freeSlot] = entryId;
-          emptyBans[mark.team][freeSlot] = false;
-        }
+      if (!bans[mark.team].includes(entryId)) clearEntryFromBans(entryId);
+    }
+  }
+  // Pass 2: assign final banned entries after all freed slots are available.
+  for (const [entryId, mark] of finalMarks) {
+    if (mark.status === 'banned' && isSide(mark.team) && !bans[mark.team].includes(entryId)) {
+      const freeSlot = [0, 1].find(slot => bans[mark.team][slot] === null);
+      if (freeSlot !== undefined) {
+        bans[mark.team][freeSlot] = entryId;
+        emptyBans[mark.team][freeSlot] = false;
       }
     }
   }
 
-  // Extract activePick only if currentRound was still prepared or playing.
+  // Extract activePick only if currentRound was still prepared or playing (independent of display marks).
   const current = rounds.find(round => round?.id === draft.currentRoundId) || null;
   let activePick = null;
   if (current && ['prepared', 'playing'].includes(current.status) &&
-      typeof current.entryId === 'string' && picks[current.entryId]) {
+      typeof current.entryId === 'string' && current.entryId) {
     const entry = pool.find(item => item.id === current.entryId);
-    if (entry?.mod !== 'TB') {
+    const pickTeam = picks[current.entryId]?.team ?? (isSide(current.pickedBy) ? current.pickedBy : null);
+    if (entry?.mod !== 'TB' && isSide(pickTeam)) {
       activePick = {
         entryId: current.entryId,
-        team: picks[current.entryId].team,
-        at: picks[current.entryId].at,
+        team: pickTeam,
+        at: picks[current.entryId]?.at || (typeof current.at === 'string' && current.at ? current.at : epochIso),
         started: current.status === 'playing',
       };
     }
@@ -266,6 +285,7 @@ function upgradeLegacyDomain(raw, trail = []) {
     sceneOverride,
     winner,
     winnerConfirmed,
+    winnerForced: false,
     skipNextAutoAward: Boolean(draft.skipNextAutoAward),
     auto,
   };
@@ -308,6 +328,12 @@ export function validateSessionV3(session) {
       check(!Object.hasOwn(state, legacy), `legacy field ${legacy}`);
     }
     check(isPlainObject(state.match) && isPlainObject(state.match.teams), 'match');
+    check(typeof state.match.title === 'string' && typeof state.match.stage === 'string' &&
+      typeof state.match.mode === 'string' && typeof state.match.source === 'string', 'match fields');
+    for (const team of SIDES) {
+      const info = state.match.teams[team];
+      check(isPlainObject(info) && typeof info.name === 'string' && Array.isArray(info.roster), `match.teams.${team}`);
+    }
     check(Array.isArray(state.pool), 'pool');
     check(isPlainObject(state.series) && SIDES.every(t => Number.isSafeInteger(state.series[t]) && state.series[t] >= 0), 'series');
     check(isPlainObject(state.bans) && SIDES.every(t => Array.isArray(state.bans[t]) && state.bans[t].length === 2 &&
@@ -350,6 +376,8 @@ export function validateSessionV3(session) {
       check(Array.isArray(state.bpCursor.queue), 'bpCursor queue');
       for (const item of state.bpCursor.queue) validateAction(item, 'bpCursor.queue item');
       check(Number.isSafeInteger(state.bpCursor.nextPair) && state.bpCursor.nextPair >= 1, 'bpCursor nextPair');
+      check(state.bpCursor.advancedFromResultId === undefined || state.bpCursor.advancedFromResultId === null ||
+        (typeof state.bpCursor.advancedFromResultId === 'string' && state.bpCursor.advancedFromResultId.length > 0), 'bpCursor advancedFromResultId');
     }
     check(isPlainObject(state.ex) && (state.ex.team === null || isSide(state.ex.team)) &&
       isPlainObject(state.ex.remaining) && SIDES.every(t => [0, 1, 2].includes(state.ex.remaining[t])), 'ex');
@@ -360,11 +388,22 @@ export function validateSessionV3(session) {
     check(state.pauseTeam === null || isSide(state.pauseTeam), 'pauseTeam');
     check(state.winner === null || isSide(state.winner), 'winner');
     check(typeof state.winnerConfirmed === 'boolean', 'winnerConfirmed');
+    check(state.winnerForced === undefined || typeof state.winnerForced === 'boolean', 'winnerForced');
     check(typeof state.skipNextAutoAward === 'boolean', 'skipNextAutoAward');
     check(typeof state.warmup === 'boolean', 'warmup');
     check(isPlainObject(state.ready) && SIDES.every(t => typeof state.ready[t] === 'boolean'), 'ready');
-    check(isPlainObject(state.roll), 'roll');
-    check(isPlainObject(state.auto), 'auto');
+    check(isPlainObject(state.roll) &&
+      SIDES.every(t => state.roll[t] === null || (Number.isSafeInteger(state.roll[t]) && state.roll[t] >= 0)) &&
+      ['winner', 'pickFirst', 'banFirst'].every(f => state.roll[f] === null || isSide(state.roll[f])), 'roll');
+    check(isPlainObject(state.auto) &&
+      typeof state.auto.bp === 'boolean' &&
+      typeof state.auto.scenes === 'boolean' &&
+      typeof state.auto.results === 'boolean' &&
+      ['unverified', 'stable-tourney'].includes(state.auto.profile) &&
+      typeof state.auto.left === 'string' &&
+      typeof state.auto.right === 'string' &&
+      Number.isSafeInteger(state.auto.mapDebounceMs) && state.auto.mapDebounceMs > 0 &&
+      Number.isSafeInteger(state.auto.rankingDebounceMs) && state.auto.rankingDebounceMs > 0, 'auto');
   };
 
   validateDomain(session);

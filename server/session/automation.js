@@ -32,13 +32,14 @@ export class RoomAutomation {
     this.sourceRoom = null;
     this.baseline = null;
     this.lastAt = null;
-    this.readySeen = false;
+    this.readyMapId = null;
     this.pendingMap = null;
     this.activeRun = null;
     this.scoreCandidate = null;
     this.presentation = null;
     this.initialPick = null;
     this.suppressRoomReturn = false;
+    this.preserveExOnRoomReturn = false;
     this.notice = null;
   }
 
@@ -58,10 +59,27 @@ export class RoomAutomation {
     }
   }
 
+  markRunManuallyHandled() {
+    this.scoreCandidate = null;
+    if (this.activeRun) {
+      this.activeRun.awardedResultId = null;
+      this.activeRun.retracted = true;
+    }
+  }
+
+  onManualExChange(nextExTeam) {
+    if (nextExTeam === null) {
+      this.preserveExOnRoomReturn = false;
+    } else if (this.baseline?.ipc === 4 || this.presentation?.ipc === 4) {
+      this.preserveExOnRoomReturn = true;
+    }
+  }
+
   onReplayLastMap() {
     this.activeRun = null;
     this.scoreCandidate = null;
     this.pendingMap = null;
+    this.preserveExOnRoomReturn = false;
     this.suppressRoomReturn = this.baseline?.ipc === 4 || this.presentation?.ipc === 4;
   }
 
@@ -80,7 +98,7 @@ export class RoomAutomation {
     if (!state.paused && tosuRoomTeams(frame) && [0, 1, 2, 3, 4].includes(room?.ipcState) &&
         Number.isSafeInteger(mapId) && mapId > 0) {
       this.baseline = { mapId, ipc: room.ipcState };
-      this.readySeen = [1, 2].includes(room.ipcState);
+      this.readyMapId = [1, 2].includes(room.ipcState) ? mapId : null;
       this.lastAt = now;
     }
   }
@@ -159,7 +177,7 @@ export class RoomAutomation {
 
     if (!this.baseline) {
       this.baseline = { mapId, ipc };
-      this.readySeen = [1, 2].includes(ipc);
+      this.readyMapId = [1, 2].includes(ipc) ? mapId : null;
       if (config.scenes && ipc === 3 && !state.warmup && !seriesComplete(state) && !state.winnerConfirmed &&
           (state.scene !== 'playing' || state.sceneOverride)) {
         state = observedTransition(
@@ -185,12 +203,16 @@ export class RoomAutomation {
     // Map change detection & EX auto-clear when switching to a different beatmapId.
     if (mapId !== prevMapId) {
       this.baseline.mapId = mapId;
-      this.pendingMap = { mapId, at: now, frames: 1, eventId: randomUUID() };
+      this.pendingMap = [1, 2].includes(ipc)
+        ? { mapId, at: now, frames: 1, eventId: randomUUID() }
+        : null;
+      this.readyMapId = null;
       this.notice = null;
 
       const pickedEntry = state.activePick ? entryOf(state, state.activePick.entryId) : null;
       const newEntry = poolEntryForFrame(state, frame);
       if (state.ex.team !== null && (newEntry?.mod === 'TB' || !pickedEntry || pickedEntry.beatmapId !== mapId)) {
+        this.preserveExOnRoomReturn = false;
         state = observedTransition(
           state,
           observation(state, 'clear-ex'),
@@ -208,20 +230,24 @@ export class RoomAutomation {
 
     // Pipeline 3a: Leaving Ranking(4) -> Idle/Ready(1/2).
     if (prevIpc === 4 && [1, 2].includes(ipc)) {
+      const preserveEx = this.preserveExOnRoomReturn;
+      this.preserveExOnRoomReturn = false;
       this.activeRun = null;
       this.scoreCandidate = null;
       if (this.suppressRoomReturn) {
         this.suppressRoomReturn = false;
       } else if (!state.warmup) {
-        const shouldAdvanceCursor = Boolean(!seriesComplete(state) && !state.winnerConfirmed &&
+        const keepActivePick = Boolean(state.activePick && !state.activePick.started);
+        const clearActivePick = Boolean(state.activePick && !keepActivePick);
+        const clearEx = Boolean(state.ex.team !== null && !preserveEx);
+        const shouldAdvanceCursor = Boolean(!keepActivePick && !seriesComplete(state) && !state.winnerConfirmed &&
           state.bpCursor && !state.bpCursor.current && !isTiebreakerScore(state));
         const shouldSwitchScene = Boolean(!seriesComplete(state) && !state.winnerConfirmed &&
           config.scenes && (state.scene !== 'mappool' || state.sceneOverride));
-        if (state.ex.team !== null || state.skipNextAutoAward || state.activePick !== null ||
-            shouldAdvanceCursor || shouldSwitchScene) {
+        if (clearEx || state.skipNextAutoAward || clearActivePick || shouldAdvanceCursor || shouldSwitchScene) {
           state = observedTransition(
             state,
-            observation(state, 'room-return'),
+            observation(state, 'room-return', { clearEx, clearActivePick, advanceCursor: !keepActivePick }),
             'tosu 离开 Ranking 返回房间：自动回到图池并重置当局状态',
             randomUUID(),
             { undo: false },
@@ -292,13 +318,16 @@ export class RoomAutomation {
         this.scoreCandidate = null;
         note = '本局中途返回房间：已重置计时并保留 EX 与选图，重新开打即可继续';
       }
-      this.readySeen = true;
+      this.readyMapId = mapId;
     } else if (ipc === 3) {
       this.suppressRoomReturn = false;
-      if (!this.activeRun && this.readySeen && !state.warmup) {
+      this.preserveExOnRoomReturn = false;
+      if (!this.activeRun && this.readyMapId === mapId && !state.warmup) {
+        const runEntry = poolEntryForFrame(state, frame);
         this.activeRun = {
           id: randomUUID(),
           mapId,
+          entryId: runEntry?.id ?? null,
           startedAt: now,
           exMode: state.match.mode,
           ranking: null,
@@ -308,11 +337,17 @@ export class RoomAutomation {
           confirmedPlayers: null,
           retracted: false,
         };
+        this.readyMapId = null;
         this.scoreCandidate = null;
-      } else if (this.activeRun && this.activeRun.mapId === mapId && this.activeRun.ranking) {
-        // Brief Ranking blip returned to Playing.
-        this.activeRun.ranking = null;
-        this.scoreCandidate = null;
+      } else if (this.activeRun && this.activeRun.mapId === mapId) {
+        if (!this.activeRun.entryId) {
+          this.activeRun.entryId = poolEntryForFrame(state, frame)?.id ?? null;
+        }
+        if (this.activeRun.ranking) {
+          // Brief Ranking blip returned to Playing.
+          this.activeRun.ranking = null;
+          this.scoreCandidate = null;
+        }
       }
 
       const playingEvent = !previousPresentation || previousPresentation.ipc !== 3 || previousPresentation.mapId !== mapId;
@@ -335,12 +370,12 @@ export class RoomAutomation {
         );
       }
     } else if (ipc === 4 && !this.activeRun) {
-      this.readySeen = false;
+      this.readyMapId = null;
     }
 
     // Pipeline 4: Auto Result Awarding & post-award late score-change auto-retraction.
     if (ipc === 4 && this.activeRun && this.activeRun.mapId === mapId) {
-      const calculation = competitionScore(state, frame, exScoreEvidence, undefined, this.activeRun.exMode, this.activeRun.id);
+      const calculation = competitionScore(state, frame, exScoreEvidence, undefined, this.activeRun.exMode, this.activeRun.id, this.activeRun.entryId);
       const fixedEx = calculation.rule === 'ex-slots';
       const totals = calculation.totalScore;
       const clients = (room.players || []).filter(p => p.osuId > 0);
@@ -349,12 +384,14 @@ export class RoomAutomation {
         const awarded = state.mapResults.find(r => r.id === this.activeRun.awardedResultId);
         if (awarded && awarded.source === 'tosu') {
           const confirmed = this.activeRun.confirmedPlayers;
-          const sameClients = !this.activeRun.fixedEx && confirmed?.scores &&
-            clients.length === confirmed.scores.size &&
-            clients.every(p => confirmed.scores.has(`${p.side}:${p.osuId}`));
-          const changedClientScore = sameClients && clients.some(p =>
-            Number.isSafeInteger(p.score) && p.score > 0 &&
-            p.score !== confirmed.scores.get(`${p.side}:${p.osuId}`),
+          const activePlayers = this.activeRun.fixedEx ? calculation.players : clients;
+          const sameClients = Boolean(confirmed?.scores &&
+            activePlayers.length === confirmed.scores.size &&
+            activePlayers.every(p => confirmed.scores.has(`${p.side}:${p.osuId}`)));
+          const scoreOf = p => (this.activeRun.fixedEx ? p.rawScore : p.score);
+          const changedClientScore = sameClients && activePlayers.some(p =>
+            Number.isSafeInteger(scoreOf(p)) && scoreOf(p) > 0 &&
+            scoreOf(p) !== confirmed.scores.get(`${p.side}:${p.osuId}`),
           );
           const clearedDisplay = !this.activeRun.fixedEx && room.scoreVisible === false &&
             room.totalScore.left === 0 && room.totalScore.right === 0 && !changedClientScore;
@@ -406,7 +443,7 @@ export class RoomAutomation {
               let matchedEntry = null;
               let poolOk = true;
               if (state.pool.length > 0) {
-                matchedEntry = poolEntryForFrame(state, frame);
+                matchedEntry = poolEntryForFrame(state, frame, this.activeRun.entryId);
                 if (!matchedEntry) {
                   poolOk = false;
                   const count = state.pool.filter(e => e.beatmapId === mapId).length;
@@ -439,6 +476,7 @@ export class RoomAutomation {
                   const savedResult = matchedEntry
                     ? state.mapResults.find(r => r.entryId === matchedEntry.id)
                     : state.mapResults.at(-1);
+                  this.activeRun.entryId = matchedEntry?.id ?? this.activeRun.entryId;
                   this.activeRun.awardedResultId = savedResult?.id ?? null;
                   this.activeRun.awardedFinalScore = savedResult?.finalScore ?? null;
                   this.activeRun.fixedEx = fixedEx;
