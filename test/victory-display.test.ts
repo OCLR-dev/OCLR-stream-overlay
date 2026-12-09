@@ -9,7 +9,9 @@ import {
   isChampionshipRound,
   realRosterMembers,
   recapStripDensity,
+  resolveSceneDisplayCommand,
   winnerHeadlineTier,
+  type WinnerSwitchContext,
 } from '../ui/victoryDisplay.ts';
 import { changeField, parseLocation, serializeState } from '../ui/model.ts';
 
@@ -101,5 +103,75 @@ test('density helpers, headline tiers and demo winner URL state cover boundary s
   const updated = changeField(initial, 'winnerDemo', 'b');
   assert.equal(updated.winnerDemo, 'b');
   assert.deepEqual(parseLocation('', serializeState(updated)), updated);
+});
 
+test('resolveSceneDisplayCommand commits Winner directly on victory switch when final outcome is uniquely ready', () => {
+  const base: WinnerSwitchContext = {
+    warmup: false,
+    paused: false,
+    incident: false,
+    roomReview: false,
+    phase: 'bp',
+    committedWinner: null,
+    winnerPending: false,
+    roundStatus: 'recorded',
+    roundResultSource: 'tosu',
+    canShowWinnerA: true,
+    canShowWinnerB: false,
+    canShowDraw: false,
+  };
+
+  // Non-victory scenes always remain plain display switches.
+  assert.deepEqual(resolveSceneDisplayCommand('mappool', base), { type: 'display', payload: { scene: 'mappool' } });
+
+  // Clean BO11 6-win finish: switching to Winner commits winner directly instead of PENDING.
+  assert.deepEqual(resolveSceneDisplayCommand('victory', base), { type: 'winner', payload: { team: 'a' } });
+  assert.deepEqual(
+    resolveSceneDisplayCommand('victory', { ...base, canShowWinnerA: false, canShowWinnerB: true }),
+    { type: 'winner', payload: { team: 'b' } },
+  );
+
+  // Clean exhibition draw commits draw directly.
+  assert.deepEqual(
+    resolveSceneDisplayCommand('victory', { ...base, canShowWinnerA: false, canShowDraw: true }),
+    { type: 'winner', payload: { team: null } },
+  );
+
+  // Series-correction ranking still allows direct Winner commit.
+  assert.deepEqual(
+    resolveSceneDisplayCommand('victory', { ...base, roundStatus: 'ranking', roundResultSource: 'series-correction' }),
+    { type: 'winner', payload: { team: 'a' } },
+  );
+
+  // Returning to victory when the same Winner is already committed avoids duplicate winner commands.
+  assert.deepEqual(
+    resolveSceneDisplayCommand('victory', { ...base, phase: 'winner', committedWinner: 'a' }),
+    { type: 'display', payload: { scene: 'victory' } },
+  );
+  assert.deepEqual(
+    resolveSceneDisplayCommand('victory', { ...base, phase: 'winner', committedWinner: null, canShowWinnerA: false, canShowDraw: true }),
+    { type: 'display', payload: { scene: 'victory' } },
+  );
+  // Pending countdown is not yet committed, so clicking Winner commits immediately.
+  assert.deepEqual(
+    resolveSceneDisplayCommand('victory', { ...base, phase: 'winner', winnerPending: true }),
+    { type: 'winner', payload: { team: 'a' } },
+  );
+
+  // Unfinished series, incidents, warmup, pause, room review, active playing or unconfirmed ranking stay on display.
+  for (const blocked of [
+    { canShowWinnerA: false },
+    { warmup: true },
+    { paused: true },
+    { incident: true },
+    { roomReview: true },
+    { roundStatus: 'playing' },
+    { roundStatus: 'ranking', roundResultSource: 'tosu' },
+    { canShowWinnerA: true, canShowWinnerB: true },
+  ] as const) {
+    assert.deepEqual(
+      resolveSceneDisplayCommand('victory', { ...base, ...blocked }),
+      { type: 'display', payload: { scene: 'victory' } },
+    );
+  }
 });

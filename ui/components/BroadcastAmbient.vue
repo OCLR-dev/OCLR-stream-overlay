@@ -29,13 +29,29 @@ const diamonds = [
     delay: diamond.delay - diamond.duration * .47,
     solid: index % 3 === 0 ? !diamond.solid : diamond.solid,
   })),
-].map(diamond => ({ ...diamond, duration: diamond.duration / 2, delay: diamond.delay / 2 }));
+].map((diamond, index) => ({
+  ...diamond,
+  id: index,
+  pale: index % 3 === 1,
+  duration: diamond.duration / 2,
+  delay: diamond.delay / 2,
+}));
+
+// Nested density tiers (base: 50%, base+mid: 67%, all: 100%) so scene density
+// shifts only fade opacity on tier wrappers instead of popping diamonds in/out.
+const layers = [
+  { name: 'base', diamonds: diamonds.filter(diamond => diamond.id % 2 === 0) },
+  { name: 'mid', diamonds: diamonds.filter(diamond => diamond.id % 6 === 1) },
+  { name: 'full', diamonds: diamonds.filter(diamond => diamond.id % 6 === 3 || diamond.id % 6 === 5) },
+] as const;
 </script>
 <template>
   <div class="broadcast-ambient" aria-hidden="true">
-    <i v-for="(diamond, index) in diamonds" :key="index" class="ambient-diamond"
-      :class="{ 'is-solid': diamond.solid, 'is-pale': index % 3 === 1 }"
-      :style="{ left: `${diamond.x}%`, top: `${diamond.y}%`, width: `${diamond.size}px`, height: `${diamond.size}px`,
-        '--dx': `${diamond.dx}px`, '--dy': `${diamond.dy}px`, '--duration': `${diamond.duration}s`, '--delay': `${diamond.delay}s`, '--opacity': diamond.opacity }"></i>
+    <div v-for="layer in layers" :key="layer.name" class="ambient-layer" :class="`ambient-layer--${layer.name}`">
+      <i v-for="diamond in layer.diamonds" :key="diamond.id" class="ambient-diamond"
+        :class="{ 'is-solid': diamond.solid, 'is-pale': diamond.pale }"
+        :style="{ left: `${diamond.x}%`, top: `${diamond.y}%`, width: `${diamond.size}px`, height: `${diamond.size}px`,
+          '--dx': `${diamond.dx}px`, '--dy': `${diamond.dy}px`, '--duration': `${diamond.duration}s`, '--delay': `${diamond.delay}s`, '--opacity': diamond.opacity }"></i>
+    </div>
   </div>
 </template>
