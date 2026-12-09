@@ -677,6 +677,17 @@
   border-color: #dec8ff;
   color: #fff;
 }
+.operator-preview .operator-scenes button.operator-scene-ready:not([aria-pressed='true']) {
+  background: linear-gradient(180deg, rgba(244, 200, 76, 0.24), rgba(180, 128, 28, 0.16));
+  border-color: #f4c84c;
+  color: #fff6d1;
+  box-shadow: 0 0 0 1px rgba(244, 200, 76, 0.24);
+}
+.operator-preview .operator-scenes button.operator-scene-ready:not([aria-pressed='true']) .operator-kbd {
+  background: rgba(88, 58, 12, 0.85);
+  border-color: #f4c84c;
+  color: #fff3c4;
+}
 
 /* 5. Bottom adjustments drawer visual grouping */
 .operator-manual-grid > section,
