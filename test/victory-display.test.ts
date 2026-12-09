@@ -14,6 +14,7 @@ import {
   type WinnerSwitchContext,
 } from '../ui/victoryDisplay.ts';
 import { changeField, parseLocation, serializeState } from '../ui/model.ts';
+import type { MapResult } from '../ui/session.ts';
 
 test('only an explicit grand final round crowns a champion', () => {
   for (const round of ['Grand Finals', 'GF', '总决赛']) {
@@ -24,22 +25,37 @@ test('only an explicit grand final round crowns a champion', () => {
   }
 });
 
-test('buildRecapRounds keeps only recorded rounds in match order and computes break / TB / margin', () => {
+test('buildRecapRounds builds match-order recap items from v3 mapResults including break, TB, EX and off-pool maps', () => {
   const pool = [
     { id: 'e1', beatmapId: 101, setId: 201, mod: 'NM', label: 'NM1', title: 'Song One', artist: 'A', difficulty: 'Insane' },
     { id: 'e2', beatmapId: 102, mod: 'DT', label: 'DT2', title: 'Song Two', artist: 'B', difficulty: 'Extra' },
     { id: 'e3', beatmapId: 103, mod: 'TB', label: 'TB', title: 'Tiebreaker Song', artist: 'C', difficulty: 'Extreme' },
   ];
-  const rounds = [
-    { id: 'r0', entryId: 'e1', pickedBy: 'a' as const, status: 'void' as const, winner: 'b' as const, runId: '1', source: 'tosu', finalScore: { a: 900000, b: 950000 }, exTeam: null },
-    { id: 'r1', entryId: 'e1', pickedBy: 'a' as const, status: 'recorded' as const, winner: 'a' as const, runId: '2', source: 'tosu', finalScore: { a: 1250000, b: 1102000 }, exTeam: null },
-    { id: 'r2', entryId: 'e2', pickedBy: 'a' as const, status: 'recorded' as const, winner: 'b' as const, runId: '3', source: 'tosu', finalScore: { a: 980000, b: 984200 }, exTeam: 'b' as const },
-    { id: 'r3', entryId: 'e3', pickedBy: 'b' as const, status: 'recorded' as const, winner: 'b' as const, runId: '4', source: 'tosu', finalScore: { a: 1100000, b: 1100000 }, exTeam: null },
-    { id: 'r4', entryId: 'e2', pickedBy: 'b' as const, status: 'playing' as const, winner: null, runId: '5', source: 'tosu', finalScore: null, exTeam: null },
+  const mapResults: MapResult[] = [
+    {
+      id: 'r1', entryId: 'e1', beatmapId: 101, mod: 'NM', label: 'NM1', title: 'Song One',
+      pickedBy: 'a', winner: 'a', exTeam: null, finalScore: { a: 1250000, b: 1102000 },
+      source: 'tosu', counted: true, exDeducted: null, at: '2026-12-09T00:01:00.000Z',
+    },
+    {
+      id: 'r2', entryId: 'e2', beatmapId: 102, mod: 'DT', label: 'DT2', title: 'Song Two',
+      pickedBy: 'a', winner: 'b', exTeam: 'b', finalScore: { a: 980000, b: 984200 },
+      source: 'tosu', counted: true, exDeducted: 'b', at: '2026-12-09T00:05:00.000Z',
+    },
+    {
+      id: 'r3', entryId: 'e3', beatmapId: 103, mod: 'TB', label: 'TB', title: 'Tiebreaker Song',
+      pickedBy: 'b', winner: 'b', exTeam: null, finalScore: { a: 1100000, b: 1100000 },
+      source: 'tosu', counted: true, exDeducted: null, at: '2026-12-09T00:10:00.000Z',
+    },
+    {
+      id: 'r4', entryId: null, beatmapId: 555, mod: 'FM', label: 'FMX', title: 'Off-pool Song',
+      pickedBy: null, winner: 'a', exTeam: null, finalScore: null,
+      source: 'manual', counted: true, exDeducted: null, at: '2026-12-09T00:15:00.000Z',
+    },
   ];
 
-  const recap = buildRecapRounds(rounds, pool);
-  assert.equal(recap.length, 3);
+  const recap = buildRecapRounds(mapResults, pool);
+  assert.equal(recap.length, 4);
   assert.equal(recap[0]!.label, 'NM1');
   assert.equal(recap[0]!.isBreak, false);
   assert.equal(recap[0]!.marginText, '+148k');
@@ -55,6 +71,12 @@ test('buildRecapRounds keeps only recorded rounds in match order and computes br
   assert.equal(recap[2]!.pickedBy, null);
   assert.equal(recap[2]!.isBreak, false);
   assert.equal(recap[2]!.marginText, '平分');
+
+  // Off-pool map falls back to MapResult fields cleanly
+  assert.equal(recap[3]!.label, 'FMX');
+  assert.equal(recap[3]!.beatmapId, 555);
+  assert.equal(recap[3]!.mod, 'FM');
+  assert.equal(recap[3]!.marginText, null);
   assert.equal(formatScoreMargin(null), null);
 });
 
@@ -109,13 +131,10 @@ test('resolveSceneDisplayCommand commits Winner directly on victory switch when 
   const base: WinnerSwitchContext = {
     warmup: false,
     paused: false,
-    incident: false,
-    roomReview: false,
-    phase: 'bp',
-    committedWinner: null,
-    winnerPending: false,
-    roundStatus: 'recorded',
-    roundResultSource: 'tosu',
+    winnerConfirmed: false,
+    winner: null,
+    winnerForced: false,
+    playingNow: false,
     canShowWinnerA: true,
     canShowWinnerB: false,
     canShowDraw: false,
@@ -137,36 +156,32 @@ test('resolveSceneDisplayCommand commits Winner directly on victory switch when 
     { type: 'winner', payload: { team: null } },
   );
 
-  // Series-correction ranking still allows direct Winner commit.
-  assert.deepEqual(
-    resolveSceneDisplayCommand('victory', { ...base, roundStatus: 'ranking', roundResultSource: 'series-correction' }),
-    { type: 'winner', payload: { team: 'a' } },
-  );
-
   // Returning to victory when the same Winner is already committed avoids duplicate winner commands.
   assert.deepEqual(
-    resolveSceneDisplayCommand('victory', { ...base, phase: 'winner', committedWinner: 'a' }),
+    resolveSceneDisplayCommand('victory', { ...base, winnerConfirmed: true, winner: 'a' }),
     { type: 'display', payload: { scene: 'victory' } },
   );
   assert.deepEqual(
-    resolveSceneDisplayCommand('victory', { ...base, phase: 'winner', committedWinner: null, canShowWinnerA: false, canShowDraw: true }),
+    resolveSceneDisplayCommand('victory', { ...base, winnerConfirmed: true, winner: null, canShowWinnerA: false, canShowDraw: true }),
     { type: 'display', payload: { scene: 'victory' } },
   );
-  // Pending countdown is not yet committed, so clicking Winner commits immediately.
+  // Forced winner for the same team is also already committed.
   assert.deepEqual(
-    resolveSceneDisplayCommand('victory', { ...base, phase: 'winner', winnerPending: true }),
+    resolveSceneDisplayCommand('victory', { ...base, winnerConfirmed: true, winner: 'a', winnerForced: true }),
+    { type: 'display', payload: { scene: 'victory' } },
+  );
+  // Forced winner for opponent is replaced when the legitimate winner reaches target.
+  assert.deepEqual(
+    resolveSceneDisplayCommand('victory', { ...base, winnerConfirmed: true, winner: 'b', winnerForced: true }),
     { type: 'winner', payload: { team: 'a' } },
   );
 
-  // Unfinished series, incidents, warmup, pause, room review, active playing or unconfirmed ranking stay on display.
+  // Unfinished series, warmup, pause, active playing or ambiguous winners stay on display.
   for (const blocked of [
     { canShowWinnerA: false },
     { warmup: true },
     { paused: true },
-    { incident: true },
-    { roomReview: true },
-    { roundStatus: 'playing' },
-    { roundStatus: 'ranking', roundResultSource: 'tosu' },
+    { playingNow: true },
     { canShowWinnerA: true, canShowWinnerB: true },
   ] as const) {
     assert.deepEqual(

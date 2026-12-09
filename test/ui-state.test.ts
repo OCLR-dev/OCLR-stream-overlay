@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseLocation, serializeState, changeField, changeBan, derive } from '../ui/model.ts';
+import type { Session } from '../ui/session.ts';
 
 test('old links retain zero, unknown, hash priority and invalid S11 safeguards', () => {
   const state = parseLocation('?scene=playing&mode=3v3&starA=4', '#scene=map-result&starA=0&starB=unknown&exA=0&banA1=HD&banA2=HD');
@@ -57,17 +58,32 @@ test('Ban rejection preserves state, permits repeat NM/FM, and stage changes cle
   assert.equal(derive(group).meta.target, 6);
 });
 
-test('manual broadcast ownership and explicit clear survive later score changes without mutating records', async () => {
+test('Schema v3 poolDisplay derives ban, activePick, used mapResults and open states cleanly without mutating state', async () => {
   const { poolDisplay } = await import('../ui/poolDisplay.ts');
-  const s = { bans: { a: ['hd1', null], b: [null, null] }, rounds: [{ entryId: 'nm1', pickedBy: 'a', status: 'recorded', winner: 'a' }],
-    poolMarks: [{ entryId: 'nm1', status: 'banned', team: 'b' }, { entryId: 'hd1', status: 'open', team: null }] };
+  const s: Pick<Session, 'pool' | 'bans' | 'picks' | 'activePick' | 'mapResults'> = {
+    pool: [
+      { id: 'hd1', beatmapId: 101, mod: 'HD', label: 'HD1', title: '', artist: '', difficulty: '' },
+      { id: 'nm1', beatmapId: 102, mod: 'NM', label: 'NM1', title: '', artist: '', difficulty: '' },
+      { id: 'hr1', beatmapId: 103, mod: 'HR', label: 'HR1', title: '', artist: '', difficulty: '' },
+    ],
+    bans: { a: ['hd1', null], b: [null, null] },
+    picks: {
+      nm1: { team: 'a', at: '2026-12-09T00:00:00.000Z', source: 'manual' },
+      hr1: { team: 'b', at: '2026-12-09T00:01:00.000Z', source: 'manual' },
+    },
+    activePick: { entryId: 'hr1', team: 'b', at: '2026-12-09T00:01:00.000Z', started: false },
+    mapResults: [{
+      id: 'res-1', entryId: 'nm1', beatmapId: 102, mod: 'NM', label: 'NM1', title: '',
+      pickedBy: 'a', winner: 'a', exTeam: null, finalScore: null, source: 'manual',
+      counted: true, exDeducted: null, at: '2026-12-09T00:00:30.000Z',
+    }],
+  };
   const before = structuredClone(s);
-  assert.deepEqual(poolDisplay(s, 'nm1'), { status: 'banned', team: 'b' });
-  assert.deepEqual(poolDisplay(s, 'hd1'), { status: 'open', team: null });
+  assert.deepEqual(poolDisplay(s, 'hd1'), { status: 'banned', team: 'a' });
+  assert.deepEqual(poolDisplay(s, 'nm1'), { status: 'used', team: 'a' });
+  assert.deepEqual(poolDisplay(s, 'hr1'), { status: 'picked', team: 'b' });
+  assert.deepEqual(poolDisplay(s, 'dt1'), { status: 'open', team: null });
   assert.deepEqual(s, before);
-  s.rounds[0].winner = 'b';
-  assert.deepEqual(poolDisplay(s, 'nm1'), { status: 'banned', team: 'b' });
-  assert.deepEqual(poolDisplay({ ...s, poolMarks: undefined }, 'nm1'), { status: 'used', team: 'a' });
 });
 
 test('old backend command rejection explains the service update rather than suggesting match corrections', async () => {
@@ -113,4 +129,9 @@ test('bottom map card uses concise EX team labels and static non-clipping title 
   const columns = readFileSync(new URL('../ui/components/MapColumns.vue', import.meta.url), 'utf8');
   assert.match(columns, /onLocalMetadataUpdate/);
   assert.match(columns, /view\.value\.liveBeatmap/);
+
+  // Native <dialog> must never set unconditional display outside [open].
+  const controlCss = readFileSync(new URL('../ui/control.css', import.meta.url), 'utf8');
+  assert.match(controlCss, /\.desk-startup\[open\]\s*\{[^}]*display:\s*grid;/);
+  assert.doesNotMatch(controlCss, /\.desk-startup\s*\{[^}]*display:/);
 });

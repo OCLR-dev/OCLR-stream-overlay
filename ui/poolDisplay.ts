@@ -1,22 +1,39 @@
+import type { Team } from './model';
 import type { Session } from './session';
 
-// Manual broadcast marks take precedence over the automatic BP display.
-// Clearing a mark explicitly keeps a card open without deleting old results.
-export function poolDisplay(s: Session, entryId: string) {
-  const mark = s.poolMarks?.find(item => item.entryId === entryId);
-  const isTb = s.pool?.find(e => e.id === entryId)?.mod === 'TB';
-  if (mark && !isTb) return { status: mark.status, team: mark.team };
-  const banning = (['a', 'b'] as const).find(team => s.bans[team].includes(entryId));
-  if (banning) return { status: 'banned', team: banning };
-  const round = s.rounds.find(item => item.entryId === entryId && item.status !== 'void');
-  return { status: round?.status === 'recorded' || round?.resultSource === 'series-correction' ? 'used' : round ? 'picked' : 'open', team: isTb ? null : round?.pickedBy ?? null };
+type PoolStateSession = Pick<Session, 'pool' | 'bans' | 'picks' | 'activePick' | 'mapResults'>;
+
+export interface PoolDisplayState {
+  status: 'open' | 'banned' | 'picked' | 'used';
+  team: Team | null;
 }
 
-// A series correction does not identify a map winner. Only a recorded result does.
-export function poolWinner(s: Session, entryId: string) {
-  for (let i = s.rounds.length - 1; i >= 0; i--) {
-    const round = s.rounds[i]!;
-    if (round.entryId === entryId && round.status !== 'void') return round.status === 'recorded' ? round.winner : null;
+// Derive mappool card state directly from Schema v3 flat sources:
+// bans, activePick, mapResults and picks. TB never shows a team Ban or Pick owner.
+export function poolDisplay(s: PoolStateSession, entryId: string): PoolDisplayState {
+  const isTb = s.pool?.find(entry => entry.id === entryId)?.mod === 'TB';
+  const banning = (['a', 'b'] as const).find(team => s.bans[team].includes(entryId));
+  if (banning && !isTb) return { status: 'banned', team: banning };
+  if (s.activePick?.entryId === entryId) {
+    return { status: 'picked', team: isTb ? null : s.activePick.team };
+  }
+  const result = [...(s.mapResults || [])].reverse().find(item => item.entryId === entryId);
+  const pick = s.picks?.[entryId] || null;
+  if (result) {
+    return { status: 'used', team: isTb ? null : pick?.team ?? result.pickedBy ?? null };
+  }
+  if (pick && !isTb) {
+    return { status: 'picked', team: pick.team };
+  }
+  return { status: 'open', team: null };
+}
+
+// An active pick (including a replayed map) hides any prior result until re-recorded.
+export function poolWinner(s: Pick<Session, 'activePick' | 'mapResults'>, entryId: string): Team | null {
+  if (s.activePick?.entryId === entryId) return null;
+  for (let i = (s.mapResults || []).length - 1; i >= 0; i--) {
+    const result = s.mapResults[i]!;
+    if (result.entryId === entryId) return result.winner ?? null;
   }
   return null;
 }
