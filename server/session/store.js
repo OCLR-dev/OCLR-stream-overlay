@@ -1,11 +1,11 @@
-import { afterCommit } from './presentation.js';
-import { scoringLive } from './scoring.js';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
+import { afterCommit } from './presentation.js';
+import { scoringLive } from './scoring.js';
 import { SessionApplication } from './application.js';
-import { migrateSession } from './records.js';
-import { restoreAutomation, bpProgress, canConfirmReplayFinish, comparePoolSlots, exhibitionProgress, seriesOf, streamingImportNeedsInitialization } from './model.js';
+import { migrateToV3, validateSessionV3 } from './records.js';
+import { comparePoolSlots, exhibitionProgress, streamingImportNeedsInitialization } from './model.js';
 
 // Infrastructure owns serialization and publication, never competition rules.
 export class SessionStore extends SessionApplication {
@@ -18,7 +18,8 @@ export class SessionStore extends SessionApplication {
     this.startupChoice = options.state ? randomUUID() : null;
     this.file = options.file ?? null;
     this.persistence = this.file ? 'ready' : 'memory';
-    this.listeners = new Set(); this.tail = Promise.resolve();
+    this.listeners = new Set();
+    this.tail = Promise.resolve();
   }
 
   static async open(file, { initialState } = {}) {
@@ -27,16 +28,28 @@ export class SessionStore extends SessionApplication {
     try {
       original = await readFile(file, 'utf8');
       state = JSON.parse(original);
-      if (![1, 2].includes(state.schema) || !Number.isSafeInteger(state.version) || !state.match || !Array.isArray(state.rounds) || !Array.isArray(state.commandIds)) throw new Error('INVALID_SESSION_FILE');
+      if (![1, 2, 3].includes(state.schema) || !Number.isSafeInteger(state.version) || !state.match || !Array.isArray(state.commandIds)) {
+        throw new Error('INVALID_SESSION_FILE');
+      }
+      if (state.schema === 3) {
+        validateSessionV3(state);
+      } else if (!Array.isArray(state.rounds)) {
+        throw new Error('INVALID_SESSION_FILE');
+      }
     } catch (error) {
       if (error.code !== 'ENOENT') throw new Error('SESSION_RESTORE_FAILED');
       state = initialState?.();
     }
-    if (state?.schema === 1) {
+
+    if (state && (state.schema === 1 || state.schema === 2)) {
       // Preserve the original before any upgraded snapshot can replace it.
-      migrateSession(restoreAutomation(state));
-      try { await writeFile(`${file}.schema-1-${createHash('sha256').update(original).digest('hex').slice(0, 12)}.bak`, original, { mode: 0o600, flag: 'wx' }); }
-      catch (error) { if (error.code !== 'EEXIST') throw error; }
+      validateSessionV3(migrateToV3(state));
+      const hash = createHash('sha256').update(original).digest('hex').slice(0, 12);
+      try {
+        await writeFile(`${file}.schema-${state.schema}-${hash}.bak`, original, { mode: 0o600, flag: 'wx' });
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+      }
     }
     return new SessionStore({ file, state });
   }
@@ -44,22 +57,53 @@ export class SessionStore extends SessionApplication {
   snapshot() {
     const { undo, commandIds, pool, ...session } = this.state;
     const exhibition = exhibitionProgress(this.state);
-    const bp = bpProgress(this.state);
-    // Keep the regular cursor internally so correcting the score can resume it.
-    const suspended = bp.stopped && bp.tiebreaker.eligible && !exhibition;
-    return structuredClone({ snapshotOrder: { epoch: this.snapshotEpoch, seq: ++this.snapshotSeq },
-      roomReview: this.roomReview(), canConfirmReplayFinish: canConfirmReplayFinish(this.state), startupChoice: this.startupChoice,
-      streamingImportNeedsInitialization: streamingImportNeedsInitialization(this.state), session: { ...session, pool: pool.toSorted(comparePoolSlots), ...(suspended ? { action: null, poolChoice: null } : {}), bp, series: seriesOf(this.state),
-      ...(exhibition ? { exhibition } : {}), canUndo: undo.length > 0 }, live: scoringLive(this.state, this.live, this.exScoreEvidence, this.fmPlayingMods), persistence: this.persistence, catalog: this.catalog || null });
+    return structuredClone({
+      snapshotOrder: { epoch: this.snapshotEpoch, seq: ++this.snapshotSeq },
+      startupChoice: this.startupChoice,
+      streamingImportNeedsInitialization: streamingImportNeedsInitialization(this.state),
+      session: {
+        ...session,
+        pool: pool.toSorted(comparePoolSlots),
+        ...(exhibition ? { exhibition } : {}),
+        canUndo: undo.length > 0,
+      },
+      live: scoringLive(
+        this.state,
+        this.live,
+        this.exScoreEvidence,
+        this.fmPlayingMods,
+        this.automation.activeRun?.exMode ?? null,
+        this.automation.activeRun?.id ?? null,
+        this.automation.activeRun?.entryId ?? null,
+      ),
+      persistence: this.persistence,
+      catalog: this.catalog || null,
+    });
   }
-  subscribe(listener) { this.listeners.add(listener); listener(this.snapshot()); return () => this.listeners.delete(listener); }
-  emit() { const value = this.snapshot(); for (const listener of this.listeners) listener(value); }
-  enqueue(fn) { const task = this.tail.then(fn); this.tail = task.catch(() => {}); return task; }
+
+  subscribe(listener) {
+    this.listeners.add(listener);
+    listener(this.snapshot());
+    return () => this.listeners.delete(listener);
+  }
+
+  emit() {
+    const value = this.snapshot();
+    for (const listener of this.listeners) listener(value);
+  }
+
+  enqueue(fn) {
+    const task = this.tail.then(fn);
+    this.tail = task.catch(() => {});
+    return task;
+  }
+
   async archive() {
     if (!this.file) return;
     await mkdir(`${dirname(this.file)}/archive`, { recursive: true, mode: 0o700 });
     await writeFile(`${dirname(this.file)}/archive/${this.state.id}-${this.state.version}.json`, JSON.stringify(this.state), { mode: 0o600 });
   }
+
   async save(next, { allowPickScene = true } = {}) {
     if (this.file) {
       try {
@@ -67,7 +111,9 @@ export class SessionStore extends SessionApplication {
         await writeFile(`${this.file}.tmp`, JSON.stringify(next), { mode: 0o600 });
         await rename(`${this.file}.tmp`, this.file);
       } catch {
-        this.persistence = 'error'; this.emit(); throw new Error('会话保存失败，操作未应用，请检查本机存储');
+        this.persistence = 'error';
+        this.emit();
+        throw new Error('会话保存失败，操作未应用，请检查本机存储');
       }
     }
     this.persistence = this.file ? 'ready' : 'memory';
@@ -75,5 +121,4 @@ export class SessionStore extends SessionApplication {
     this.state = next;
     afterCommit(this, before, next, allowPickScene);
   }
-
 }

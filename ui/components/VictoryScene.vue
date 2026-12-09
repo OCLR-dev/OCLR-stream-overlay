@@ -60,7 +60,7 @@ const winnerTitleSize = computed(() => winnerHeadlineTier(view.value.winner || '
 const recapDensity = computed(() => recapStripDensity(view.value.recapRounds.length));
 
 const recapTooltip = (item: VictoryRecapItem) => {
-  const pickText = item.pickedBy ? `${view.value.names[item.pickedBy]} Pick` : '决胜图 TB';
+  const pickText = item.mod === 'TB' ? '决胜图 TB' : item.pickedBy ? `${view.value.names[item.pickedBy]} Pick` : 'Pick 未知';
   const winText = item.winner ? `${view.value.names[item.winner]} 胜` : '本图平局';
   const exText = item.exTeam ? ` · EX（${view.value.names[item.exTeam]}）` : '';
   const margin = item.marginText ? ` · 分差 ${item.marginText}` : '';
@@ -384,7 +384,7 @@ const orderSummary = (team: Team) => {
               class="victory-recap-item"
               :data-mod="item.mod"
               :data-winner="item.winner || 'draw'"
-              :data-pick="item.pickedBy || 'tb'"
+              :data-pick="item.pickedBy || (item.mod === 'TB' ? 'tb' : 'none')"
               :data-break="item.isBreak ? '1' : '0'"
               :style="modColorStyle(item.mod)"
               :title="recapTooltip(item)"
@@ -393,7 +393,7 @@ const orderSummary = (team: Team) => {
                 <strong class="recap-slot">{{ item.label }}</strong>
                 <span v-if="item.exTeam && recapDensity !== 'dense'" class="recap-ex-tag" :data-team="item.exTeam">EX</span>
                 <span
-                  v-else-if="recapDensity === 'spacious'"
+                  v-else-if="recapDensity === 'spacious' && (item.pickedBy || item.mod === 'TB')"
                   class="recap-pick-tag"
                   :data-team="item.pickedBy || 'tb'"
                 >
@@ -405,7 +405,7 @@ const orderSummary = (team: Team) => {
                 {{ item.marginText || (item.isBreak ? '破发得分' : '') }}
               </span>
               <span
-                v-else-if="recapDensity === 'compact'"
+                v-else-if="recapDensity === 'compact' && (item.pickedBy || item.mod === 'TB')"
                 class="recap-pick-tag is-row"
                 :data-team="item.pickedBy || 'tb'"
               >

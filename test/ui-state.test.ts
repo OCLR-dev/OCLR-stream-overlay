@@ -58,17 +58,36 @@ test('Ban rejection preserves state, permits repeat NM/FM, and stage changes cle
   assert.equal(derive(group).meta.target, 6);
 });
 
-test('manual broadcast ownership and explicit clear survive later score changes without mutating records', async () => {
+test('Schema v3 poolDisplay derives ban, activePick, used mapResults and open states cleanly without mutating state', async () => {
   const { poolDisplay } = await import('../ui/poolDisplay.ts');
-  const s = { bans: { a: ['hd1', null], b: [null, null] }, rounds: [{ entryId: 'nm1', pickedBy: 'a', status: 'recorded', winner: 'a' }],
-    poolMarks: [{ entryId: 'nm1', status: 'banned', team: 'b' }, { entryId: 'hd1', status: 'open', team: null }] };
+  const s = {
+    pool: [
+      { id: 'hd1', mod: 'HD', label: 'HD1', beatmapId: 101, title: '', artist: '', difficulty: '' },
+      { id: 'nm1', mod: 'NM', label: 'NM1', beatmapId: 102, title: '', artist: '', difficulty: '' },
+      { id: 'nm2', mod: 'NM', label: 'NM2', beatmapId: 103, title: '', artist: '', difficulty: '' },
+      { id: 'tb1', mod: 'TB', label: 'TB1', beatmapId: 104, title: '', artist: '', difficulty: '' },
+    ],
+    bans: { a: ['hd1', null] as [string | null, string | null], b: [null, null] as [string | null, string | null] },
+    picks: { nm1: { team: 'a' as const, at: '2026-11-01T00:00:00Z', source: 'manual' as const } },
+    activePick: { entryId: 'nm2', team: 'b' as const, at: '2026-11-01T00:01:00Z', started: false },
+    mapResults: [
+      {
+        id: 'r1', entryId: 'nm1', beatmapId: 102, mod: 'NM', label: 'NM1', title: '',
+        pickedBy: 'a' as const, winner: 'a' as const, exTeam: null, finalScore: null,
+        source: 'manual' as const, counted: true, exDeducted: null, at: '2026-11-01T00:02:00Z',
+      },
+    ],
+  };
   const before = structuredClone(s);
-  assert.deepEqual(poolDisplay(s, 'nm1'), { status: 'banned', team: 'b' });
-  assert.deepEqual(poolDisplay(s, 'hd1'), { status: 'open', team: null });
+  assert.deepEqual(poolDisplay(s, 'hd1'), { status: 'banned', team: 'a' });
+  assert.deepEqual(poolDisplay(s, 'nm1'), { status: 'used', team: 'a' });
+  assert.deepEqual(poolDisplay(s, 'nm2'), { status: 'picked', team: 'b' });
+  assert.deepEqual(poolDisplay(s, 'tb1'), { status: 'open', team: null });
   assert.deepEqual(s, before);
-  s.rounds[0].winner = 'b';
-  assert.deepEqual(poolDisplay(s, 'nm1'), { status: 'banned', team: 'b' });
-  assert.deepEqual(poolDisplay({ ...s, poolMarks: undefined }, 'nm1'), { status: 'used', team: 'a' });
+
+  const controlCss = readFileSync(new URL('../ui/control.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(controlCss, /\.desk-startup\s*\{[^}]*display:\s*grid/, 'closed <dialog> must not override UA display:none');
+  assert.match(controlCss, /\.desk-startup\[open\]\s*\{[^}]*display:\s*grid/);
 });
 
 test('old backend command rejection explains the service update rather than suggesting match corrections', async () => {
@@ -92,8 +111,12 @@ test('fullRoster preserves all team members independently of active playing slot
 
 test('custom waiting pool shows known rules for its actual BP and configured TB', async () => {
   const { customWaitingPoolRule } = await import('../ui/poolDisplay.ts');
-  const rules = (bestOf: number | null, mods: string[], preset: string | null, mode = 'rule') =>
-    customWaitingPoolRule({ match: { bestOf, bpPreset: preset }, pool: mods.map(mod => ({ mod })), bp: { mode } } as Session);
+  const rules = (bestOf: number | null, mods: string[], preset: string | null, mode: 'rule' | 'manual' = 'rule') =>
+    customWaitingPoolRule({
+      match: { bestOf, bpPreset: preset },
+      pool: mods.map(mod => ({ mod })),
+      bpCursor: { mode },
+    } as Session);
   const preset = 'single-ban-alternate';
 
   assert.equal(rules(null, ['NM'], null), '');

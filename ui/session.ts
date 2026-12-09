@@ -6,50 +6,188 @@ export function commandErrorMessage(message: unknown) {
   return typeof message === 'string' && message ? message : '操作未应用';
 }
 
-export interface PoolEntry { id: string; beatmapId: number; setId?: number; mod: string; label: string; title: string; artist: string; difficulty: string }
-export interface MatchTeam { id: string | null; name: string; roster: { name: string; osuId: number | null; tier?: number }[] }
+export interface PoolEntry {
+  id: string;
+  beatmapId: number;
+  setId?: number;
+  mod: string;
+  label: string;
+  title: string;
+  artist: string;
+  difficulty: string;
+}
+
+type TeamMember = { name: string; osuId: number | null; tier?: number };
+
+export interface MatchTeam {
+  id: string | null;
+  name: string;
+  avatarKey?: string | null;
+  roster: TeamMember[];
+  registeredRoster?: TeamMember[];
+}
+
 export type SeriesRule = { type: 'first_to'; wins: number } | { type: 'fixed_maps'; count: number; allowDraw?: boolean };
+
 export interface ExhibitionRules {
-  roundName: string; series: SeriesRule | null; tiedMapPolicy: 'require_replay' | 'count_as_draw' | null; autoResults: boolean;
+  roundName: string;
+  series: SeriesRule | null;
+  tiedMapPolicy: 'require_replay' | 'count_as_draw' | null;
+  autoResults: boolean;
 }
+
 interface StreamingFixture {
-  id: string; label: string; roundName?: string; scheduledAt: string; exhibition?: boolean; home: MatchTeam | null; away: MatchTeam | null;
+  id: string;
+  label: string;
+  roundName?: string;
+  scheduledAt: string;
+  exhibition?: boolean;
+  home: MatchTeam | null;
+  away: MatchTeam | null;
 }
-export interface BpAction { id: string; kind: 'ban' | 'pick'; team: Team; slot: number | null; ordinal?: number }
-export type BpPhase = 'ban1' | 'pick1' | 'ban2' | 'pick2';
-export interface Round { id: string; replayOf?: string; entryId: string; pickedBy: Team | null; status: 'prepared' | 'playing' | 'ranking' | 'recorded' | 'void'; winner: Team | null; runId: string | null; source: string; resultSource?: string; autoProtected?: boolean; finalScore: { a: number | null; b: number | null } | null; scoreCalculation?: CompetitionScore; exTeam: Team | null }
-export interface PoolMark { entryId: string; status: 'open' | 'banned' | 'picked'; team: Team | null }
+
+export interface BpAction {
+  kind: 'ban' | 'pick';
+  team: Team;
+  slot: 0 | 1 | null;
+  ordinal?: number;
+}
+
+export interface BpCursor {
+  mode: 'roll' | 'manual' | 'rule';
+  banFirst: Team | null;
+  pickFirst: Team | null;
+  current: BpAction | null;
+  queue: BpAction[];
+  nextPair: number;
+  advancedFromResultId?: string | null;
+  preset?: string | null;
+  repeatTeam?: Team | null;
+}
+
+export interface PickRecord {
+  team: Team;
+  at: string;
+  source: 'manual' | 'room-map';
+}
+
+export interface ActivePick {
+  entryId: string;
+  team: Team;
+  at: string;
+  started: boolean;
+}
+
+export interface MapResult {
+  id: string;
+  entryId: string | null;
+  beatmapId: number | null;
+  mod: string | null;
+  label: string;
+  title: string;
+  pickedBy: Team | null;
+  winner: Team | null;
+  exTeam: Team | null;
+  finalScore: { a: number; b: number } | null;
+  scoreCalculation?: CompetitionScore;
+  source: 'tosu' | 'manual';
+  counted: boolean;
+  exDeducted: Team | null;
+  at: string;
+}
+
+export interface HistoryChange {
+  type: string;
+  resultId?: string;
+  winner?: Team;
+  scores?: { left: number; right: number };
+}
+
+export interface HistoryEntry {
+  id: string;
+  at: string;
+  version: number;
+  message: string;
+  source: string;
+  changes?: HistoryChange[];
+}
+
 export interface Session {
-  schema: number; id: string; version: number; warmup?: boolean;
-  match: { title: string; edition: string | null; fixtureId: string | null; poolId: string | null; provenance: string;
-    custom?: boolean; stageName?: string; bestOf?: number | null; bpRule?: string; bpPreset?: string | null; stage: MatchStage; mode: MatchMode; source: '4x3' | '16x9'; teams: Record<Team, MatchTeam>; exhibition?: ExhibitionRules };
+  schema: 3;
+  id: string;
+  version: number;
+  match: {
+    title: string;
+    edition: string | null;
+    fixtureId: string | null;
+    roundName?: string;
+    poolId: string | null;
+    provenance: string;
+    custom?: boolean;
+    stageName?: string;
+    bestOf?: number | null;
+    bpRule?: string;
+    bpPreset?: string | null;
+    stage: MatchStage;
+    mode: MatchMode;
+    source: '4x3' | '16x9';
+    teams: Record<Team, MatchTeam>;
+    exhibition?: ExhibitionRules;
+  };
   exhibition?: { limit: number; played: number; complete: boolean; winner: Team | null; draw: boolean };
-  poolChoice?: { team: Team; kind: 'ban' | 'pick' } | null;
-  pool: PoolEntry[]; poolMarks?: PoolMark[]; phase: 'arrival' | 'roll' | 'bp' | 'playing' | 'winner'; scene: string; returnScene: string | null; paused: boolean; sceneOverride: { scene: string; until: 'next-match-event' } | null;
-  arrived: Record<Team, boolean>; ready: Record<Team, boolean>;
+  pool: PoolEntry[];
+  series: Record<Team, number>;
+  bans: Record<Team, [string | null, string | null]>;
+  emptyBans: Record<Team, [boolean, boolean]>;
+  picks: Record<string, PickRecord>;
+  activePick: ActivePick | null;
+  mapResults: MapResult[];
+  bpCursor: BpCursor | null;
+  ex: { team: Team | null; remaining: Record<Team, number> };
+  ready: Record<Team, boolean>;
   roll: { a: number | null; b: number | null; winner: Team | null; pickFirst: Team | null; banFirst: Team | null };
-  action: BpAction | null; queue: BpAction[]; planVerification?: string | null; bans: Record<Team, [string | null, string | null]>;
-  emptyBans?: Record<Team, [boolean, boolean]>;
-  bp?: { preset?: string | null; retract?: { canRetract: boolean; reason: string | null; actionId: string | null; selectionId: string | null }; phases?: BpPhase[]; current: BpAction | null; next: BpAction | null; waiting: string | null; stopped: boolean; mode: string; phase?: BpPhase | null; canStart?: boolean; canApply: boolean; canReplace: boolean; rollChanged: boolean; tiebreaker?: { eligible: boolean; active: boolean; canPrepare: boolean; reason: string } };
-  auto: { wsUrl?: string | null; bp: boolean; scenes: boolean; results: boolean; profile: string; left: string; right: string; mapDebounceMs: number; rankingDebounceMs: number };
-  bpHistory?: { actionId: string; kind: string; retracted?: boolean }[];
-  rounds: Round[]; currentRoundId: string | null; winner: Team | null;
-  winnerPending?: { team: Team; endsAt: number } | null;
-  incident?: { kind: 'prestart-abort' | 'abort' | 'player-disconnect' | 'spectator' | 'unverified'; roundId: string; reason: string; source: string; at: string } | null;
-  series: Record<Team, number>; seriesAdjustment: Record<Team, number>;
-  ex: { team: Team | null; remaining: Record<Team, number> }; pauseType: 'normal' | 'technical' | 'tactical';
-  pauseTimer?: { durationSeconds: number; endsAt: number } | null;
-  resumeAt?: number | null;
-  history: { id: string; at: string; version: number; message: string; source: string; changes?: { type: string; attemptId?: string; resultId?: string; winner?: Team; scores?: { left: number; right: number } }[] }[]; canUndo: boolean;
+  warmup: boolean;
+  scene: 'waiting' | 'roll' | 'mappool' | 'playing' | 'victory' | 'pause';
+  returnScene: string | null;
+  paused: boolean;
+  pauseType: 'normal' | 'technical' | 'tactical';
+  pauseTeam: Team | null;
+  pauseTimer: { durationSeconds: number; endsAt: number } | null;
+  resumeAt: number | null;
+  sceneOverride: { scene: string; until: 'next-match-event' } | null;
+  winner: Team | null;
+  winnerConfirmed: boolean;
+  winnerForced?: boolean;
+  skipNextAutoAward: boolean;
+  auto: {
+    wsUrl?: string | null;
+    bp: boolean;
+    scenes: boolean;
+    results: boolean;
+    profile: string;
+    left: string;
+    right: string;
+    mapDebounceMs: number;
+    rankingDebounceMs: number;
+  };
+  history: HistoryEntry[];
+  canUndo: boolean;
 }
+
 export interface BeatmapStats {
   clockRate?: number | null;
-  stars: { total: number | null }; cs: { converted: number | null }; hp: { converted: number | null };
-  ar: { converted: number | null }; od: { converted: number | null }; bpm: { common: number | null };
+  stars: { total: number | null };
+  cs: { converted: number | null };
+  hp: { converted: number | null };
+  ar: { converted: number | null };
+  od: { converted: number | null };
+  bpm: { common: number | null };
 }
+
 // Cached messages have a server-owned ID; raw/older tosu services may omit it.
 export interface RoomChatLine { id?: string; team?: string; name?: string; message?: string; timestamp?: string }
 export interface RoomPlayer { ipcId: number | null; side: 'left' | 'right' | null; osuId: number | null; name: string | null }
+
 export interface CompetitionScore {
   rule: 'client' | 'unknown' | 'fm-ez-v1' | 'ex-slots';
   fm?: boolean;
@@ -59,36 +197,74 @@ export interface CompetitionScore {
   rawTotalScore: { left: number | null; right: number | null };
   reason: string | null;
 }
-export interface RoomReview {
-  kind: 'pick' | 'tb'; stage: 'ready' | 'playing' | 'ranking' | 'finished'; roundId: string | null;
-  unavailableReason?: string | null; entryId: string | null; roomLabel: string; preparedLabel: string | null;
-}
+
 export interface Envelope {
   snapshotOrder?: { epoch: string; seq: number };
   streamingImportNeedsInitialization?: boolean;
-  roomReview?: RoomReview | null;
-  canConfirmReplayFinish?: boolean;
   startupChoice?: string | null;
-  session: Session; persistence: string;
+  session: Session;
+  persistence: string;
   live: {
     chat?: { sessionId: string; generation: number; lines: RoomChatLine[] };
-    streaming?: { status: string; edition: string | null; updatedAt: string | null; error: string | null; afterFixtureId?: string | null; hasMore?: boolean;
+    streaming?: {
+      status: string;
+      edition: string | null;
+      updatedAt: string | null;
+      error: string | null;
+      afterFixtureId?: string | null;
+      hasMore?: boolean;
       tasks?: { nextFixture: StreamingFixture }[];
-      data: null | { nextFixture: StreamingFixture | null;
-        stage: null | { roundName: string; playersPerTeam?: number | null; mode?: string; scoringRules?: SeriesRule | null }; mappools: { id: string; name: string }[] } };
+      data: null | {
+        nextFixture: StreamingFixture | null;
+        stage: null | { roundName: string; playersPerTeam?: number | null; mode?: string; scoringRules?: SeriesRule | null };
+        mappools: { id: string; name: string }[];
+      };
+    };
     sources?: { launcherTosu?: boolean; tosu: 'simulated' | 'live'; oclr: 'remote-read-only' | 'offline-fixture' | 'disabled-custom' };
     note: string;
     oclr: { status: string; updatedAt: string | null; error: string | null };
-    tosu: { status: string; updatedAt: string | null; data: null | {
-      beatmap: { id: number | null; checksum?: string | null; title: string | null; artist?: string | null; difficulty?: string | null;
-        time: { current: number | null; firstObject: number | null; lastObject: number | null };
-        stats: BeatmapStats | null };
-      tourney: null | { teams: { left: string | null; right: string | null }; ipcState: number | null; scoreVisible?: boolean | null;
-        totalScore: { left: number | null; right: number | null }; competitionScore?: CompetitionScore; chat: RoomChatLine[] | null; players?: RoomPlayer[] }
-    } };
+    tosu: {
+      status: string;
+      updatedAt: string | null;
+      data: null | {
+        beatmap: {
+          id: number | null;
+          checksum?: string | null;
+          title: string | null;
+          artist?: string | null;
+          difficulty?: string | null;
+          time: { current: number | null; firstObject: number | null; lastObject: number | null };
+          stats: BeatmapStats | null;
+        };
+        tourney: null | {
+          teams: { left: string | null; right: string | null };
+          ipcState: number | null;
+          scoreVisible?: boolean | null;
+          totalScore: { left: number | null; right: number | null };
+          competitionScore?: CompetitionScore;
+          chat: RoomChatLine[] | null;
+          players?: RoomPlayer[];
+        };
+      };
+    };
   };
-  catalog: null | { edition: string | null; kind?: string; warnings?: string[]; capturedOn?: string | null; teams: MatchTeam[]; pools: { id: string; name: string; entries: PoolEntry[] }[];
-    fixtures: { id: string; label: string; roundName: string; exhibition?: boolean; home: { team?: { id: string } | null }; away: { team?: { id: string } | null }; pool: { id: string } | null }[] };
+  catalog: null | {
+    edition: string | null;
+    kind?: string;
+    warnings?: string[];
+    capturedOn?: string | null;
+    teams: MatchTeam[];
+    pools: { id: string; name: string; entries: PoolEntry[] }[];
+    fixtures: {
+      id: string;
+      label: string;
+      roundName: string;
+      exhibition?: boolean;
+      home: { team?: { id: string } | null };
+      away: { team?: { id: string } | null };
+      pool: { id: string } | null;
+    }[];
+  };
 }
 
 export function useSession() {

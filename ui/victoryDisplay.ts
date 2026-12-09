@@ -1,5 +1,5 @@
 import type { RosterMember, Team } from './model';
-import type { PoolEntry, Round } from './session';
+import type { MapResult, PoolEntry } from './session';
 import { formatTeamScore } from './scoreFormat.ts';
 
 export type DemoWinner = 'pending' | 'a' | 'b' | 'draw';
@@ -29,7 +29,7 @@ export function isChampionshipRound(roundName: string | null | undefined): boole
   return !!roundName && !NON_GRAND_FINAL_RE.test(roundName) && GRAND_FINAL_RE.test(roundName);
 }
 
-export function formatScoreMargin(finalScore: Round['finalScore']): string | null {
+export function formatScoreMargin(finalScore: MapResult['finalScore']): string | null {
   const a = finalScore?.a;
   const b = finalScore?.b;
   if (typeof a !== 'number' || typeof b !== 'number' || !Number.isFinite(a) || !Number.isFinite(b)) return null;
@@ -39,28 +39,27 @@ export function formatScoreMargin(finalScore: Round['finalScore']): string | nul
   return `+${formatTeamScore(diff)}`;
 }
 
-export function buildRecapRounds(rounds: readonly Round[], pool: readonly PoolEntry[]): VictoryRecapItem[] {
+export function buildRecapRounds(mapResults: readonly MapResult[], pool: readonly PoolEntry[]): VictoryRecapItem[] {
   const poolById = new Map(pool.map(entry => [entry.id, entry]));
-  const recorded = rounds.filter(round => round.status === 'recorded');
-  return recorded.map((round, index) => {
-    const entry = poolById.get(round.entryId);
-    const mod = entry?.mod || 'NM';
+  return mapResults.map((result, index) => {
+    const entry = result.entryId ? poolById.get(result.entryId) : undefined;
+    const mod = entry?.mod || result.mod || 'NM';
     const isTb = mod === 'TB';
-    const pickedBy = isTb ? null : round.pickedBy ?? null;
-    const winner = round.winner ?? null;
+    const pickedBy = isTb ? null : result.pickedBy ?? null;
+    const winner = result.winner ?? null;
     return {
-      id: round.id,
+      id: result.id,
       order: index + 1,
-      beatmapId: entry?.beatmapId || 0,
+      beatmapId: entry?.beatmapId || result.beatmapId || 0,
       ...(entry?.setId ? { setId: entry.setId } : {}),
       mod,
-      label: entry?.label || mod,
-      title: entry?.title || '',
+      label: entry?.label || result.label || mod,
+      title: entry?.title || result.title || '',
       pickedBy,
       winner,
-      exTeam: round.exTeam ?? null,
+      exTeam: result.exTeam ?? null,
       isBreak: Boolean(pickedBy && winner && pickedBy !== winner),
-      marginText: formatScoreMargin(round.finalScore),
+      marginText: formatScoreMargin(result.finalScore),
     };
   });
 }
@@ -174,13 +173,10 @@ export type SceneDisplayCommand =
 export interface WinnerSwitchContext {
   warmup: boolean;
   paused: boolean;
-  incident: boolean;
-  roomReview: boolean;
-  phase: string;
-  committedWinner: Team | null;
-  winnerPending: boolean;
-  roundStatus: string | null;
-  roundResultSource: string | null;
+  winnerConfirmed: boolean;
+  winner: Team | null;
+  winnerForced: boolean;
+  playingNow: boolean;
   canShowWinnerA: boolean;
   canShowWinnerB: boolean;
   canShowDraw: boolean;
@@ -194,10 +190,7 @@ export function resolveSceneDisplayCommand(
   ctx: WinnerSwitchContext | null | undefined,
 ): SceneDisplayCommand {
   if (scene !== 'victory' || !ctx) return { type: 'display', payload: { scene } };
-  if (ctx.warmup || ctx.paused || ctx.incident || ctx.roomReview) {
-    return { type: 'display', payload: { scene: 'victory' } };
-  }
-  if (ctx.roundStatus === 'playing' || (ctx.roundStatus === 'ranking' && ctx.roundResultSource !== 'series-correction')) {
+  if (ctx.warmup || ctx.paused || ctx.playingNow) {
     return { type: 'display', payload: { scene: 'victory' } };
   }
   const eligibleTeam: Team | null | undefined =
@@ -207,8 +200,8 @@ export function resolveSceneDisplayCommand(
     : undefined;
   if (eligibleTeam === undefined) return { type: 'display', payload: { scene: 'victory' } };
 
-  const alreadyCommitted = ctx.phase === 'winner' && !ctx.winnerPending && (
-    eligibleTeam !== null ? ctx.committedWinner === eligibleTeam : ctx.committedWinner === null
+  const alreadyCommitted = ctx.winnerConfirmed && (
+    eligibleTeam !== null ? ctx.winner === eligibleTeam : ctx.winner === null
   );
   if (alreadyCommitted) return { type: 'display', payload: { scene: 'victory' } };
 

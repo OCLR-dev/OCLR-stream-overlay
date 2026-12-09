@@ -15,19 +15,28 @@ export const SIM_POOL = [
 export const WARMUP = { id: 'sim-warmup', label: '热身（池外）', mod: 'NM', beatmapId: 799999, title: '模拟热身 / 连接基线', artist: '模拟艺术家', difficulty: '模拟难度' };
 
 export const seedCommands = () => [
-  ['setup', { title: 'OCLR · 模拟 tosu WebSocket（非实机）', stage: 'group', mode: '4v4', source: '4x3',
-    teams: Object.fromEntries(['a', 'b'].map((team, i) => [team, { id: `sim-team-${team}`, name: i === 0 ? SIM_TEAMS.left : SIM_TEAMS.right,
-      roster: Array.from({ length: 4 }, (_, n) => ({ name: `SIM-${team.toUpperCase()}${n + 1}`, osuId: 900001 + i * 10 + n })) }])), pool: SIM_POOL }],
-  ['arrival', { team: 'a', arrived: true, ready: true }],
-  ['arrival', { team: 'b', arrived: true, ready: true }],
-  ['roll', { a: 83, b: 52, winner: 'a', pickFirst: 'a', banFirst: 'a' }],
-  // This is a declared test sequence, not a claim about official BP order.
-  ['set-action', { action: { kind: 'ban', team: 'a', slot: 0 }, queue: [
-    { kind: 'ban', team: 'b', slot: 0 }, { kind: 'pick', team: 'a' }, { kind: 'pick', team: 'b' },
-  ] }],
-  ['auto', { bp: true, scenes: true, locked: false, profile: 'stable-tourney', ...SIM_TEAMS }],
+  ['setup', {
+    title: 'OCLR · 模拟 tosu WebSocket（非实机）',
+    stage: 'group',
+    mode: '4v4',
+    source: '4x3',
+    teams: Object.fromEntries(['a', 'b'].map((team, i) => [team, {
+      id: `sim-team-${team}`,
+      name: i === 0 ? SIM_TEAMS.left : SIM_TEAMS.right,
+      roster: Array.from({ length: 4 }, (_, n) => ({ name: `SIM-${team.toUpperCase()}${n + 1}`, osuId: 900001 + i * 10 + n })),
+    }])),
+    pool: SIM_POOL,
+  }],
+  ['ready', { team: 'a', ready: true }],
+  ['ready', { team: 'b', ready: true }],
+  ['set-roll', { a: 83, b: 52, winner: 'a', pickFirst: 'a', banFirst: 'a' }],
+  ['display', { scene: 'mappool' }],
+  ['auto', { bp: true, scenes: true, results: true, profile: 'stable-tourney', ...SIM_TEAMS }],
 ];
 
 export function simulationSession() {
-  return seedCommands().reduce((state, [type, payload]) => transition(state, { id: randomUUID(), version: state.version, type, payload }), newSession());
+  return seedCommands().reduce(
+    (state, [type, payload]) => transition(state, { id: randomUUID(), version: state.version, type, payload }),
+    newSession(),
+  );
 }
