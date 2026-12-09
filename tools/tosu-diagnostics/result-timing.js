@@ -13,11 +13,16 @@ const results = [];
 let transform = value => value;
 const originalWire = stack.simulator.wire.bind(stack.simulator);
 stack.simulator.wire = () => JSON.stringify(transform(JSON.parse(originalWire())));
-const current = () => stack.store.state.rounds.find(r => r.id === stack.store.state.currentRoundId);
+const lastResult = () => stack.store.state.mapResults.at(-1) || null;
 const inspect = () => {
   const { session } = stack.store.snapshot();
-  return { scene: session.scene, status: current()?.status, series: session.series,
-    incident: session.incident?.kind || null, finalScore: current()?.finalScore || null };
+  return {
+    scene: session.scene,
+    series: session.series,
+    mapResults: session.mapResults.length,
+    finalScore: lastResult()?.finalScore || null,
+    activeRun: Boolean(stack.store.automation.activeRun),
+  };
 };
 async function until(predicate, label) {
   const deadline = Date.now() + 4000;
@@ -27,18 +32,26 @@ async function until(predicate, label) {
   }
   throw new Error(`Probe setup timed out: ${label}`);
 }
-const command = (type, payload) => stack.store.command({ id: crypto.randomUUID(), version: stack.store.state.version, type, payload });
+const command = async (type, payload) => {
+  const id = crypto.randomUUID();
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await stack.store.command({ id, version: stack.store.state.version, type, payload });
+    } catch (error) {
+      if (attempt >= 4 || error.message !== '会话已被其他操作更新，请核对最新状态后重试') throw error;
+    }
+  }
+};
 async function prepare() {
   transform = value => value;
   await stack.simulator.reset();
-  await command('set-action', { action: { kind: 'pick', team: 'a' }, queue: [{ kind: 'pick', team: 'b' }] });
-  await command('apply-bp', { entryId: 'sim-nm1' });
+  await command('apply-pool-action', { entryId: 'sim-nm1', action: 'pick', team: 'a' });
   stack.simulator.set({ mapId: 710001, ipcState: 1, growing: false });
   await delay(600);
 }
 async function play() {
   stack.simulator.set({ ipcState: 3 });
-  await until(() => current()?.status === 'playing', 'Playing');
+  await until(() => Boolean(stack.store.automation.activeRun), 'Playing');
 }
 const send = async (patch, ms = 450) => { stack.simulator.set(patch); await delay(ms); };
 const noWin = s => s.series.a === 0 && s.series.b === 0;
@@ -83,12 +96,12 @@ try {
   }, s => s[0].series.b === 1 && s[0].finalScore.a === 0);
   await probe('first-ranking', '首次收到的就是 Ranking，未观察到本次 Playing', async sample => {
     await send({ ipcState: 4, left: 1200, right: 1500 }, 700); sample('unobserved-run');
-  }, s => noWin(s[0]) && s[0].status === 'prepared');
+  }, s => noWin(s[0]) && s[0].mapResults === 0);
   await probe('ipc-blip', 'Ranking 短暂出现后返回 Playing', async sample => {
     await play(); await send({ ipcState: 4, left: 1200, right: 1000 }, 100);
     await send({ ipcState: 3 }, 350); sample('returned-playing');
     await send({ ipcState: 4, right: 1500 }); sample('real-ranking');
-  }, s => noWin(s[0]) && s[0].status === 'playing' && s[1].series.b === 1);
+  }, s => noWin(s[0]) && s[0].activeRun && s[1].series.b === 1);
   await probe('client-still-incomplete', '一路命中数未完成，管理器已 Ranking', async sample => {
     await play();
     transform = value => {
@@ -106,10 +119,10 @@ try {
   await probe('coherent-stale', '全体字段一致但实际是旧快照，IPC 单独先变 Ranking', async sample => {
     await play(); await send({ ipcState: 4, left: 1200, right: 1000 }, 1600); sample('coherent-but-not-final');
   }, s => noWin(s[0]));
-  await probe('late-same-winner', '先自动计胜后总分继续上涨：撤回自动加分，等待核对', async sample => {
+  await probe('late-same-winner', '先自动计胜后总分继续上涨：非阻塞撤回自动加分', async sample => {
     await play(); await send({ ipcState: 4, left: 1200, right: 1000 });
     await send({ left: 1600, right: 1100 }); sample('late-final-totals');
-  }, s => noWin(s[0]) && s[0].status === 'ranking' && s[0].incident === 'unverified');
+  }, s => noWin(s[0]) && s[0].mapResults === 0);
   await probe('single-results-screen', '单个选中实例先到 ResultsScreen，但赛事 IPC 仍是 Playing', async sample => {
     await play(); transform = value => ({ ...value, state: { number: 7, name: 'ResultsScreen' } });
     await send({ left: 1200, right: 1000 }, 700); sample('single-client-results');
@@ -121,15 +134,23 @@ try {
   await probe('missing-spectator', '最后一路窗口消失后仍收到 Ranking', async sample => {
     await play(); await send({ missingClient: true }, 200);
     await send({ ipcState: 4, left: 1200, right: 1000 }); sample('missing-client');
-  }, s => noWin(s[0]) && s[0].incident === 'unverified');
-  await probe('abort-before-ranking', 'Playing → Idle → 旧 Ranking', async sample => {
+  }, s => noWin(s[0]));
+  await probe('abort-before-ranking', 'Playing → Idle → 旧 Ranking（中途 abort 重置 run）', async sample => {
     await play(); await send({ ipcState: 1 }, 200);
     await send({ ipcState: 4, left: 1200, right: 1000 }); sample('aborted');
-  }, s => noWin(s[0]) && s[0].incident === 'unverified');
-  const report = { generatedAt: new Date().toISOString(), transport: 'real localhost WebSocket / synthetic tosu frames',
-    actualOsuTested: false, summary: { total: results.length, pass: results.filter(r => r.pass).length, risk: results.filter(r => !r.pass).length }, results };
+  }, s => noWin(s[0]) && s[0].mapResults === 0);
+
+  const report = {
+    generatedAt: new Date().toISOString(),
+    transport: 'real localhost WebSocket / synthetic tosu frames',
+    actualOsuTested: false,
+    summary: { total: results.length, pass: results.filter(r => r.pass).length, risk: results.filter(r => !r.pass).length },
+    results,
+  };
   await mkdir(dirname(output), { recursive: true });
   await writeFile(output, JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify({ ...report.summary, report: output }));
   process.exitCode = report.summary.risk ? 1 : 0;
-} finally { await stack.stop(); }
+} finally {
+  await stack.stop();
+}

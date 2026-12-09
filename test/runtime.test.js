@@ -29,13 +29,13 @@ test('simulation resumes competition records and syncs display names from the co
   try {
     const state = simulationSession();
     state.match.teams.a.name = '保留的本机队名';
-    state.poolMarks = [{ entryId: 'sim-nm1', status: 'banned', team: 'b' }];
+    state.bans.b[0] = 'sim-nm1';
     await writeFile(file, JSON.stringify(state), { mode: 0o600 });
     const room = { ...initialRoom(), mapId: 710003, growing: false };
     stack = await startSimulation({ offlineOclr: true, appPort: 0, wsPort: 0, sessionFile: file, initialRoom: room });
     await stack.store.tail;
     assert.equal(stack.store.file, file);
-    for (const field of ['id', 'pool', 'poolMarks', 'rounds', 'bans', 'roll', 'seriesAdjustment']) assert.deepEqual(stack.store.state[field], state[field], field);
+    for (const field of ['id', 'pool', 'bans', 'picks', 'mapResults', 'roll', 'series']) assert.deepEqual(stack.store.state[field], state[field], field);
     assert.equal(stack.simulator.room.mapId, room.mapId);
     const deadline = Date.now() + 3000;
     while (stack.store.live.tosu.status !== 'live' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
@@ -43,13 +43,13 @@ test('simulation resumes competition records and syncs display names from the co
     const roomName = stack.store.live.tosu.data.tourney.teams.left;
     const store = stack.store;
     await stack.stop(); stack = null;
-    await store.command({ id: crypto.randomUUID(), version: store.state.version, type: 'map-mark', payload: { entryId: 'sim-nm1', status: 'open', team: null } });
+    await store.command({ id: crypto.randomUUID(), version: store.state.version, type: 'apply-pool-action', payload: { entryId: 'sim-nm1', action: 'clear' } });
     const reopened = await SessionStore.open(file);
     assert.equal(reopened.state.id, state.id);
     assert.equal(reopened.state.match.teams.a.name, roomName);
     assert.deepEqual(reopened.state.match.teams.a.roster, state.match.teams.a.roster);
     assert.equal(reopened.state.match.teams.a.id, state.match.teams.a.id);
-    assert.deepEqual(reopened.state.poolMarks, [{ entryId: 'sim-nm1', status: 'open', team: null }]);
+    assert.equal(reopened.state.bans.b[0], null);
     await assert.rejects(startSimulation({ offlineOclr: true, appPort: 0, wsPort: 0, sessionFile: join(directory, 'missing.json') }), { code: 'ENOENT' });
   } finally { await stack?.stop(); await rm(directory, { recursive: true, force: true }); }
 });

@@ -2929,6 +2929,11 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 .pause-mark { display: flex; gap: 18px; margin-bottom: 18px; }
 .pause-mark span { width: 30px; height: 96px; background: linear-gradient(#c5a3ff, #7c3aed); box-shadow: 0 0 32px #7c3aed66; transform: skew(-8deg); }
 .pause-primary h3 { margin: 18px 0 0; font-size: 64px; font-weight: 800; letter-spacing: .12em; }
+.pause-team-badge { display: inline-flex; align-items: center; gap: 14px; margin-top: 20px; padding: 10px 24px; border-radius: 999px; border: 1px solid #ff6b8a88; background: #ff476e24; }
+.pause-team-badge[data-team='b'] { border-color: #6ea8ff88; background: #4a8eff24; }
+.pause-team-side { font-family: var(--mono); font-size: 13px; font-weight: 800; letter-spacing: .14em; color: #ff9ab0; }
+.pause-team-badge[data-team='b'] .pause-team-side { color: #96c1ff; }
+.pause-team-badge strong { font-size: 24px; font-weight: 800; color: #ffffff; max-width: 560px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pause-countdown { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 24px; }
 .pause-countdown span { color: var(--muted); font-size: 14px; font-weight: 700; letter-spacing: .2em; }
 .pause-countdown strong { color: #e6d6ff; font-family: var(--display); font-size: 64px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: .04em; line-height: 1; text-shadow: 0 0 30px #7c3aed55; }
@@ -2939,8 +2944,8 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 .pause-row:last-child { border-bottom: 0; }
 .pause-row span { color: var(--muted); font-size: 16px; }
 .pause-row strong { color: #eee2ff; font-size: 19px; text-align: right; }
-.pause-row:nth-child(2) span { color: #ff91a7; }
-.pause-row:nth-child(3) span { color: #8abaff; }
+.pause-row--a span, .pause-row--team[data-team='a'] strong { color: #ff91a7; }
+.pause-row--b span, .pause-row--team[data-team='b'] strong { color: #8abaff; }
 
 .scene-tab, .mode-button, .demo-button, .clean-button, .s11-select { transition: color 160ms, border-color 160ms, background-color 160ms; }
 @media (max-width: 1280px) { .review-topline { grid-template-columns: minmax(0, 1fr) auto; } }

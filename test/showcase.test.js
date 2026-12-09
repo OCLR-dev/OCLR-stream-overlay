@@ -132,7 +132,7 @@ test('manual pool recording is independent of match progress and later control-p
   await setPool(showcase, 'HD2 101 Showcase title');
   const pool = showcase.snapshot().pool;
   session.state.scene = 'playing';
-  session.state.seriesAdjustment.a = 2;
+  session.state.series.a = 2;
   session.state.pool = [];
   session.emit();
   frame(session, pool[0]);

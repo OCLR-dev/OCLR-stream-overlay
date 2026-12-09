@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startSimulation } from '../tools/tosu-simulator/stack.js';
-import { newSession, currentRound } from '../server/session/model.js';
+import { newSession } from '../server/session/model.js';
 
 // Explicit contract fixtures; no production key, real match or internet used.
 const config = { mode: 'bearer', backend: 'https://oclr.invalid', origin: 'http://localhost:3000', key: 'unit-test-credential' };
@@ -90,13 +90,13 @@ test('imported historical pool drives simulated maps and new game results, witho
   assert.ok(maps.some(m => m.beatmapId === 991001)); assert.ok(!maps.some(m => m.beatmapId === 710001));
   await room(stack, { leftName: 'Explicit room left', rightName: 'Explicit room right', growing: false });
   await until(() => stack.store.state.auto.left === 'Explicit room left' && stack.store.state.auto.right === 'Explicit room right');
-  await command(stack, 'set-action', { action: { kind: 'pick', team: 'a' }, queue: [{ kind: 'pick', team: 'b' }] });
+  await command(stack, 'set-bp-cursor', { current: { kind: 'pick', team: 'a' }, queue: [{ kind: 'pick', team: 'b' }] });
   await delay(200);
   await room(stack, { mapId: 991001, ipcState: 1 });
-  await until(() => currentRound(stack.store.state)?.status === 'prepared');
+  await until(() => stack.store.state.activePick?.entryId === 'gs1:NM1');
   assert.equal(stack.simulator.snapshot().frame.beatmap.title, 'Published contract fixture');
-  await room(stack, { ipcState: 3 }); await until(() => currentRound(stack.store.state)?.status === 'playing');
-  await room(stack, { ipcState: 4, left: 900, right: 800 }); await until(() => currentRound(stack.store.state)?.status === 'recorded');
+  await room(stack, { ipcState: 3 }); await until(() => stack.store.state.activePick?.started === true);
+  await room(stack, { ipcState: 4, left: 900, right: 800 }); await until(() => stack.store.state.mapResults.length === 1);
   assert.deepEqual(stack.store.snapshot().session.series, { a: 1, b: 0 });
 });
 
@@ -141,8 +141,9 @@ test('a fresh real-API simulator follows Playing and scores with no manual room 
   const live = stack.store.snapshot();
   assert.equal(live.live.tosu.data.tourney.totalScore.left, 432100);
   assert.equal(live.live.tosu.data.tourney.totalScore.right, 123400);
-  assert.equal(live.session.incident, null); assert.equal(live.session.currentRoundId, null);
+  assert.equal(live.session.activePick, null);
   await room(stack, { ipcState: 4 }); await delay(600);
-  assert.deepEqual(stack.store.snapshot().session.series, { a: 0, b: 0 });
-  assert.deepEqual(stack.store.state.rounds, []);
+  // Empty pool with observed Ready -> Playing -> Ranking awards cleanly in v3!
+  assert.deepEqual(stack.store.snapshot().session.series, { a: 1, b: 0 });
+  assert.equal(stack.store.state.mapResults.length, 1);
 });

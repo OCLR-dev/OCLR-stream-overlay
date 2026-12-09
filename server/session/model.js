@@ -1,16 +1,46 @@
+import { randomUUID } from 'node:crypto';
 import { followScene } from './presentation.js';
 import { validRosterTier } from '../roster-tiers.js';
-import { exhibitionOf, fixedSeries, targetOf, seriesOf, validSeries, seriesComplete, canShowWinner, canShowDraw, exhibitionProgress, rulesOf, automaticResultEligible } from './rules.js';
-import { migrateSession, synchronizeRecords, settleEx, refundReplayEx } from './records.js';
-export { targetOf, seriesOf, seriesComplete, canShowWinner, exhibitionProgress } from './rules.js';
-import { randomUUID } from 'node:crypto';
 import { validTeamImageId } from '../team-art.js';
+import {
+  exhibitionOf,
+  fixedSeries,
+  targetOf,
+  seriesOf,
+  drawnMapsOf,
+  mapsPlayedOf,
+  clampSeries,
+  validSeries,
+  isRaceToTarget,
+  seriesComplete,
+  canShowWinner,
+  canShowDraw,
+  exhibitionProgress,
+  isTiebreakerScore,
+  rulesOf,
+  automaticResultEligible,
+} from './rules.js';
+import { migrateToV3 } from './records.js';
+
+export {
+  targetOf,
+  seriesOf,
+  seriesComplete,
+  canShowWinner,
+  canShowDraw,
+  exhibitionProgress,
+  isTiebreakerScore,
+  rulesOf,
+  automaticResultEligible,
+} from './rules.js';
 
 export const SCENES = ['waiting', 'roll', 'mappool', 'playing', 'victory', 'pause'];
 const MODS = ['NM', 'HD', 'HR', 'DT', 'FM', 'TB'];
 const SIDES = ['a', 'b'];
+
 export class SessionRejection extends Error {}
 export const requireValue = (ok, message) => { if (!ok) throw new SessionRejection(message); };
+
 const text = (value, max = 160) => typeof value === 'string' && value.length <= max;
 const side = value => SIDES.includes(value);
 const clone = value => structuredClone(value);
@@ -24,94 +54,88 @@ const contextOf = state => {
 };
 const newId = state => contextOf(state).newId();
 const decidedAt = state => contextOf(state).now;
+const isoAt = state => new Date(decidedAt(state)).toISOString();
 
 export function newSession({ newId: makeId = randomUUID } = {}) {
   return {
-    schema: 2, id: makeId(), version: 0,
-    match: { title: 'OCLR S11', edition: null, fixtureId: null, poolId: null, provenance: 'manual',
-      stage: 'group', mode: '4v4', source: '4x3',
-      teams: { a: { id: null, name: '左队待设置', roster: [] }, b: { id: null, name: '右队待设置', roster: [] } } },
-    pool: [], warmup: false, poolMarks: [], poolChoice: null, arrived: { a: false, b: false }, ready: { a: false, b: false },
+    schema: 3,
+    id: makeId(),
+    version: 0,
+    match: {
+      title: 'OCLR S11',
+      edition: null,
+      fixtureId: null,
+      poolId: null,
+      provenance: 'manual',
+      stage: 'group',
+      mode: '4v4',
+      source: '4x3',
+      teams: {
+        a: { id: null, name: '左队待设置', roster: [] },
+        b: { id: null, name: '右队待设置', roster: [] },
+      },
+    },
+    pool: [],
+    series: { a: 0, b: 0 },
+    bans: { a: [null, null], b: [null, null] },
+    emptyBans: { a: [false, false], b: [false, false] },
+    picks: {},
+    activePick: null,
+    mapResults: [],
+    bpCursor: null,
+    ex: { team: null, remaining: { a: 2, b: 2 } },
+    ready: { a: false, b: false },
     roll: { a: null, b: null, winner: null, pickFirst: null, banFirst: null },
-    phase: 'arrival', scene: 'waiting', returnScene: null, paused: false, sceneOverride: null, automationVersion: 3,
-    auto: { bp: true, scenes: true, results: true, profile: 'unverified', left: '', right: '', mapDebounceMs: 400, rankingDebounceMs: 250 },
-    action: null, queue: [], bpFlow: null, emptyBans: { a: [false, false], b: [false, false] }, planVerification: null, bans: { a: [null, null], b: [null, null] }, bpHistory: [],
-    selections: {}, results: {}, pendingResults: [], currentSelectionId: null, rules: { type: 'oclr', version: 1 }, rounds: [], currentRoundId: null, incident: null, winner: null, winnerPending: null, seriesAdjustment: { a: 0, b: 0 },
-    exRevision: { a: 0, b: 0 }, ex: { team: null, remaining: { a: 2, b: 2 } }, pauseType: 'normal', pauseTimer: null, resumeAt: null,
-    history: [], undo: [], commandIds: [],
+    warmup: false,
+    scene: 'waiting',
+    returnScene: null,
+    paused: false,
+    pauseType: 'normal',
+    pauseTeam: null,
+    pauseTimer: null,
+    resumeAt: null,
+    sceneOverride: null,
+    winner: null,
+    winnerConfirmed: false,
+    winnerForced: false,
+    skipNextAutoAward: false,
+    auto: {
+      bp: true,
+      scenes: true,
+      results: true,
+      profile: 'unverified',
+      left: '',
+      right: '',
+      mapDebounceMs: 400,
+      rankingDebounceMs: 250,
+    },
+    history: [],
+    undo: [],
+    commandIds: [],
   };
 }
 
-// Upgrade the old implicit global locks only when their origin is known. An
-// explicit/ambiguous old hold becomes an explicit pause. Upgrade undo
-// domains too, so undo cannot silently reinstall the old defaults or locks.
-export function restoreAutomation(state) {
-  const legacyScene = draft => draft?.scene === 'map-result' || draft?.returnScene === 'map-result' || draft?.sceneOverride?.scene === 'map-result';
-  if (state.automationVersion === 3 && !legacyScene(state) && !(state.undo || []).some(item => legacyScene(item.state))) return state;
-  const next = clone(state);
-  const upgrade = (draft, trail) => {
-    if (draft.scene === 'map-result') draft.scene = 'playing';
-    if (draft.returnScene === 'map-result') draft.returnScene = 'playing';
-    if (draft.sceneOverride?.scene === 'map-result') draft.sceneOverride.scene = 'playing';
-    if (draft.automationVersion === 3) return;
-    const cause = [...trail].reverse().find(item => !item.state.locked)?.message;
-    const incidental = draft.automationVersion !== 2 && cause && /手动切画面并锁定|已准备本图|人工调整本图|保存本场队伍与图池|已同步本场图池/.test(cause);
-    if (draft.locked && incidental) draft.sceneOverride = { scene: draft.scene, until: 'next-match-event' };
-    draft.paused = !!draft.paused || draft.scene === 'pause' || (!!draft.locked && !incidental);
-    if (draft.paused) draft.returnScene ||= draft.scene === 'pause' ? 'waiting' : draft.scene;
-    delete draft.locked;
-    draft.sceneOverride ??= null;
-    draft.auto.results ??= true;
-    if (draft.auto.profile === 'unverified' && !draft.auto.left && !draft.auto.right) {
-      draft.auto.bp = true; draft.auto.scenes = true;
-    }
-    draft.automationVersion = 3;
-  };
-  const oldTrail = clone(next.undo || []);
-  upgrade(next, oldTrail);
-  next.undo?.forEach((item, index) => upgrade(item.state, oldTrail.slice(0, index)));
-  return next;
-}
-
-export const currentRound = s => s.rounds.find(r => r.id === s.currentRoundId) || null;
-export const entryOf = (s, id) => s.pool.find(e => e.id === id);
-
-export function canConfirmReplayFinish(s) {
-  const round = currentRound(s);
-  if (round?.status !== 'prepared' || !round.replayOf || round.identityUnresolved ||
-      s.phase !== 'bp' || s.paused || s.warmup || s.action || !entryOf(s, round.entryId) || seriesComplete(s)) return false;
-  const previous = s.rounds.find(attempt => attempt.id === round.replayOf);
-  return previous?.status === 'void' && previous.entryId === round.entryId;
-}
+export const entryOf = (s, id) => (id ? s.pool.find(e => e.id === id) || null : null);
 
 export function streamingImportNeedsInitialization(s) {
-  return !(!s.match.fixtureId && !s.pool.length && !s.rounds.length && !s.bpHistory?.length && !s.action && !s.queue.length &&
-    s.phase === 'arrival' && s.scene === 'waiting' && !s.paused && !s.incident && s.roll.a === null && s.roll.b === null && !s.roll.winner && !s.roll.pickFirst && !s.roll.banFirst &&
-    !s.poolMarks?.length && SIDES.every(t => !s.bans[t].some(Boolean) && seriesOf(s)[t] === 0));
-}
-const domain = s => ({ warmup: false, poolMarks: [], poolChoice: null, ...Object.fromEntries(Object.entries(s).filter(([key]) => !['version', 'history', 'undo', 'commandIds'].includes(key))) });
-
-function holdRound(s, kind, reason, source = 'manual') {
-  const round = currentRound(s);
-  requireValue(round && ['prepared', 'playing', 'ranking'].includes(round.status), '没有待处理本图；已计胜请先撤回本局计胜');
-  s.incident = { kind: kind === 'abort' && round.status === 'prepared' ? 'prestart-abort' : kind,
-    roundId: round.id, reason, source, at: new Date(decidedAt(s)).toISOString() };
-}
-
-// Returning to the ready room cancels only the observed unfinished attempt.
-// Preserve the displayed scene, selection, BP, EX and aggregate corrections.
-function prepareAbortedRound(s) {
-  const round = currentRound(s);
-  requireValue(round?.status === 'playing' && round.runId && !round.bpReleased && !s.action, '本局不能自动恢复准备');
-  const next = { ...clone(round), id: newId(s), replayOf: round.id, status: 'prepared', winner: null,
-    runId: null, finalScore: null, exTeam: s.ex.team };
-  for (const key of ['bpReleased', 'bpReleaseHistory', 'resultSource', 'startedBy', 'autoProtected', 'scoreCalculation']) delete next[key];
-  delete next.attemptId; delete next.resultId;
-  round.status = 'void';
-  s.rounds.push(next); s.currentRoundId = next.id; s.phase = 'bp'; s.incident = null;
+  return !(
+    !s.match.fixtureId &&
+    !s.pool.length &&
+    !s.mapResults.length &&
+    !Object.keys(s.picks).length &&
+    !s.activePick &&
+    !s.bpCursor &&
+    s.scene === 'waiting' &&
+    !s.paused &&
+    !s.winnerConfirmed &&
+    s.roll.a === null && s.roll.b === null && !s.roll.winner && !s.roll.pickFirst && !s.roll.banFirst &&
+    SIDES.every(t => !s.bans[t].some(Boolean) && !s.emptyBans[t].some(Boolean) && s.series[t] === 0)
+  );
 }
 
-const requireResolved = (s, roundId = s.currentRoundId) => requireValue(!s.incident || s.incident.roundId !== roundId, '本图异常尚未处理，请确认继续本局或由裁判确认重赛');
+const domain = s => Object.fromEntries(
+  Object.entries(s).filter(([key]) => !['version', 'history', 'undo', 'commandIds'].includes(key)),
+);
 
 export function normalizePool(entries) {
   requireValue(Array.isArray(entries) && entries.length <= 120, '图池格式无效（最多 120 条）');
@@ -122,9 +146,16 @@ export function normalizePool(entries) {
     requireValue(Number.isSafeInteger(entry.beatmapId) && entry.beatmapId > 0 && MODS.includes(entry.mod), '谱面 ID 或 mod 无效');
     requireValue(text(entry.label, 24) && entry.label, '请填写图池标签，例如 HD2');
     for (const field of ['title', 'artist', 'difficulty']) requireValue(entry[field] == null || text(entry[field], 300), '谱面文字过长');
-    return { id: entry.id, beatmapId: entry.beatmapId, mod: entry.mod, label: entry.label,
-      title: entry.title || '', artist: entry.artist || '', difficulty: entry.difficulty || '',
-      ...(Number.isSafeInteger(entry.setId) && entry.setId > 0 ? { setId: entry.setId } : {}) };
+    return {
+      id: entry.id,
+      beatmapId: entry.beatmapId,
+      mod: entry.mod,
+      label: entry.label,
+      title: entry.title || '',
+      artist: entry.artist || '',
+      difficulty: entry.difficulty || '',
+      ...(Number.isSafeInteger(entry.setId) && entry.setId > 0 ? { setId: entry.setId } : {}),
+    };
   });
 }
 
@@ -139,7 +170,11 @@ function normalizeRoster(roster) {
     requireValue(p && text(p.name, 80) && p.name.trim(), '选手姓名无效');
     requireValue(p.osuId == null || (Number.isSafeInteger(p.osuId) && p.osuId > 0), '选手 ID 无效');
     requireValue(p.tier == null || validRosterTier(p.tier), '选手 Tier 无效，请填写 0（队长）或 1–100 的整数，未知请留空');
-    return { name: p.name.trim(), osuId: p.osuId ?? null, ...(validRosterTier(p.tier) ? { tier: p.tier } : {}) };
+    return {
+      name: p.name.trim(),
+      osuId: p.osuId ?? null,
+      ...(validRosterTier(p.tier) ? { tier: p.tier } : {}),
+    };
   });
 }
 
@@ -150,7 +185,10 @@ function normalizeTeams(teams) {
     requireValue(value && text(value.name, 300) && value.name.trim(), '请填写双方队名');
     requireValue(value.id == null || text(value.id, 100), '队伍 ID 无效');
     requireValue(value.avatarKey == null || (validTeamImageId(value.id) && validTeamImageId(value.avatarKey)), '队伍图片标识无效');
-    result[team] = { id: value.id || null, name: value.name.trim(), avatarKey: value.avatarKey ?? null,
+    result[team] = {
+      id: value.id || null,
+      name: value.name.trim(),
+      avatarKey: value.avatarKey ?? null,
       roster: normalizeRoster(value.roster),
       ...(value.registeredRoster != null ? { registeredRoster: normalizeRoster(value.registeredRoster) } : {}),
     };
@@ -167,603 +205,619 @@ function normalizeExhibition(value) {
     ['require_replay', 'count_as_draw'].includes(tiedMapPolicy) &&
     (series?.type === 'first_to' ? bounded(series.wins) :
       series?.type === 'fixed_maps' && bounded(series.count) && typeof series.allowDraw === 'boolean'), '表演赛赛制无效');
-  return { roundName: value.roundName.trim(), tiedMapPolicy, autoResults: value.autoResults,
-    series: series === null ? null : series.type === 'first_to' ? { type: series.type, wins: series.wins } :
-      { type: series.type, count: series.count, allowDraw: series.allowDraw } };
+  return {
+    roundName: value.roundName.trim(),
+    tiedMapPolicy,
+    autoResults: value.autoResults,
+    series: series === null ? null : series.type === 'first_to'
+      ? { type: series.type, wins: series.wins }
+      : { type: series.type, count: series.count, allowDraw: series.allowDraw },
+  };
 }
 
-function normalizeAction(s, action) {
+function normalizeBpAction(action) {
   requireValue(action && ['ban', 'pick'].includes(action.kind) && side(action.team), '请明确 BP 动作与行动队伍');
   requireValue(action.kind !== 'ban' || [0, 1].includes(action.slot), 'Ban 槽位无效');
-  return { id: newId(s), kind: action.kind, team: action.team, slot: action.kind === 'ban' ? action.slot : null };
+  return {
+    kind: action.kind,
+    team: action.team,
+    slot: action.kind === 'ban' ? action.slot : null,
+    ...(Number.isSafeInteger(action.ordinal) && action.ordinal >= 1 ? { ordinal: action.ordinal } : {}),
+  };
 }
 
-// Promote an existing action without discarding the one waiting at the cursor.
-// A new ID prevents an earlier room-map event from applying to this selection.
-function promoteBpAction(s, choice) {
-  const matches = action => action && action.kind === choice.kind && action.team === choice.team &&
-    (choice.kind !== 'ban' || action.slot === choice.slot);
-  let selected = s.action;
-  if (!matches(selected)) {
-    const index = s.queue.findIndex(matches);
-    selected = index < 0 ? {} : s.queue.splice(index, 1)[0];
-    if (s.action) s.queue.unshift(s.action);
-  }
-  s.action = { ...selected, ...normalizeAction(s, choice) };
-  s.bpFlow ||= { mode: 'manual' };
-}
+const bpStarted = s =>
+  s.mapResults.length > 0 ||
+  Object.keys(s.picks).length > 0 ||
+  s.activePick !== null ||
+  SIDES.some(t => s.bans[t].some(Boolean) || s.emptyBans[t].some(Boolean));
 
-// The two Roll choices are independent. Only a pristine match is enrolled;
-// existing/manual sessions and their undo domains keep their original order.
-const bpStarted = s => s.rounds.length > 0 || (s.bpHistory || []).length > 0 || SIDES.some(t => s.bans[t].some(Boolean));
 function syncRollFlow(s) {
-  if (bpStarted(s) || s.bpFlow?.mode === 'manual' || (!s.bpFlow &&
-    (s.action || s.queue.length || s.planVerification || (s.bpFlow === undefined && s.history.some(h => /设置明确 BP|更新明确配置的后续 BP/.test(h.message)))))) return false;
+  if (bpStarted(s) || s.bpCursor?.mode === 'manual') return false;
   if (!rulesOf(s).rollReady(s.roll)) {
-    if (s.bpFlow?.mode === 'roll') { s.action = null; s.queue = []; s.bpFlow = null; }
+    if (s.bpCursor?.mode === 'roll') s.bpCursor = null;
     return false;
   }
   const { banFirst, pickFirst } = s.roll;
-  if (s.bpFlow?.banFirst === banFirst && s.bpFlow?.pickFirst === pickFirst) return true;
-  s.bpFlow = { version: 1, mode: 'roll', banFirst, pickFirst, nextPair: 2 };
-  // OCLR S11 rule 8:
-  //   Ban 1 (first-Ban team) -> Ban 1 (other) ->
-  //   Pick 1 + Pick 2 (first-Pick team, then the other, one map each) ->
-  //   Ban 2 (first-Ban team) -> Ban 2 (other) ->
-  //   Pick 3 + Pick 4 -> Pick 5 + Pick 6 ... alternating from the first-Pick team
-  //   for as long as BP keeps being needed.
-  // Keep both Ban rounds in the order when an operator promotes an action.
-  // Later Picks are replenished in alternating pairs by takeBpAction.
-  // Exhibition Roll only supplies the first Pick; Ban policies remain manual.
-  s.queue = rulesOf(s).opening({ banFirst, pickFirst }).map(action => ({ ...normalizeAction(s, action), ...(action.ordinal ? { ordinal: action.ordinal } : {}) }));
-  s.action = s.queue.shift();
-  if (['arrival', 'roll'].includes(s.phase)) s.phase = 'bp';
+  if (s.bpCursor?.mode === 'roll' && s.bpCursor.banFirst === banFirst && s.bpCursor.pickFirst === pickFirst) return true;
+  const queue = rulesOf(s).opening({ banFirst, pickFirst }).map(normalizeBpAction);
+  const current = queue.shift() || null;
+  s.bpCursor = { mode: 'roll', banFirst, pickFirst, current, queue, nextPair: 2 };
   return true;
 }
 
-function lastFinishedPickRound(s) {
-  const rounds = s.rounds.filter(r => ['playing', 'ranking', 'recorded'].includes(r.status) && r.bpAction?.kind === 'pick');
-  return rounds.length ? rounds[rounds.length - 1] : null;
-}
-
-// Continue from the last Pick that actually entered play. bpAction is the
-// recorded Pick identity, so a later "调整本图 Pick 方" on the round does not
-// change the rotation. When no Pick has started yet, use the Roll winner.
-function nextPickTeam(s) {
-  const last = lastFinishedPickRound(s);
-  if (last) return last.bpAction.team === 'a' ? 'b' : 'a';
-  return s.bpFlow?.pickFirst || s.roll.pickFirst || null;
-}
-
-function resolveBpStartOrder(s) {
-  const other = team => team === 'a' ? 'b' : 'a';
-  const exhibitionPick = s.bpFlow?.pickFirst || s.roll.pickFirst;
-  if (exhibitionOf(s) && side(exhibitionPick)) {
-    return { pickFirst: exhibitionPick, banFirst: s.bpFlow?.banFirst || s.roll.banFirst || other(exhibitionPick) };
-  }
-  if (s.bpFlow?.banFirst && s.bpFlow?.pickFirst) return { banFirst: s.bpFlow.banFirst, pickFirst: s.bpFlow.pickFirst };
-  if (s.roll.banFirst && s.roll.pickFirst) return { banFirst: s.roll.banFirst, pickFirst: s.roll.pickFirst };
-  const choice = s.poolChoice;
-  if (choice?.kind === 'ban') return { banFirst: choice.team, pickFirst: other(choice.team) };
-  if (choice?.kind === 'pick') return { banFirst: other(choice.team), pickFirst: choice.team };
-  return { banFirst: 'a', pickFirst: 'b' };
-}
-
-// Start a BP from a pristine match. The operator's first team choice decides
-// which team leads that action; the other team leads the other action.
-function startBpFromChoice(s, team, kind) {
-  const other = team === 'a' ? 'b' : 'a';
-  const banFirst = kind === 'ban' ? team : other;
-  const pickFirst = kind === 'pick' ? team : other;
-  s.bpFlow = { version: 1, mode: 'roll', banFirst, pickFirst, nextPair: 2 };
-  const plan = rulesOf(s).fromChoice({ team, kind, pickFirst: s.roll.pickFirst }).map(action => ({ ...normalizeAction(s, action), ...(action.ordinal ? { ordinal: action.ordinal } : {}) }));
-  s.bpFlow.pickFirst = plan.find(action => action.kind === 'pick').team;
-  s.action = plan.shift(); s.queue = plan;
-  s.poolChoice = { team, kind };
-  s.planVerification = null;
-  s.phase = 'bp';
-  s.scene = 'mappool';
-}
-
-function bpPhaseOfAction(action) {
-  if (!action) return null;
-  if (action.kind === 'ban') return action.slot === 0 ? 'ban1' : 'ban2';
-  return (action.ordinal ?? 1) >= 2 ? 'pick2' : 'pick1';
-}
-
-function currentBpPhase(s) {
-  const round = currentRound(s);
-  if (!s.action && round && ['prepared', 'playing'].includes(round.status) && round.bpAction?.kind === 'pick') {
-    return bpPhaseOfAction(round.bpAction);
-  }
-  return bpPhaseOfAction(s.action || s.queue[0] || round?.bpAction || null);
-}
-
-function phaseHasRecords(s, phase) {
-  if (phase === 'ban1' || phase === 'ban2') {
-    const slot = phase === 'ban1' ? 0 : 1;
-    return SIDES.some(team => !!(s.bans[team][slot] || s.emptyBans?.[team]?.[slot]));
-  }
-  const picks = s.rounds.filter(r => r.status !== 'void' && r.bpAction?.kind === 'pick');
-  return phase === 'pick1'
-    ? picks.some(r => (r.bpAction.ordinal ?? 1) <= 1)
-    : picks.some(r => (r.bpAction.ordinal ?? 0) >= 2);
-}
-
-const bpActionKey = action => action
-  ? `${action.kind}:${action.team}:${action.kind === 'ban' ? action.slot : action.ordinal ?? 1}`
-  : '';
-
-function takeBpAction(s) {
+export function takeNextBpAction(s) {
+  const cursor = s.bpCursor;
+  if (!cursor) return null;
   const replenish = () => {
-    if (s.bpFlow?.mode !== 'roll' || s.queue.length) return;
-    const { nextPair } = s.bpFlow;
-    const first = nextPickTeam(s) || s.bpFlow.pickFirst;
-    s.queue.push(...rulesOf(s).replenish(first, nextPair).map(action => ({ ...normalizeAction(s, action), ordinal: action.ordinal })));
-    s.bpFlow.nextPair++;
+    if (cursor.mode !== 'roll' || cursor.queue.length) return;
+    const first = cursor.pickFirst || s.roll.pickFirst || 'a';
+    cursor.queue.push(...rulesOf(s).replenish(first, cursor.nextPair).map(normalizeBpAction));
+    cursor.nextPair++;
   };
   for (;;) {
     replenish();
-    const action = s.queue.shift() || null;
-    if (action?.kind === 'ban' && (s.bans[action.team][action.slot] || s.emptyBans?.[action.team]?.[action.slot])) continue;
+    const action = cursor.queue.shift() || null;
+    if (!action) return null;
+    if (action.kind === 'ban' && (s.bans[action.team][action.slot] || s.emptyBans[action.team][action.slot])) continue;
     return action;
   }
 }
 
-// End-of-map and awarding a win are deliberately separate. Release once at a
-// verified finish; missing totals must not prevent preparing the next map.
-function releaseRoundBp(s, round) {
-  if (round.bpReleased) return;
-  round.bpReleased = true;
-  round.bpReleaseHistory = (s.bpHistory || []).length;
-  if (round.id === s.currentRoundId && !s.action && entryOf(s, round.entryId)?.mod !== 'TB') s.action = takeBpAction(s);
-  if (s.action) s.poolChoice = { team: s.action.team, kind: s.action.kind };
-}
-
-function finishRound(s, round, { manual = false } = {}) {
-  round.status = 'ranking';
-  if (manual) {
-    round.resultSource = 'manual-finish';
-    round.autoProtected = true;
+export function syncWinnerValidity(s) {
+  if (!s.winnerConfirmed) {
+    s.winnerForced = false;
+    return;
   }
-  releaseRoundBp(s, round);
-}
-
-export function bpStopReason(s) {
-  if (seriesComplete(s) || s.phase === 'winner') return exhibitionOf(s) ? '表演赛已达到结束条件，请核对最终比分'
-    : '比赛已结束，停止 BP；请核对比分并展示 Winner';
-  const round = currentRound(s);
-  if (!exhibitionOf(s) && round && entryOf(s, round.entryId)?.mod === 'TB') return ['ranking', 'recorded'].includes(round.status) ? 'TB 已结束，等待核对赛果；不推进普通 Pick' : null;
-  if (!exhibitionOf(s) && tiebreakerProgress(s).eligible) return '已到决胜比分，请核对赛果并单独准备 TB';
-  if (!exhibitionOf(s) && s.bpFlow?.mode === 'roll') {
-    const finished = s.rounds.filter(r => ['ranking', 'recorded'].includes(r.status) && entryOf(s, r.entryId)?.mod !== 'TB').length;
-    if (finished >= 2 * (targetOf(s) - 1) || SIDES.every(t => seriesOf(s)[t] === targetOf(s) - 1)) return '常规选图已结束，等待裁判核对赛果与 TB；TB 单独准备';
+  if (s.winnerForced && side(s.winner)) {
+    const opp = s.winner === 'a' ? 'b' : 'a';
+    if (!canShowWinner(s, opp) && !canShowDraw(s)) return;
   }
-  return null;
+  const valid = s.winner === null ? canShowDraw(s) : canShowWinner(s, s.winner);
+  if (!valid) {
+    s.winnerConfirmed = false;
+    s.winnerForced = false;
+    s.winner = null;
+  }
 }
 
-export function tiebreakerProgress(s) {
-  const target = targetOf(s);
-  const score = seriesOf(s);
-  const exhibition = exhibitionOf(s);
-  const eligible = rulesOf(s).tbEligible(s);
-  const round = currentRound(s);
-  const active = !!round && round.status !== 'void' && entryOf(s, round.entryId)?.mod === 'TB';
-  const unresolved = s.rounds.some(r => ['playing', 'ranking'].includes(r.status) && r.resultSource !== 'series-correction' && !(active && r.id === round.id));
-  const reason = !eligible ? exhibition ? '本场无可用的表演赛 TB' : '先核对系列比分与赛制，双方均达到先胜目标减一才准备 TB'
-    : s.paused ? '暂停中，返回原画面后再准备 TB'
-    : s.incident || unresolved ? '先核对待处理的本图赛果，再准备 TB'
-    : round?.status === 'prepared' && !active ? '先作废误准备的普通选图，再单独准备 TB'
-    : active && round.status !== 'prepared' ? 'TB 已开始；核对赛果或按裁判决定重赛'
-    : active && round.status === 'prepared' ? 'TB 决胜图已准备，等待比赛开始；禁 Ban／EX'
-    : !s.pool.some(e => e.mod === 'TB') ? '已到决胜比分，请在比赛配置补齐本场 TB 谱面'
-    : exhibition ? '如裁判确认本场使用 TB，点击 TieBreaker 手动准备' : '已到决胜比分，按裁判确认点击 TieBreaker，直接准备本场决胜图';
-  return { eligible, active, canPrepare: eligible && !s.paused && !s.incident && !unresolved &&
-    (!round || round.status !== 'prepared' || active) && (!active || round.status === 'prepared') && s.pool.some(e => e.mod === 'TB'), reason };
-}
-
-function retractionTarget(s, request = {}) {
-  const history = s.bpHistory.filter(event => !event.retracted);
-  const latest = history.at(-1);
-  const round = request.selectionId
-    ? s.rounds.find(item => item.selectionId === request.selectionId && item.status !== 'void')
-    : request.actionId
-      ? s.rounds.find(item => item.status !== 'void' && (item.actionId === request.actionId || history.some(event => event.actionId === request.actionId && event.selectionId === item.selectionId)))
-      : !['ban', 'empty-ban'].includes(latest?.kind) && currentRound(s)?.status === 'prepared' ? currentRound(s) : null;
-  let events;
-  if (round) {
-    const linked = history.filter(event => event.selectionId === round.selectionId);
-    if (linked.length) events = linked;
-    else {
-      // Pre-review v2 history had no selection tag. Follow the explicit
-      // contiguous replace-pick revisions back to their original Pick.
-      let index = history.findLastIndex(event => event.actionId === round.actionId);
-      while (index >= 0 && history[index].kind === 'replace-pick') index--;
-      events = index >= 0 && history[index].kind === 'pick'
-        ? history.slice(index).filter(event => ['pick', 'replace-pick'].includes(event.kind)) : [];
+function clearEntryMarks(s, entryId) {
+  for (const team of SIDES) {
+    for (const slot of [0, 1]) {
+      if (s.bans[team][slot] === entryId) s.bans[team][slot] = null;
     }
-  } else events = history.filter(event => event.actionId === (request.actionId || latest?.actionId));
-  const event = events.find(item => ['ban', 'pick', 'empty-ban'].includes(item.kind));
-  const matchesRequest = (!request.selectionId || round?.selectionId === request.selectionId) &&
-    (!request.actionId || round?.actionId === request.actionId || events.some(item => item.actionId === request.actionId));
-  const reason = !matchesRequest ? 'BP 撤回目标已变化，请核对当前动作'
-    : !event ? '该 BP 动作不存在或已撤回'
-    : !events.includes(latest) || history.slice(history.indexOf(event)).some(item => !events.includes(item)) ? '已有后续 BP，请直接修正目标标记或 Ban 记录，不连带回退'
-    : round && (round.status !== 'prepared' || round.replayOf) ? '该 Pick 已开始，请处理对应比赛记录'
-    : !round && event.kind === 'pick' ? '该 Pick 已开始或已撤回，请处理对应比赛记录' : null;
-  return { canRetract: !reason, reason, actionId: round?.actionId || event?.actionId || null,
-    selectionId: round?.selectionId || null, round, event, events };
+  }
+  delete s.picks[entryId];
+  if (s.activePick?.entryId === entryId) s.activePick = null;
 }
 
-export function bpProgress(s) {
-  const round = currentRound(s);
-  const stop = bpStopReason(s);
-  const { canRetract, reason, actionId, selectionId } = retractionTarget(s);
-  const waiting = stop || (s.incident ? '本图异常待核对，BP 暂停推进' : s.paused ? '明确暂停中，返回原画面后继续'
-    : round?.status === 'prepared' ? entryOf(s, round.entryId)?.mod === 'TB' ? 'TB 决胜图已准备，等待比赛开始' : `${s.match.teams[round.pickedBy].name}已选图，等待本局开始`
-    : round?.status === 'playing' ? '本图进行中，结束后继续 BP' : null);
-  return { current: waiting ? null : s.action, next: stop ? null : waiting ? s.action || s.queue[0] || null : s.queue[0] || null,
-    retract: { canRetract, reason, actionId, selectionId }, phases: rulesOf(s).phases, waiting, stopped: !!stop, mode: s.bpFlow?.mode || 'legacy', phase: currentBpPhase(s),
-    canApply: !waiting && !!s.action, canReplace: !stop && !s.incident && !s.paused && round?.status === 'prepared',
-    canStart: !bpStarted(s) && !s.action && !s.queue.length && !s.paused && !s.incident && !seriesComplete(s),
-    tiebreaker: tiebreakerProgress(s),
-    rollChanged: s.bpFlow?.mode === 'roll' && (s.roll.banFirst !== s.bpFlow.banFirst || s.roll.pickFirst !== s.bpFlow.pickFirst) };
+function advanceCursorIfPending(s, resultId = null) {
+  if (!s.bpCursor || s.bpCursor.current || seriesComplete(s) || s.winnerConfirmed) return;
+  if (isTiebreakerScore(s)) return;
+  const nextAction = takeNextBpAction(s);
+  s.bpCursor.current = nextAction;
+  if (nextAction && resultId) s.bpCursor.advancedFromResultId = resultId;
+  else delete s.bpCursor.advancedFromResultId;
+}
+
+function isPoolEntryAvailable(s, entryId) {
+  if (SIDES.some(t => s.bans[t].includes(entryId))) return false;
+  if (Object.hasOwn(s.picks, entryId)) return false;
+  if (s.mapResults.some(r => r.entryId === entryId)) return false;
+  return true;
 }
 
 function updatePool(s, entries) {
   const pool = normalizePool(entries);
-  const used = new Set([...Object.values(s.bans).flat().filter(Boolean), ...s.rounds.filter(r => r.status !== 'void').map(r => r.entryId)]);
-  requireValue([...used].every(id => pool.some(e => e.id === id)), '不能删除已 Ban、已选或已打的谱面；其他资料已保留，请先修正相关记录');
-  for (const round of s.rounds.filter(r => r.status !== 'void')) {
-    requireValue((entryOf(s, round.entryId)?.mod === 'TB') === (pool.find(e => e.id === round.entryId)?.mod === 'TB'), '不能通过图池设置转换普通图与 TB，请先处理本图记录');
-  }
+  const used = new Set([
+    ...Object.values(s.bans).flat().filter(Boolean),
+    ...Object.keys(s.picks),
+  ]);
+  requireValue([...used].every(id => pool.some(e => e.id === id)), '不能删除已 Ban 或已 Pick 的谱面；请先清除对应图池标记');
   for (const slots of Object.values(s.bans)) {
     const mods = slots.filter(Boolean).map(id => pool.find(e => e.id === id).mod);
     requireValue(!mods.includes('TB') && ['HD', 'HR', 'DT'].every(mod => mods.filter(m => m === mod).length <= 1), '该谱面改动会使现有 Ban 不符合限制，请先修正 Ban');
   }
-  const round = currentRound(s);
-  const before = entryOf(s, round?.entryId);
-  const after = pool.find(e => e.id === round?.entryId);
-  if (before && after && (before.beatmapId !== after.beatmapId || before.mod !== after.mod)) {
-    if (after.mod === 'TB') { s.ex.team = null; round.exTeam = null; }
+  if (s.activePick) {
+    const after = pool.find(e => e.id === s.activePick.entryId);
+    if (!after || after.mod === 'TB') {
+      s.activePick = null;
+      s.ex.team = null;
+    }
   }
   s.pool = pool;
-  s.poolMarks = (s.poolMarks || []).filter(mark => pool.some(entry => entry.id === mark.entryId));
 }
 
-function available(s, entryId, exceptRoundId) {
-  const entry = entryOf(s, entryId);
-  requireValue(entry, '该条目不在本场图池中');
-  requireValue(!SIDES.some(t => s.bans[t].includes(entryId)), '该图已经 Ban');
-  requireValue(!s.rounds.some(r => r.id !== exceptRoundId && r.entryId === entryId && r.status !== 'void'), '该图已选用或已打');
-  return entry;
+function normalizeFinalScore(finalScore) {
+  if (finalScore == null) return null;
+  requireValue(
+    typeof finalScore === 'object' && !Array.isArray(finalScore) &&
+    Number.isSafeInteger(finalScore.a) && finalScore.a >= 0 &&
+    Number.isSafeInteger(finalScore.b) && finalScore.b >= 0,
+    '单图最终队分格式无效',
+  );
+  return { a: finalScore.a, b: finalScore.b };
 }
 
-function recordBp(s, action, entryId, source, eventId, kind = action.kind) {
-  s.bpHistory ||= [];
-  s.bpHistory.push({ id: newId(s), matchId: s.id, actionId: action.id, kind,
-    team: action.team, slot: action.slot ?? null, action: clone(action),
-    selectionId: ['pick', 'replace-pick'].includes(kind) ? currentRound(s).selectionId || `selection:${currentRound(s).id}` : null, entryId, source, eventId, at: new Date(decidedAt(s)).toISOString() });
-}
+// Shared result recorder for both manual `record-map-result` and automatic `confirm-result`.
+function applyMapResult(s, params) {
+  const entry = params.entryId ? entryOf(s, params.entryId) : null;
+  if (params.entryId) requireValue(entry, '该条目不在本场图池中');
 
-function applyBp(s, entryId, source = 'manual', actionId = s.action?.id, eventId = null) {
-  requireResolved(s);
-  requireValue(!s.paused && !bpStopReason(s), bpStopReason(s) || '明确暂停中，请先返回原画面');
-  requireValue(s.scene !== 'pause' && (source === 'manual' || s.phase === 'bp' || s.scene === 'mappool'), '请先进入 BP');
-  const round = currentRound(s);
-  requireValue(round?.status !== 'playing', '本图尚未结束，不能执行下一个 BP 动作');
-  const replace = source === 'manual' && round?.status === 'prepared' && (!s.action || (source === 'manual' && s.action.kind === 'pick'));
-  requireValue(replace || (s.action && s.action.id === actionId), 'BP 动作已改变，请刷新当前动作');
-  if (replace) {
-    available(s, entryId, round.id);
-    requireValue(entryOf(s, entryId).mod !== 'TB' && entryOf(s, round.entryId)?.mod !== 'TB', 'TB 单独准备，不作为普通 Pick 或改图');
-    const previousEntryId = round.entryId;
-    const previousTeam = round.bpAction?.team || round.pickedBy;
-    const pickTeam = s.action?.team || previousTeam;
-    // The previous selection is not a result. Keep its team label so the
-    // operator can still see what was selected, but only the current round
-    // will carry the moving selection marquee.
-    if (previousEntryId && previousTeam) {
-      s.poolMarks ||= [];
-      if (!s.poolMarks.some(mark => mark.entryId === previousEntryId && mark.status === 'picked' && mark.team === previousTeam)) {
-        s.poolMarks.push({ entryId: previousEntryId, status: 'picked', team: previousTeam });
-      }
+  const drawAllowed = exhibitionOf(s)?.tiedMapPolicy === 'count_as_draw';
+  const isDraw = params.winner === null && drawAllowed;
+  requireValue(side(params.winner) || isDraw, '请指定本图胜方；仅当表演赛允许平局时可记平局');
+
+  const entryId = entry?.id ?? null;
+  const existingIndex = entryId ? s.mapResults.findIndex(r => r.entryId === entryId) : -1;
+  const replaced = existingIndex >= 0 ? s.mapResults[existingIndex] : null;
+
+  // Same-map replay overwrite fallback: rollback previous score and EX deduction first.
+  if (replaced) {
+    if (replaced.counted && side(replaced.winner)) {
+      s.series[replaced.winner] = Math.max(0, s.series[replaced.winner] - 1);
     }
-    round.entryId = entryId;
-    round.source = source;
-    round.eventId = eventId;
-    if (s.action) {
-      round.pickedBy = s.action.team;
-      round.actionId = s.action.id;
-      round.bpAction = clone(s.action);
-      s.action = null;
+    if (side(replaced.exDeducted)) {
+      s.ex.remaining[replaced.exDeducted] = Math.min(2, s.ex.remaining[replaced.exDeducted] + 1);
     }
-    recordBp(s, { id: round.actionId, team: round.pickedBy, kind: 'pick' }, entryId, source, eventId, 'replace-pick');
-    if (entryOf(s, entryId).mod === 'TB') s.ex.team = null;
-    const next = s.queue[0] || null;
-    s.poolChoice = next ? { team: next.team, kind: next.kind } : null;
-    return '替换本轮准备图';
   }
-  const action = s.action;
-  requireValue(round?.status !== 'prepared' || (source === 'manual' && action.kind === 'ban' && s.bpFlow?.mode !== 'roll'), '当前图已准备，请等待本局开始，或作废本轮后再执行新动作');
-  const entry = available(s, entryId);
-  if (action.kind === 'ban') {
-    requireValue(entry.mod !== 'TB', 'TB 不可 Ban');
-    requireValue(s.bans[action.team][action.slot] === null && !s.emptyBans?.[action.team]?.[action.slot], '该 Ban 槽已有记录，请先修正或撤销');
-    requireValue(!['HD', 'HR', 'DT'].includes(entry.mod) || !s.bans[action.team].some(id => entryOf(s, id)?.mod === entry.mod), '同队不能重复 Ban 此 mod（NM/FM 例外）');
-    s.bans[action.team][action.slot] = entryId;
+
+  const existingWasDraw = Boolean(replaced && replaced.winner === null);
+  const baseDrawn = drawnMapsOf(s) - (existingWasDraw ? 1 : 0);
+  const basePlayed = s.series.a + s.series.b + baseDrawn;
+
+  const fixed = fixedSeries(s);
+  if (isDraw && fixed) {
+    requireValue(basePlayed + 1 <= fixed.count, '已完成图数已达到表演赛固定图数上限');
+  }
+
+  const mod = entry?.mod ?? (typeof params.mod === 'string' ? params.mod : null);
+  const beatmapId = entry?.beatmapId ?? (Number.isSafeInteger(params.beatmapId) && params.beatmapId > 0 ? params.beatmapId : null);
+  const label = entry?.label || (typeof params.label === 'string' && params.label) || (beatmapId ? `谱面 ${beatmapId}` : '');
+  const title = entry?.title || (typeof params.title === 'string' ? params.title : '');
+
+  let pickedBy = null;
+  if (mod !== 'TB') {
+    if (params.pickedBy !== undefined) {
+      requireValue(params.pickedBy === null || side(params.pickedBy), '选图队伍无效');
+      pickedBy = params.pickedBy;
+    } else if (entryId) {
+      pickedBy = s.picks[entryId]?.team ?? (s.activePick?.entryId === entryId ? s.activePick.team : null);
+    }
+  }
+
+  let exTeam = null;
+  if (rulesOf(s).ex && mod !== 'TB') {
+    const requestedEx = params.exTeam !== undefined ? params.exTeam : s.ex.team;
+    requireValue(requestedEx === null || side(requestedEx), 'EX 队伍无效');
+    exTeam = requestedEx;
+  }
+
+  const finalScore = normalizeFinalScore(params.finalScore ?? null);
+
+  // Increment series if not yet complete / below target (using projected state without replaced record).
+  const target = targetOf(s);
+  let counted = false;
+  if (side(params.winner)) {
+    const canCount = fixed
+      ? basePlayed < fixed.count && s.series[params.winner] < target
+      : !seriesComplete(s) && s.series[params.winner] < target;
+    if (canCount) {
+      s.series[params.winner] += 1;
+      counted = true;
+    }
+  }
+
+  // Auto-deduct EX if active and remaining > 0.
+  let exDeducted = null;
+  if (side(exTeam) && s.ex.remaining[exTeam] > 0) {
+    s.ex.remaining[exTeam] -= 1;
+    exDeducted = exTeam;
+  }
+
+  const record = {
+    id: newId(s),
+    entryId,
+    beatmapId,
+    mod,
+    label,
+    title,
+    pickedBy,
+    winner: params.winner,
+    exTeam,
+    finalScore,
+    ...(params.scoreCalculation ? { scoreCalculation: clone(params.scoreCalculation) } : {}),
+    source: params.source === 'tosu' ? 'tosu' : 'manual',
+    counted,
+    exDeducted,
+    at: isoAt(s),
+  };
+
+  if (existingIndex >= 0) {
+    s.mapResults[existingIndex] = record;
+    if (s.bpCursor?.advancedFromResultId === replaced.id) {
+      s.bpCursor.advancedFromResultId = record.id;
+    }
   } else {
-    requireValue(entry.mod !== 'TB', 'TB 单独准备，不混入普通 Pick 队列');
-    const next = { id: newId(s), entryId, pickedBy: action.team, status: 'prepared', winner: null,
-      source, actionId: action.id, bpAction: clone(action), eventId, runId: null, finalScore: null, exTeam: null };
-    s.rounds.push(next);
-    s.currentRoundId = next.id;
-    s.ex.team = null;
-    s.phase = 'bp';
+    s.mapResults.push(record);
   }
-  recordBp(s, action, entryId, source, eventId);
-  s.action = action.kind === 'ban' && round?.status !== 'prepared' ? takeBpAction(s) : null;
-  if (s.action) s.poolChoice = { team: s.action.team, kind: s.action.kind };
-  else if (action.kind === 'pick') {
-    // Once a Pick is prepared, the next queued action becomes the preselection
-    // so the team buttons move to the other team immediately. Clicking a map is
-    // still guarded below until this round starts/is settled.
-    const next = s.queue[0] || null;
-    s.poolChoice = next ? { team: next.team, kind: next.kind } : null;
-  } else s.poolChoice = null;
-  return `${s.match.teams[action.team].name} ${action.kind === 'ban' ? `Ban ${action.slot + 1}` : 'Pick'} ${entry.label}`;
-}
 
-function startRound(s, source = 'manual') {
-  requireResolved(s);
-  const round = currentRound(s);
-  requireValue(round?.status === 'prepared', '尚未准备本轮谱面');
-  if (entryOf(s, round.entryId)?.mod === 'TB') requireValue(tiebreakerProgress(s).eligible, '系列比分已改变，请先核对决胜比分再开始 TB');
-  requireValue(!s.action, '当前还有 BP 动作，请完成后再开始本局');
-  requireValue(!seriesComplete(s), '系列已达到目标，请核对 Winner 或人工修正比分');
-  requireValue(!bpStopReason(s), bpStopReason(s));
-  round.status = 'playing'; round.runId = newId(s); round.startedBy = source; round.exTeam = s.ex.team;
-  if (round.exTeam) round.exMode = s.match.mode;
-  delete round.autoProtected;
-  s.phase = 'playing'; s.scene = 'playing';
-}
-
-// Ranking changes the display; this separately awards the round from validated
-// totals. Calling it twice cannot award again. Winner display remains an operator action.
-function awardTosuResult(s, roundId, scores) {
-  requireResolved(s, roundId);
-  const round = s.rounds.find(r => r.id === roundId);
-  requireValue(round?.status === 'ranking', '该局已计胜或尚未结算');
-  const { left, right } = scores;
-  requireValue([left, right].every(n => Number.isSafeInteger(n) && n >= 0) && left !== right, '最终队分缺失或平分，等待人工处理');
-  const winner = left > right ? 'a' : 'b';
-  requireValue(!seriesComplete(s), '系列已达到目标，等待直播员核对');
-  round.finalScore = { a: left, b: right };
-  round.status = 'recorded'; round.winner = winner; round.resultSource = 'tosu';
-  requireValue(validSeries(s), '系列比分超出赛制范围，请核对');
-}
-
-function leaveInvalidWinner(s) {
-  s.winner = null; s.winnerPending = null;
-  if (s.phase === 'winner') {
-    s.phase = 'bp'; s.scene = currentRound(s) ? 'playing' : 'mappool';
+  if (s.activePick && (!entryId || s.activePick.entryId === entryId)) {
+    s.activePick = null;
   }
+
+  syncWinnerValidity(s);
+  return record;
 }
 
 function applyCommand(s, command) {
   const p = command.payload || {};
   switch (command.type) {
-    case 'warmup': {
+    case 'set-series': {
+      const old = seriesOf(s);
+      let next;
+      if (p.team !== undefined || p.delta !== undefined) {
+        requireValue(side(p.team) && Number.isSafeInteger(p.delta), '请提供有效的队伍与分数变化');
+        next = clampSeries(s, { ...old, [p.team]: old[p.team] + p.delta }, p.team);
+      } else {
+        requireValue(Number.isSafeInteger(p.a) && Number.isSafeInteger(p.b), '系列比分必须为整数');
+        const changedSide = p.a !== old.a && p.b === old.b ? 'a' : p.b !== old.b && p.a === old.a ? 'b' : null;
+        next = clampSeries(s, { a: p.a, b: p.b }, changedSide);
+      }
+      s.series = next;
+      syncWinnerValidity(s);
+      return `更新系列比分 ${old.a}:${old.b} → ${next.a}:${next.b}`;
+    }
+
+    case 'record-map-result': {
+      const record = applyMapResult(s, { ...p, source: 'manual' });
+      advanceCursorIfPending(s, record.id);
+      const outcome = record.winner === null ? '平局' : `${s.match.teams[record.winner].name} 胜`;
+      return `已记录 ${record.label || '本图'}：${outcome}（系列比分 ${s.series.a}:${s.series.b}）`;
+    }
+
+    case 'update-map-result': {
+      const record = s.mapResults.find(r => r.id === p.id);
+      requireValue(record, '找不到对应的单图战报');
+      let edited = false;
+      if (p.winner !== undefined) {
+        const drawAllowed = exhibitionOf(s)?.tiedMapPolicy === 'count_as_draw';
+        const isDraw = p.winner === null && drawAllowed;
+        requireValue(side(p.winner) || isDraw, '胜方无效');
+        const oldWinner = record.winner;
+        if (p.winner !== oldWinner) {
+          const target = targetOf(s);
+          const fixed = fixedSeries(s);
+          const race = isRaceToTarget(s);
+          const nextSeries = { ...s.series };
+          if (record.counted && side(oldWinner)) {
+            nextSeries[oldWinner] = Math.max(0, nextSeries[oldWinner] - 1);
+          }
+          const otherDrawn = drawnMapsOf(s) - (oldWinner === null ? 1 : 0);
+
+          if (p.winner === null) {
+            if (fixed) {
+              requireValue(nextSeries.a + nextSeries.b + otherDrawn + 1 <= fixed.count, '已完成图数已达到表演赛固定图数上限');
+            }
+            s.series = nextSeries;
+            record.winner = null;
+            record.counted = false;
+          } else {
+            let nextCounted = false;
+            if (record.counted || oldWinner === null) {
+              const opp = p.winner === 'a' ? 'b' : 'a';
+              const withinLimit = fixed
+                ? nextSeries.a + nextSeries.b + otherDrawn < fixed.count && nextSeries[p.winner] < target
+                : nextSeries[p.winner] < target && !(race && nextSeries[opp] >= target);
+              if (withinLimit) {
+                nextSeries[p.winner] += 1;
+                nextCounted = true;
+              }
+            }
+            s.series = nextSeries;
+            record.winner = p.winner;
+            record.counted = nextCounted;
+          }
+          edited = true;
+          syncWinnerValidity(s);
+        }
+      }
+      if (p.pickedBy !== undefined) {
+        requireValue(p.pickedBy === null || side(p.pickedBy), '选图队伍无效');
+        record.pickedBy = p.pickedBy;
+        edited = true;
+      }
+      if (p.finalScore !== undefined) {
+        record.finalScore = normalizeFinalScore(p.finalScore);
+        edited = true;
+      }
+      if (p.exTeam !== undefined) {
+        requireValue(p.exTeam === null || side(p.exTeam), 'EX 队伍无效');
+        record.exTeam = p.exTeam;
+        edited = true;
+      }
+      if (edited) record.source = 'manual';
+      return `已更新 ${record.label || '本图'} 战报`;
+    }
+
+    case 'delete-map-result': {
+      const index = s.mapResults.findIndex(r => r.id === p.id);
+      requireValue(index >= 0, '找不到对应的单图战报');
+      const [removed] = s.mapResults.splice(index, 1);
+      if (removed.counted && side(removed.winner)) {
+        s.series[removed.winner] = Math.max(0, s.series[removed.winner] - 1);
+      }
+      if (side(removed.exDeducted)) {
+        s.ex.remaining[removed.exDeducted] = Math.min(2, s.ex.remaining[removed.exDeducted] + 1);
+      }
+      syncWinnerValidity(s);
+      return `已删除 ${removed.label || '单图'} 战报`;
+    }
+
+    case 'replay-last-map': {
+      requireValue(s.mapResults.length > 0, '当前没有可重赛的战报记录');
+      const last = s.mapResults.pop();
+      if (last.counted && side(last.winner)) {
+        s.series[last.winner] = Math.max(0, s.series[last.winner] - 1);
+      }
+      if (side(last.exDeducted)) {
+        s.ex.remaining[last.exDeducted] = Math.min(2, s.ex.remaining[last.exDeducted] + 1);
+      }
+      s.ex.team = rulesOf(s).ex && last.mod !== 'TB' && side(last.exTeam) ? last.exTeam : null;
+      const entry = last.entryId ? entryOf(s, last.entryId) : null;
+      if (entry && entry.mod !== 'TB' && side(last.pickedBy)) {
+        s.picks[entry.id] ??= { team: last.pickedBy, at: last.at, source: 'manual' };
+        s.activePick = { entryId: entry.id, team: last.pickedBy, at: isoAt(s), started: false };
+      } else {
+        s.activePick = null;
+      }
+      if (s.bpCursor && s.bpCursor.current && s.bpCursor.advancedFromResultId === last.id) {
+        s.bpCursor.queue.unshift(s.bpCursor.current);
+        s.bpCursor.current = null;
+        delete s.bpCursor.advancedFromResultId;
+      }
+      s.skipNextAutoAward = false;
+      syncWinnerValidity(s);
+      return `已撤回并准备重赛 ${last.label || '上一局'}`;
+    }
+
+    case 'apply-pool-action': {
+      const entry = entryOf(s, p.entryId);
+      requireValue(entry, '该条目不在本场图池中');
+      requireValue(['ban', 'pick', 'clear'].includes(p.action), '图池操作无效');
+
+      if (p.action === 'clear') {
+        clearEntryMarks(s, entry.id);
+        return `已清除 ${entry.label} 的图池标记`;
+      }
+
+      if (p.action === 'ban') {
+        requireValue(entry.mod !== 'TB', 'TB 不可 Ban');
+        requireValue(side(p.team), '请选择 Ban 队伍');
+        let slot;
+        if (p.slot !== undefined) {
+          requireValue([0, 1].includes(p.slot), 'Ban 槽位无效');
+          slot = p.slot;
+        } else {
+          const existingOwn = s.bans[p.team].indexOf(entry.id);
+          slot = existingOwn >= 0
+            ? existingOwn
+            : [0, 1].find(i => !s.bans[p.team][i] && !s.emptyBans[p.team][i]);
+          if (slot === undefined) slot = [0, 1].find(i => !s.bans[p.team][i]);
+          requireValue(slot !== undefined, '该队两个 Ban 槽已满，请指定槽位或先清除');
+        }
+        requireValue(
+          !['HD', 'HR', 'DT'].includes(entry.mod) ||
+          !s.bans[p.team].some((id, idx) => idx !== slot && id !== entry.id && entryOf(s, id)?.mod === entry.mod),
+          '同队不能重复 Ban 此 mod（NM/FM 例外）',
+        );
+        clearEntryMarks(s, entry.id);
+        s.bans[p.team][slot] = entry.id;
+        s.emptyBans[p.team][slot] = false;
+        if (s.bpCursor?.current?.kind === 'ban' &&
+            (s.bans[s.bpCursor.current.team][s.bpCursor.current.slot] || s.emptyBans[s.bpCursor.current.team][s.bpCursor.current.slot])) {
+          s.bpCursor.current = takeNextBpAction(s);
+          delete s.bpCursor.advancedFromResultId;
+        }
+        return `${s.match.teams[p.team].name} Ban ${slot + 1} ${entry.label}`;
+      }
+
+      // action === 'pick'
+      requireValue(entry.mod !== 'TB', 'TB 无需标记普通 Pick');
+      requireValue(side(p.team), '请选择 Pick 队伍');
+      clearEntryMarks(s, entry.id);
+      const at = isoAt(s);
+      s.picks[entry.id] = { team: p.team, at, source: 'manual' };
+      s.activePick = { entryId: entry.id, team: p.team, at, started: false };
+      if (s.bpCursor?.current?.kind === 'pick') {
+        if (s.bpCursor.current.team === p.team) {
+          s.bpCursor.current = null;
+          delete s.bpCursor.advancedFromResultId;
+        } else {
+          const matchIdx = s.bpCursor.queue.findIndex(item => item.kind === 'pick' && item.team === p.team);
+          if (matchIdx >= 0) {
+            s.bpCursor.queue.splice(matchIdx, 1);
+            s.bpCursor.queue.unshift(s.bpCursor.current);
+            s.bpCursor.current = null;
+            delete s.bpCursor.advancedFromResultId;
+          }
+        }
+      }
+      return `${s.match.teams[p.team].name} Pick ${entry.label}`;
+    }
+
+    case 'set-ban-slot': {
+      requireValue(side(p.team) && [0, 1].includes(p.slot), '请选择队伍及 Ban 1／Ban 2');
+      const empty = p.empty === true;
+      requireValue(p.entryId === null || typeof p.entryId === 'string', 'Ban 谱面参数无效');
+      requireValue(!empty || p.entryId === null, '空 Ban 不能同时指定谱面');
+      let entry = null;
+      if (p.entryId !== null) {
+        entry = entryOf(s, p.entryId);
+        requireValue(entry && entry.mod !== 'TB', '请选择本场图池中的普通谱面，TB 不可 Ban');
+        requireValue(
+          !['HD', 'HR', 'DT'].includes(entry.mod) ||
+          !s.bans[p.team].some((id, idx) => idx !== p.slot && id !== entry.id && entryOf(s, id)?.mod === entry.mod),
+          '同队不能重复 Ban 此 mod（NM/FM 例外）',
+        );
+        clearEntryMarks(s, entry.id);
+      }
+      s.bans[p.team][p.slot] = entry ? entry.id : null;
+      s.emptyBans[p.team][p.slot] = empty;
+      if (s.bpCursor?.current?.kind === 'ban' && s.bpCursor.current.team === p.team && s.bpCursor.current.slot === p.slot && (entry || empty)) {
+        s.bpCursor.current = takeNextBpAction(s);
+        delete s.bpCursor.advancedFromResultId;
+      }
+      return `已设置 ${s.match.teams[p.team].name} Ban ${p.slot + 1}：${entry?.label || (empty ? '空 Ban' : '清空')}`;
+    }
+
+    case 'skip-ban': {
+      const team = p.team ?? (s.bpCursor?.current?.kind === 'ban' ? s.bpCursor.current.team : null);
+      const slot = p.slot ?? (s.bpCursor?.current?.kind === 'ban' ? s.bpCursor.current.slot : null);
+      requireValue(side(team) && [0, 1].includes(slot), '请指定空 Ban 的队伍与槽位');
+      s.bans[team][slot] = null;
+      s.emptyBans[team][slot] = true;
+      if (s.bpCursor?.current?.kind === 'ban' && s.bpCursor.current.team === team && s.bpCursor.current.slot === slot) {
+        s.bpCursor.current = takeNextBpAction(s);
+        delete s.bpCursor.advancedFromResultId;
+      }
+      const suffix = text(p.reason) && p.reason.trim() ? `：${p.reason.trim()}` : '';
+      return `${s.match.teams[team].name} 空 Ban（槽 ${slot + 1}）${suffix}`;
+    }
+
+    case 'set-bp-cursor': {
+      if (p === null || p.clear === true) {
+        s.bpCursor = null;
+        return '已清空 BP 顺位游标';
+      }
+      const mode = p.mode === 'roll' ? 'roll' : 'manual';
+      let queue;
+      if (p.queue !== undefined) {
+        requireValue(Array.isArray(p.queue) && p.queue.length <= 40, 'BP 序列过长');
+        queue = p.queue.map(normalizeBpAction);
+      } else {
+        queue = s.bpCursor?.queue ? clone(s.bpCursor.queue) : [];
+      }
+      let current;
+      if (p.current !== undefined) {
+        current = p.current === null ? null : normalizeBpAction(p.current);
+      } else {
+        current = s.bpCursor?.current ? clone(s.bpCursor.current) : null;
+      }
+      const banFirst = p.banFirst !== undefined ? (p.banFirst === null ? null : (requireValue(side(p.banFirst), '先 Ban 队伍无效'), p.banFirst)) : (s.bpCursor?.banFirst ?? s.roll.banFirst ?? null);
+      const pickFirst = p.pickFirst !== undefined ? (p.pickFirst === null ? null : (requireValue(side(p.pickFirst), '先 Pick 队伍无效'), p.pickFirst)) : (s.bpCursor?.pickFirst ?? s.roll.pickFirst ?? null);
+      const nextPair = p.nextPair !== undefined
+        ? (requireValue(Number.isSafeInteger(p.nextPair) && p.nextPair >= 1, 'BP 轮次无效'), p.nextPair)
+        : (s.bpCursor?.nextPair ?? 2);
+      s.bpCursor = { mode, banFirst, pickFirst, current, queue, nextPair };
+      return '已更新 BP 顺位游标';
+    }
+
+    case 'set-ex': {
+      requireValue(rulesOf(s).ex, '表演赛不使用 S11 EX 规则');
+      const nextTeam = p.team !== undefined ? p.team : s.ex.team;
+      requireValue(nextTeam === null || side(nextTeam), 'EX 开启方无效');
+      let nextRemaining = { ...s.ex.remaining };
+      if (p.remaining !== undefined) {
+        requireValue(SIDES.every(t => [0, 1, 2].includes(p.remaining?.[t])), 'EX 剩余次数无效');
+        nextRemaining = { a: p.remaining.a, b: p.remaining.b };
+      }
+      if (nextTeam !== null && s.activePick && entryOf(s, s.activePick.entryId)?.mod === 'TB') {
+        throw new SessionRejection('TB 禁 EX');
+      }
+      s.ex = { team: nextTeam, remaining: nextRemaining };
+      return `EX 剩余次数：${s.match.teams.a.name} ${nextRemaining.a}，${s.match.teams.b.name} ${nextRemaining.b}；${nextTeam ? `${s.match.teams[nextTeam].name} 本图已开启` : '本图未开启'}`;
+    }
+
+    case 'set-skip-auto-award': {
+      const skip = typeof p.skip === 'boolean' ? p.skip : p.enabled;
+      requireValue(typeof skip === 'boolean', '跳过自动计胜开关无效');
+      s.skipNextAutoAward = skip;
+      return skip ? '已设置跳过本局自动计胜' : '已恢复本局自动计胜';
+    }
+
+    case 'display': {
+      const scene = p.scene === 'map-result' ? 'playing' : p.scene;
+      requireValue(SCENES.includes(scene) && scene !== 'pause', '显示画面无效');
+      s.scene = scene;
+      s.sceneOverride = { scene, until: 'next-match-event' };
+      return '手动覆盖播出画面，下一有效比赛事件自动接回；数据跟随继续';
+    }
+
+    case 'pause': {
+      const kind = p.kind === undefined ? 'normal' : p.kind;
+      requireValue(['normal', 'technical', 'tactical'].includes(kind), '暂停类型无效');
+      const pauseTeam = kind === 'tactical' ? (p.team ?? null) : null;
+      requireValue(pauseTeam === null || side(pauseTeam), '战术暂停队伍无效');
+      if (!s.paused) {
+        s.returnScene = s.scene;
+        s.pauseTimer = null;
+        s.resumeAt = null;
+      }
+      s.paused = true;
+      s.scene = 'pause';
+      s.pauseType = kind;
+      s.pauseTeam = pauseTeam;
+      return '暂停（保留原阶段和返回位置）';
+    }
+
+    case 'pause-timer': {
+      requireValue(s.paused && s.scene === 'pause', '请先展示暂停画面');
+      if (p.clear === true) {
+        requireValue(s.pauseTimer, '当前没有暂停倒计时');
+        s.pauseTimer = null;
+        return '已清除暂停倒计时';
+      }
+      requireValue(Number.isSafeInteger(p.seconds) && p.seconds >= 1 && p.seconds <= 3600, '倒计时需在 1 秒到 60 分钟之间');
+      s.pauseTimer = { durationSeconds: p.seconds, endsAt: decidedAt(s) + p.seconds * 1000 };
+      const clock = `${String(Math.floor(p.seconds / 60)).padStart(2, '0')}:${String(p.seconds % 60).padStart(2, '0')}`;
+      return `暂停倒计时已开始：${clock}（到 0 不会自动返回画面）`;
+    }
+
+    case 'resume-soon':
+      requireValue(s.paused && s.scene === 'pause' && s.returnScene, '请先展示暂停画面');
+      s.resumeAt = decidedAt(s) + 10000;
+      return '10 秒后自动返回暂停前的画面';
+
+    case 'resume':
+      requireValue(s.returnScene, '没有暂停返回位置');
+      s.scene = s.returnScene;
+      s.returnScene = null;
+      s.paused = false;
+      s.pauseTeam = null;
+      s.sceneOverride = null;
+      s.pauseTimer = null;
+      s.resumeAt = null;
+      return '恢复暂停前画面';
+
+    case 'warmup':
       requireValue(typeof p.enabled === 'boolean', 'Warm-up 开关无效');
       s.warmup = p.enabled;
       return p.enabled ? '热身显示已开启' : '热身显示已关闭';
-    }
-    case 'retract-bp': {
-      const target = retractionTarget(s, p);
-      requireValue(target.canRetract, target.reason);
-      const { events, round, event } = target;
-      if (round) {
-        round.status = 'void'; s.currentRoundId = null; s.ex.team = null;
+
+    case 'winner': {
+      const force = p.force === true;
+      const draw = p.team === null && canShowDraw(s);
+      if (force) {
+        requireValue(side(p.team) || draw, '强制指定胜方需选择红队或蓝队');
       } else {
-        s.bans[event.team][event.slot] = null; s.emptyBans[event.team][event.slot] = false;
+        requireValue(draw || canShowWinner(s, p.team), exhibitionOf(s) ? '赛制结束条件或胜方尚未确认' : '该队尚未达到系列目标');
       }
-      if (s.action) s.queue.unshift(s.action);
-      const action = round?.bpAction || event.action || event;
-      s.action = { ...action, id: newId(s), kind: action.kind === 'empty-ban' ? 'ban' : action.kind };
-      for (const item of events) item.retracted = true;
-      s.poolMarks = s.poolMarks.filter(mark => !events.some(item => item.entryId === mark.entryId && item.team === mark.team &&
-        mark.status === (item.kind === 'ban' ? 'banned' : 'picked')));
-      s.phase = 'bp';
-      return '已撤回指定 BP，等待明确选图';
+      s.winner = p.team;
+      s.winnerConfirmed = true;
+      s.winnerForced = Boolean(force && side(p.team) && !canShowWinner(s, p.team));
+      s.scene = 'victory';
+      s.sceneOverride = null;
+      if (draw) return '展示人工核对的表演赛平局';
+      return force ? `强制指定胜方：${s.match.teams[p.team].name}` : '展示人工核对的 Winner';
     }
-    case 'map-mark': {
-      const entry = entryOf(s, p.entryId);
-      requireValue(entry?.mod !== 'TB' || p.status === 'open', 'TB 不可 Ban，也不归属普通 Pick；请单独准备 TB');
-      requireValue(entry && ['open', 'banned', 'picked'].includes(p.status), '请选择谱面及 Ban / Pick 标记');
-      requireValue(p.status === 'open' ? p.team === null : side(p.team), '请选择标记队伍');
-      s.poolMarks = (s.poolMarks || []).filter(mark => mark.entryId !== entry.id);
-      s.poolMarks.push({ entryId: entry.id, status: p.status, team: p.team });
-      return p.status === 'open' ? `已清除 ${entry.label} 的图池标记` : `已标记 ${s.match.teams[p.team].name} ${p.status === 'banned' ? 'Ban' : 'Pick'} ${entry.label}`;
-    }
-    case 'clear-pool-marks': {
-      const entries = s.pool.filter(entry => entry.mod !== 'TB');
-      const visible = entries.filter(entry => {
-        const mark = (s.poolMarks || []).find(item => item.entryId === entry.id);
-        if (mark) return mark.status !== 'open';
-        if (SIDES.some(team => s.bans[team].includes(entry.id))) return true;
-        return s.rounds.some(round => round.entryId === entry.id && round.status !== 'void');
-      });
-      requireValue(visible.length, '当前没有图池标记');
-      s.poolMarks = entries.map(entry => ({ entryId: entry.id, status: 'open', team: null }));
-      return `已清除全部图池标记（${visible.length} 项）`;
-    }
-    case 'choose-pool-map': {
-      const explicit = p.team !== undefined || p.kind !== undefined;
-      if (explicit) applyCommand(s, { type: 'select-bp-action', payload: { team: p.team, kind: p.kind } });
-      const choice = s.poolChoice;
-      requireValue(choice && side(choice.team) && ['ban', 'pick'].includes(choice.kind), '先选择队伍的 Ban／Pick，或直接选择谱面后再点击动作');
-      const round = currentRound(s);
-      const entry = entryOf(s, p.entryId);
-      const mark = () => applyCommand(s, { type: 'map-mark', payload: { entryId: p.entryId, status: choice.kind === 'ban' ? 'banned' : 'picked', team: choice.team } });
-      const occupied = SIDES.some(t => s.bans[t].includes(p.entryId)) || s.rounds.some(r => r.entryId === p.entryId && r.status !== 'void' && !(r.id === round?.id && r.status === 'prepared'));
-      const unavailable = s.paused || s.incident || seriesComplete(s) || s.phase === 'winner' || round?.status === 'playing' || occupied;
-      if (explicit) {
-        requireValue(entry && entry.mod !== 'TB', '普通 Ban／Pick 请选择图池内的非 TB 谱面');
-        requireValue(!unavailable, '当前无法记录此 Ban／Pick。只需改画面时，请展开图池纠错修改播出标记');
-      }
-      if (unavailable) return `${mark()}（比赛记录保留）`;
-      if (!targetOf(s) || entry?.mod === 'TB') return mark();
-      if (choice.kind === 'pick') {
-        const message = applyCommand(s, { type: 'prepare-round', payload: { entryId: p.entryId, pickedBy: choice.team } });
-        mark();
-        return message;
-      }
-      if (round?.status !== 'prepared' && s.action?.kind === 'ban' && s.action.team === choice.team && !bpStopReason(s)) {
-        const message = applyBp(s, p.entryId);
-        mark();
-        return message;
-      }
-      requireValue(!explicit, '当前不能记录该队 Ban，请核对已准备的本局和 Ban 槽');
-      return mark();
-    }
-    case 'prepare-round': {
-      requireValue(!('ifCurrentRoundId' in p) || p.ifCurrentRoundId === s.currentRoundId, '本局已切换，请在最新轮次重新修改');
-      const isTb = entryOf(s, p.entryId)?.mod === 'TB';
-      requireValue(isTb || side(p.pickedBy), '请选择本局选图队伍');
-      requireResolved(s);
-      requireValue(!s.paused && !seriesComplete(s), '暂停中或比赛已结束，不能准备新图');
-      const round = currentRound(s);
-      requireValue(round?.status !== 'playing', '本图尚未结束，不能准备下一图');
-      if (entryOf(s, p.entryId)?.mod === 'TB') {
-        requireValue(p.tiebreaker === true, '请明确使用单独的 TB 准备');
-        const progress = tiebreakerProgress(s);
-        requireValue(progress.canPrepare, progress.reason);
-        available(s, p.entryId, round?.status === 'prepared' ? round.id : undefined);
-        if (round?.status === 'prepared') {
-          round.entryId = p.entryId; round.pickedBy = null; round.exTeam = null; s.ex.team = null;
-          return '已更换 TB 决胜图，等待比赛开始';
-        }
-        const next = { id: newId(s), entryId: p.entryId, pickedBy: null, status: 'prepared', winner: null,
-          source: 'manual-tb', actionId: null, eventId: null, runId: null, finalScore: null, exTeam: null };
-        if (s.action) s.queue.unshift(s.action);
-        s.action = null; s.rounds.push(next); s.currentRoundId = next.id; s.ex.team = null; s.phase = 'bp';
-        return '人工确认当前 TB，单独准备（禁 EX，不补录此前 BP）';
-      }
-      if (round?.status === 'prepared') {
-        const owner = round.bpAction?.kind === 'pick' ? round.bpAction.team : round.pickedBy;
-        if (p.pickedBy !== owner) {
-          // The previous selection is not settled. Prefer the queued Pick for
-          // this team; if the operator picks out of turn, fall back to a fresh
-          // Pick with the same ordinal instead of rejecting the selection.
-          const index = s.queue.findIndex(action => action.kind === 'pick' && action.team === p.pickedBy);
-          const nextAction = index >= 0
-            ? s.queue.splice(index, 1)[0]
-            : { ...normalizeAction(s, { kind: 'pick', team: p.pickedBy }), ordinal: round.bpAction?.ordinal ?? 1 };
-          s.action = nextAction;
-          applyBp(s, p.entryId);
-          round.pickedBy = p.pickedBy;
-          return `已改由${s.match.teams[p.pickedBy].name}选图 ${entryOf(s, p.entryId).label}；原选图保留标记，等待本局开始`;
-        }
-        if (s.action) s.queue.unshift(s.action);
-        s.action = null;
-        applyBp(s, p.entryId);
-        round.pickedBy = p.pickedBy;
-        return `已替换本图 ${entryOf(s, p.entryId).label}，保留原 Pick 次数与后续顺序`;
-      }
-      // The legacy preparation API follows the same promotion rule as the pool.
-      // A match without a known order still stays manual, without invented BP.
-      promoteBpAction(s, { kind: 'pick', team: p.pickedBy });
-      applyBp(s, p.entryId);
-      return `已准备本图 ${entryOf(s, p.entryId).label}，等待比赛开始`;
-    }
-    case 'wait-result': {
-      const round = currentRound(s);
-      requireValue(round && ['playing', 'ranking', 'recorded'].includes(round.status), '本局尚未开始');
-      if (round.status === 'recorded') applyCommand(s, { type: 'retract-result', payload: { roundId: round.id, reason: p.reason } });
-      requireValue(['player-disconnect', 'spectator'].includes(p.kind) && text(p.reason) && p.reason.trim(), '请选择现场情况');
-      holdRound(s, p.kind, p.reason);
-      return `本图暂不加分，保留本局记录：${p.reason}`;
-    }
-    case 'referee-replay': {
-      const round = currentRound(s);
-      requireValue(round, '没有当前谱面');
-      if (round.status === 'recorded') applyCommand(s, { type: 'retract-result', payload: { roundId: round.id, reason: p.reason } });
-      return applyCommand(s, { type: 'replay', payload: p });
-    }
-    case 'incident': {
-      requireValue(['abort', 'player-disconnect', 'spectator'].includes(p.kind) && text(p.reason) && p.reason.trim(), '请选择异常类型并填写原因');
-      holdRound(s, p.kind, p.reason.trim());
-      return `标记本图异常（停止自动推进与计胜）：${p.reason.trim()}`;
-    }
-    case 'resolve-incident': {
-      requireValue(s.incident && s.incident.roundId === s.currentRoundId && text(p.reason) && p.reason.trim(), '请填写本图恢复核对说明');
-      requireValue(currentRound(s)?.status !== 'ranking', '本局已进入结算，请填写核对说明后人工记录赛果，或由裁判确认重赛');
-      s.incident = null;
-      return `确认继续原局（保留选图与本局记录）：${p.reason.trim()}`;
-    }
-    case 'set-stage': {
-      requireValue(!exhibitionOf(s), '请先初始化表演赛，再设置正式比赛阶段');
-      requireValue(['group', 'elimination', 'final'].includes(p.stage), '比赛阶段无效');
-      s.match.stage = p.stage;
-      requireValue(SIDES.every(t => seriesOf(s)[t] <= targetOf(s)), '现有系列比分超出该阶段目标，请先校正比分');
-      if (s.winner && seriesOf(s)[s.winner] < targetOf(s)) leaveInvalidWinner(s);
-      return `更新比赛阶段：${{ group: '小组赛 · BO11', elimination: '淘汰赛 · BO11', final: '决赛 · BO13' }[p.stage]}`;
-    }
-    case 'setting': {
-      const { field, value } = p;
-      if (field === 'title') { requireValue(text(value), '比赛标题最多 160 字'); s.match.title = value; }
-      else if (field === 'mode') {
-        const exhibition = exhibitionOf(s);
-        requireValue((exhibition ? ['1v1', '2v2', '3v3', '4v4'] : ['3v3', '4v4']).includes(value), '常规人数无效');
-        if (exhibition && s.match.mode !== value) exhibition.autoResults = false;
-        s.match.mode = value;
-      }
-      else if (field === 'source') { requireValue(['4x3', '16x9'].includes(value), '游戏源比例无效'); s.match.source = value; }
-      else if (field === 'team-name' || field === 'roster') {
-        requireValue(side(p.team), '请选择对应队伍');
-        const teams = clone(s.match.teams);
-        if (field === 'team-name') teams[p.team].name = value;
-        else {
-          teams[p.team].roster = value;
-          delete teams[p.team].registeredRoster;
-        }
-        s.match.teams = normalizeTeams(teams);
-        s.match.provenance = 'manual';
-      } else if (field === 'pool') { updatePool(s, value); s.match.provenance = 'manual'; }
-      else throw new Error('设置字段无效');
-      return `已同步${{ title: '比赛标题', mode: '常规人数', source: '游戏源比例', 'team-name': '队名', roster: '上场名单', pool: '本场图池' }[field]}，保留比赛进度与记录`;
-    }
-    case 'confirm-room-map': {
-      requireValue(p.ifCurrentRoundId === s.currentRoundId && !s.paused && !s.incident &&
-        ['ready', 'finished'].includes(p.stage), '请重新核对本局与房间谱面');
-      if (p.kind === 'tb') {
-        applyCommand(s, { type: 'prepare-round', payload: { entryId: p.entryId, tiebreaker: true } });
-      } else {
-        const round = currentRound(s);
-        requireValue(p.kind === 'pick' && round?.status === 'prepared' && !s.action, '当前没有可修正的准备图');
-        const old = round.entryId;
-        applyBp(s, p.entryId);
-        s.poolMarks = s.poolMarks.filter(mark => mark.entryId !== old && mark.entryId !== p.entryId);
-      }
-      const round = currentRound(s);
-      const label = entryOf(s, round.entryId).label;
-      if (p.stage === 'finished') {
-        finishRound(s, round, { manual: true });
-        return `人工核对 ${label} 已结束，等待记录赛果`;
-      }
-      return `已确认房间谱面 ${label}，等待本局开始`;
-    }
-    case 'adjust-round': {
-      const round = currentRound(s);
-      requireValue(!('ifCurrentRoundId' in p) || p.ifCurrentRoundId === s.currentRoundId, '本局已切换，请在最新轮次重新修改');
-      requireValue(round && ['prepared', 'playing', 'ranking'].includes(round.status), '请先选择尚未计胜的本图');
-      const entry = available(s, p.entryId, round.id);
-      requireValue(entry.mod === 'TB' || side(p.pickedBy), '请选择 Pick 方');
-      requireValue((entry.mod === 'TB') === (entryOf(s, round.entryId)?.mod === 'TB'), 'TB 单独准备，不能把普通 Pick 与 TB 相互转换；需要时先撤销本次准备');
-      round.entryId = entry.id; round.pickedBy = entry.mod === 'TB' ? null : p.pickedBy;
-      if (entry.mod === 'TB') { s.ex.team = null; round.exTeam = null; }
-      return `人工调整本图为 ${entry.label}，${entry.mod === 'TB' ? 'TB 决胜图' : `Pick 方 ${s.match.teams[p.pickedBy].name}`}；保留其他自动流程，可撤销`;
-    }
+
+    case 'ready':
+      requireValue(side(p.team), '就绪队伍无效');
+      requireValue(typeof p.ready === 'boolean', '就绪状态无效');
+      s.ready[p.team] = p.ready;
+      return '更新就绪';
+
     case 'set-roll': {
       for (const team of SIDES) {
         if (p[team] !== undefined) {
@@ -784,19 +838,79 @@ function applyCommand(s, command) {
       if (built && s.match.stage === 'exhibition') {
         return `已记录表演赛 Roll，先选队伍为${s.match.teams[s.roll.pickFirst].name}，默认双方轮流 Pick`;
       }
-      return built ? '已同步 Roll，按独立先 Ban / 先 Pick 自动建立 BP 当前动作与后续顺序' : '已同步 Roll 点数与先手，保留当前局、BP 和比分；后续有误可在手动调整中修正';
+      return built ? '已同步 Roll，按独立先 Ban / 先 Pick 自动建立 BP 顺位游标' : '已同步 Roll 点数与先手，保留当前进度与比分';
     }
+
+    case 'setting': {
+      const { field, value } = p;
+      if (field === 'title') {
+        requireValue(text(value), '比赛标题最多 160 字');
+        s.match.title = value;
+      } else if (field === 'mode') {
+        const exhibition = exhibitionOf(s);
+        requireValue((exhibition ? ['1v1', '2v2', '3v3', '4v4'] : ['3v3', '4v4']).includes(value), '常规人数无效');
+        if (exhibition && s.match.mode !== value) exhibition.autoResults = false;
+        s.match.mode = value;
+      } else if (field === 'source') {
+        requireValue(['4x3', '16x9'].includes(value), '游戏源比例无效');
+        s.match.source = value;
+      } else if (field === 'team-name' || field === 'roster') {
+        requireValue(side(p.team), '请选择对应队伍');
+        const teams = clone(s.match.teams);
+        if (field === 'team-name') teams[p.team].name = value;
+        else {
+          teams[p.team].roster = value;
+          delete teams[p.team].registeredRoster;
+        }
+        s.match.teams = normalizeTeams(teams);
+        s.match.provenance = 'manual';
+      } else if (field === 'pool') {
+        updatePool(s, value);
+        s.match.provenance = 'manual';
+      } else {
+        throw new Error('设置字段无效');
+      }
+      return `已同步${{ title: '比赛标题', mode: '常规人数', source: '游戏源比例', 'team-name': '队名', roster: '上场名单', pool: '本场图池' }[field]}，保留比赛进度与记录`;
+    }
+
+    case 'set-stage': {
+      requireValue(!exhibitionOf(s), '请先初始化表演赛，再设置正式比赛阶段');
+      requireValue(['group', 'elimination', 'final'].includes(p.stage), '比赛阶段无效');
+      s.match.stage = p.stage;
+      requireValue(SIDES.every(t => s.series[t] <= targetOf(s)), '现有系列比分超出该阶段目标，请先校正比分');
+      syncWinnerValidity(s);
+      return `更新比赛阶段：${{ group: '小组赛 · BO11', elimination: '淘汰赛 · BO11', final: '决赛 · BO13' }[p.stage]}`;
+    }
+
+    case 'auto':
+      requireValue(typeof p.bp === 'boolean' && typeof p.scenes === 'boolean', '自动跟随开关无效');
+      requireValue(p.results === undefined || typeof p.results === 'boolean', '自动计胜开关无效');
+      if (p.profile !== undefined) {
+        requireValue(['unverified', 'stable-tourney'].includes(p.profile) && text(p.left, 80) && text(p.right, 80), '房间资料格式无效');
+        Object.assign(s.auto, { profile: p.profile, left: p.left, right: p.right });
+      }
+      s.auto = { ...s.auto, bp: p.bp, scenes: p.scenes, results: p.results ?? s.auto.results };
+      requireValue(p.locked !== true, '已移除全局人工接管；人工修正直接生效，需要停住自动流程时请明确暂停');
+      return '更新自动跟随设置；房间左右队名直接读取 tosu';
+
     case 'import-streaming': {
       requireValue(p.confirmedMatchId === undefined || p.confirmedMatchId === s.id, '比赛已切换，请重新确认后再载入直播任务');
       if (streamingImportNeedsInitialization(s)) {
         requireValue(p.confirmedMatchId === s.id, '请先初始化并存档本场，再使用下一场资料');
         applyCommand(s, { type: 'next-match' });
       }
-      p.source = s.match.source; p.stage ??= s.match.stage; p.mode ??= s.match.mode;
-    } // fall through: same validated setup transition, guarded atomically above
+      p.source = s.match.source;
+      p.stage ??= s.match.stage;
+      p.mode ??= s.match.mode;
+    } // fall through
     case 'update-setup':
     case 'setup': {
-      if (command.type === 'setup') requireValue(s.rounds.length === 0 && !SIDES.some(t => s.bans[t].some(Boolean)), '已有 BP/赛果，请先准备下一场，避免覆盖比赛记录');
+      if (command.type === 'setup') {
+        requireValue(
+          !s.mapResults.length && !Object.keys(s.picks).length && !SIDES.some(t => s.bans[t].some(Boolean) || s.series[t] > 0),
+          '已有 BP/赛果，请先准备下一场，避免覆盖比赛记录',
+        );
+      }
       requireValue(!exhibitionOf(s), '请先初始化表演赛，再更换赛事来源');
       const exhibition = command.type === 'import-streaming' && p.stage === 'exhibition' ? normalizeExhibition(p.exhibition) : null;
       const validStage = exhibition || ['group', 'elimination', 'final'].includes(p.stage);
@@ -806,373 +920,63 @@ function applyCommand(s, command) {
       const sameFixture = p.fixtureId && p.fixtureId === s.match.fixtureId && p.edition === s.match.edition;
       const roundName = p.fixtureId ? p.roundName?.trim() || (sameFixture ? s.match.roundName : null) : null;
       updatePool(s, p.pool);
-      s.match = { title: p.title, edition: p.edition || null, fixtureId: p.fixtureId || null, poolId: p.poolId || null,
-        provenance: ['oclr', 'oclr-archive', 'oclr-streaming'].includes(p.provenance) ? p.provenance : 'manual', stage: p.stage, mode: p.mode, source: p.source, teams: normalizeTeams(p.teams),
-        ...(roundName ? { roundName } : {}), ...(exhibition ? { exhibition } : {}) };
+      s.match = {
+        title: p.title,
+        edition: p.edition || null,
+        fixtureId: p.fixtureId || null,
+        poolId: p.poolId || null,
+        provenance: ['oclr', 'oclr-archive', 'oclr-streaming'].includes(p.provenance) ? p.provenance : 'manual',
+        stage: p.stage,
+        mode: p.mode,
+        source: p.source,
+        teams: normalizeTeams(p.teams),
+        ...(roundName ? { roundName } : {}),
+        ...(exhibition ? { exhibition } : {}),
+      };
       if (exhibition) {
-        s.bpFlow = null;
+        s.bpCursor = null;
         s.ex = { team: null, remaining: { a: 0, b: 0 } };
       }
-      requireValue(SIDES.every(t => seriesOf(s)[t] <= targetOf(s)), '现有比分超出该阶段目标，请先校正比分');
-      if (s.winner && seriesOf(s)[s.winner] < targetOf(s)) leaveInvalidWinner(s);
-      if (command.type === 'setup' && s.bpFlow?.mode !== 'roll') { s.action = null; s.queue = []; }
+      requireValue(SIDES.every(t => s.series[t] <= targetOf(s)), '现有比分超出该阶段目标，请先校正比分');
+      syncWinnerValidity(s);
+      if (command.type === 'setup' && s.bpCursor?.mode !== 'roll') s.bpCursor = null;
       return '保存本场队伍与图池';
     }
-    case 'ready':
-      requireValue(side(p.team), '就绪队伍无效');
-      requireValue(typeof p.ready === 'boolean', '就绪状态无效');
-      s.ready[p.team] = p.ready;
-      return '更新就绪';
-    case 'arrival':
-      requireValue(side(p.team) && typeof p.arrived === 'boolean' && typeof p.ready === 'boolean', '到场状态无效');
-      requireValue(!p.ready || p.arrived, '未到场不能标记就绪');
-      s.arrived[p.team] = p.arrived; s.ready[p.team] = p.ready;
-      return '更新到场 / 就绪';
-    case 'begin-roll': s.phase = 'roll'; s.scene = 'roll'; return '开始展示 Roll';
-    case 'roll': {
-      for (const team of SIDES) requireValue(p[team] === null || (Number.isSafeInteger(p[team]) && p[team] >= 0), 'Roll 结果必须为实际非负整数或未知');
-      for (const field of ['winner', 'pickFirst', 'banFirst']) requireValue(p[field] === null || side(p[field]), '先手归属无效');
-      s.roll = { a: p.a, b: p.b, winner: p.winner, pickFirst: p.pickFirst, banFirst: p.banFirst };
-      if (!bpStarted(s)) s.phase = p.enterBp === false ? 'roll' : 'bp';
-      s.scene = p.enterBp === false ? 'roll' : 'mappool';
-      syncRollFlow(s);
-      if (s.match.stage === 'exhibition') return p.enterBp === false ? '展示表演赛 Roll 结果' : '已记录表演赛 Roll，进入图池';
-      return p.enterBp === false ? '展示真实 Roll 与独立先手' : '记录真实 Roll 与独立先手，进入 BP';
-    }
-    case 'bp': s.phase = 'bp'; s.scene = 'mappool'; return '进入 BP（保留比赛记录）';
-    case 'select-bp-action': {
-      requireValue(side(p.team) && ['ban', 'pick'].includes(p.kind), '请选择下一动作及行动队伍');
-      s.poolChoice = { team: p.team, kind: p.kind };
-      if (s.paused || s.incident || seriesComplete(s) || s.phase === 'winner' || ['prepared', 'playing'].includes(currentRound(s)?.status)) return '已选择图池标记动作；当前局与比赛记录保留';
-      if (!bpStarted(s) && !s.action && !s.queue.length && !s.planVerification && (!s.bpFlow || s.bpFlow.mode === 'legacy')) {
-        startBpFromChoice(s, p.team, p.kind);
-        return `已从${s.match.teams[p.team].name} ${p.kind === 'ban' ? 'Ban' : 'Pick'} 开始 BP；后续动作自动排列`;
-      }
-      const slot = p.kind === 'ban' ? [0, 1].find(slot => !s.bans[p.team][slot] && !s.emptyBans?.[p.team]?.[slot]) : null;
-      if (slot === undefined) return '已选择 Ban 标记；该队 Ban 记录已满，仅修改播出标记';
-      promoteBpAction(s, { ...p, slot });
-      s.phase = 'bp';
-      return `下一动作：${s.match.teams[p.team].name} ${p.kind === 'ban' ? 'Ban' : 'Pick'}；等待新的房间换图，尚未操作谱面`;
-    }
-    case 'jump-bp-phase': {
-      const phases = ['ban1', 'pick1', 'ban2', 'pick2'];
-      const labels = { ban1: '第一轮 Ban', pick1: '第一轮 Pick', ban2: '第二轮 Ban', pick2: '第二轮 Pick' };
-      requireValue(rulesOf(s).phases.includes(p.phase), '表演赛仅支持 Pick 阶段；BP 阶段无效');
-      const progress = bpProgress(s);
-      requireValue(!progress.stopped, progress.waiting || '比赛已结束，无法跳转 BP 阶段');
-      requireValue(!progress.waiting, progress.waiting || '当前等待本局结束，无法跳转 BP 阶段');
-      const currentIndex = phases.indexOf(progress.phase);
-      const targetIndex = phases.indexOf(p.phase);
-      requireValue(currentIndex < 0 || targetIndex >= currentIndex, '只能跳到当前或之后的阶段；退回已发生的阶段请使用“撤销上一项”');
-      const { banFirst, pickFirst } = resolveBpStartOrder(s);
-      const pairFirst = p.phase === 'pick2' ? nextPickTeam(s) || pickFirst : pickFirst;
-      const plan = rulesOf(s).phasePlan({ phase: p.phase, banFirst, pickFirst, pairFirst }).map(action => ({ ...normalizeAction(s, action), ...(action.ordinal ? { ordinal: action.ordinal } : {}) }));
-      const start = plan.shift();
-      if (s.action && bpActionKey(s.action) === bpActionKey(start)) return `当前已在${labels[p.phase]}起点；未改动比赛记录`;
-      requireValue(!phaseHasRecords(s, p.phase), '该阶段已有记录，不能回到起点；如需退回请使用“撤销上一项”');
-      s.action = start;
-      s.queue = plan;
-      s.bpFlow = { ...(s.bpFlow || {}), version: 1, mode: 'roll', banFirst, pickFirst, nextPair: p.phase === 'pick2' ? 3 : 2 };
-      s.poolChoice = { team: start.team, kind: start.kind };
-      s.planVerification = null;
-      s.phase = 'bp';
-      s.scene = 'mappool';
-      return `已定位到${labels[p.phase]}起点：${s.match.teams[start.team].name} ${start.kind === 'ban' ? `Ban ${start.slot + 1}` : 'Pick'}；未写入跳过的阶段，可撤销`;
-    }
-    case 'set-action':
-      s.bpFlow = { ...s.bpFlow, mode: 'manual' };
-      s.action = p.action === null ? null : normalizeAction(s, p.action);
-      if (p.queue !== undefined) {
-        requireValue(Array.isArray(p.queue) && p.queue.length <= 40, 'BP 序列过长');
-        s.queue = p.queue.map(action => normalizeAction(s, action));
-      }
-      return '设置明确 BP 动作与后续序列';
-    case 'set-plan': {
-      s.bpFlow = { ...s.bpFlow, mode: 'manual' };
-      requireValue(p.verifiedBy == null || text(p.verifiedBy), '核实来源说明过长');
-      requireValue(Array.isArray(p.queue) && p.queue.length <= 40, 'BP 序列过长');
-      s.queue = p.queue.map(action => normalizeAction(s, action));
-      s.planVerification = p.verifiedBy?.trim() || null;
-      if (!s.action && s.queue.length && !bpProgress(s).waiting) {
-        s.action = takeBpAction(s);
-        if (s.action) {
-          s.poolChoice = { team: s.action.team, kind: s.action.kind };
-          s.phase = 'bp';
-          return '已从手动 BP 队列首项开始，等待选图';
-        }
-      }
-      return `更新明确配置的后续 BP 顺序（不修改当前动作）${s.planVerification ? `：${s.planVerification}` : ''}`;
-    }
-    case 'apply-bp': {
-      const choice = s.action || currentRound(s)?.bpAction || { team: currentRound(s)?.pickedBy, kind: 'pick' };
-      const message = applyBp(s, p.entryId, 'manual', p.actionId);
-      if (p.updateMark === true && side(choice.team)) {
-        applyCommand(s, { type: 'map-mark', payload: { entryId: p.entryId, status: choice.kind === 'ban' ? 'banned' : 'picked', team: choice.team } });
-      }
-      return message;
-    }
-    case 'apply-room-map':
-      requireValue(s.action, '当前没有已选择的 BP 动作，等待房间换图');
-      return applyBp(s, p.entryId, 'room-map', s.action.id, p.eventId || null);
-    case 'skip-ban': {
-      const progress = bpProgress(s);
-      requireValue(progress.canApply && s.action.kind === 'ban' && s.action.id === p.actionId, '当前不是可处理的 Ban，或动作已改变');
-      requireValue(text(p.reason) && p.reason.trim(), '请记录裁判确认空 Ban 的原因');
-      const action = s.action;
-      requireValue(!s.bans[action.team][action.slot] && !s.emptyBans?.[action.team]?.[action.slot], '该 Ban 槽已有记录，请先修正或撤销');
-      s.emptyBans ||= { a: [false, false], b: [false, false] };
-      s.emptyBans[action.team][action.slot] = true;
-      recordBp(s, action, null, 'manual', null, 'empty-ban');
-      s.action = takeBpAction(s);
-      return `裁判确认 ${s.match.teams[action.team].name} 空 Ban：${p.reason}`;
-    }
-    case 'correct-ban': {
-      requireValue(side(p.team) && [0, 1].includes(p.slot), '请选择队伍及 Ban 1／Ban 2');
-      requireValue(p.entryId === null || typeof p.entryId === 'string', '请选择 Ban 谱面、空 Ban 或未确认');
-      requireValue(typeof p.empty === 'boolean' && (!p.empty || p.entryId === null), 'Ban 槽位内容无效');
-      const before = s.bans[p.team][p.slot];
-      const entry = p.entryId === null ? null : entryOf(s, p.entryId);
-      if (p.entryId !== null) {
-        requireValue(entry && entry.mod !== 'TB', '请选择本场图池中的普通谱面，TB 不可 Ban');
-        requireValue(!SIDES.some(team => s.bans[team].some((id, slot) => id === entry.id && (team !== p.team || slot !== p.slot))), '该图已在其他 Ban 槽位中');
-        requireValue(!s.rounds.some(round => round.entryId === entry.id && round.status !== 'void'), '该图已选用或已打，不能改为 Ban');
-        requireValue(!['HD', 'HR', 'DT'].includes(entry.mod) || !s.bans[p.team].some((id, slot) => slot !== p.slot && entryOf(s, id)?.mod === entry.mod), '同队不能重复 Ban 此 mod（NM/FM 例外）');
-      }
-      s.bans[p.team][p.slot] = p.entryId;
-      s.emptyBans ||= { a: [false, false], b: [false, false] };
-      s.emptyBans[p.team][p.slot] = p.empty;
-      s.poolMarks = (s.poolMarks || []).filter(mark => mark.entryId !== p.entryId &&
-        !(mark.entryId === before && mark.status === 'banned' && mark.team === p.team));
-      if (entry) s.poolMarks.push({ entryId: entry.id, status: 'banned', team: p.team });
-      return `已修正 ${s.match.teams[p.team].name} Ban ${p.slot + 1}：${entry?.label || (p.empty ? '空 Ban' : '未确认')}；当前局与后续顺序保留`;
-    }
-    case 'clear-ban':
-      requireValue(side(p.team) && [0, 1].includes(p.slot), 'Ban 槽无效');
-      requireValue(text(p.reason) && p.reason.trim(), '请填写修正原因');
-      s.bans[p.team][p.slot] = null;
-      if (s.emptyBans) s.emptyBans[p.team][p.slot] = false;
-      return `修正 Ban：${p.reason}`;
-    case 'start': startRound(s); return '手动进入 Playing';
-    case 'confirm-replay-finished': {
-      const round = currentRound(s);
-      requireValue(round && p.roundId === round.id && canConfirmReplayFinish(s), '请重新核对当前待开打的同图重赛');
-      if (s.incident?.roundId === round.id) s.incident = null;
-      finishRound(s, round, { manual: true });
-      return `裁判确认 ${entryOf(s, round.entryId).label} 重赛已结束，等待记录赛果`;
-    }
-    case 'finish-round':
-    case 'ranking': {
-      const round = p.roundId ? s.rounds.find(item => item.id === p.roundId) : currentRound(s);
-      if (command.type === 'finish-round') {
-        if (s.incident?.roundId === round?.id) s.incident = null;
-      } else requireResolved(s, round?.id);
-      requireValue(round && ['playing', 'ranking'].includes(round.status), '没有进行中的轮次');
-      if (round.id === s.currentRoundId) s.scene = 'playing';
-      finishRound(s, round, { manual: command.type === 'finish-round' });
-      return '本图已结束，在 Playing 保留总分（不重复计胜）';
-    }
-    case 'record-result': {
-      const round = s.rounds.find(r => r.id === p.roundId);
-      if (s.incident?.roundId === p.roundId) {
-        requireValue(text(p.reviewReason) && p.reviewReason.trim(), '本图有异常，请填写核对说明后人工记录赛果');
-        if (round) round.finalScore = null;
-        s.incident = null;
-      }
-      requireValue(round && ['playing', 'ranking'].includes(round.status), '该局尚未开始、已记录或已作废');
-      const draw = p.winner === null && exhibitionOf(s)?.tiedMapPolicy === 'count_as_draw';
-      requireValue(side(p.winner) || (draw && round.status === 'ranking'), '请指定本图胜方；仅允许已结束且赛制允许的本图记为平局');
-      const coveredBySeries = round.resultSource === 'series-correction';
-      requireValue(coveredBySeries || (fixedSeries(s) ? !seriesComplete(s) : draw || seriesOf(s)[p.winner] < targetOf(s)), '已达到系列目标，请核对比赛记录');
-      round.status = 'recorded'; round.winner = p.winner; round.resultSource = 'manual';
-      if (coveredBySeries && !draw) s.seriesAdjustment[p.winner]--;
-      requireValue(validSeries(s), '系列比分或已完成图数超出范围，请先核对人工系列分校正');
-      releaseRoundBp(s, round);
-      requireValue(p.keepDisplay === undefined || typeof p.keepDisplay === 'boolean', '赛果显示选项无效');
-      if (p.keepDisplay) {
-        if (round.id === s.currentRoundId) {
-          s.phase = 'bp';
-        }
-        const outcome = draw ? '平局' : `${s.match.teams[p.winner].name} 胜`;
-        return `已记录 ${entryOf(s, round.entryId).label}：${outcome}，系列比分 ${seriesOf(s).a}:${seriesOf(s).b}；保留当前画面`;
-      }
-      if (round.id === s.currentRoundId) {
-        s.phase = 'bp'; s.scene = 'mappool';
-      }
-      return p.reviewReason ? `异常赛果经人工核对后计胜：${p.reviewReason}` : round.id === s.currentRoundId ? '记录本图结果并更新播出画面' : '补记上一局结果，保留当前轮次与画面';
-    }
-    case 'correct-result': {
-      const round = s.rounds.find(r => r.id === p.roundId);
-      const draw = p.winner === null && exhibitionOf(s)?.tiedMapPolicy === 'count_as_draw';
-      requireValue(round?.status === 'recorded' && (side(p.winner) || draw) && text(p.reason) && p.reason.trim(), '请指定已记录局、修正结果及原因');
-      round.winner = p.winner;
-      round.resultSource = 'manual';
-      requireValue(validSeries(s), '修正后系列分超出范围，请先核对人工系列分校正');
-      leaveInvalidWinner(s);
-      return `修正本图结果：${p.reason}`;
-    }
-    case 'retract-result': {
-      const round = s.rounds.find(r => r.id === p.roundId);
-      requireValue(round?.status === 'recorded' && text(p.reason) && p.reason.trim(), '请指定已计胜局并填写撤回原因');
-      round.status = 'ranking'; round.winner = null; round.resultSource = 'retracted';
-      requireValue(SIDES.every(t => seriesOf(s)[t] >= 0), '撤回后系列分低于零，请先核对人工系列分校正');
-      leaveInvalidWinner(s);
-      return `撤回本图计胜，等待重新记录：${p.reason}`;
-    }
-    case 'set-series': {
-      requireValue(validSeries(s, p), exhibitionOf(s) ? '系列比分须在赛制范围内，固定图数包含已记录平局' : '系列比分须在 0 与赛制目标之间');
-      requireValue(text(p.reason) && p.reason.trim(), '请填写系列比分校正原因');
-      const old = seriesOf(s);
-      const current = currentRound(s);
-      const finish = !s.paused && current && ['prepared', 'playing', 'ranking'].includes(current.status) &&
-        (current.status === 'ranking' || p.finishRoundId === current.id);
-      if (finish) {
-        current.status = 'ranking'; current.resultSource = 'series-correction';
-        if (s.incident?.roundId === current.id) s.incident = null;
-        releaseRoundBp(s, current);
-        s.phase = 'bp';
-      }
-      s.seriesAdjustment = Object.fromEntries(SIDES.map(t => [t, p[t] - s.rounds.filter(r => r.status === 'recorded' && r.winner === t).length]));
-      // Explicit operator scores take precedence over all previously received results.
-      for (const round of s.rounds) if (['ranking', 'recorded'].includes(round.status)) round.autoProtected = true;
-      leaveInvalidWinner(s);
-      return `人工校正系列分 ${old.a}:${old.b} → ${p.a}:${p.b}：${p.reason}${finish ? '；本图已按系列比分处理，可继续下一图（未指定单图胜方）' : ''}`;
-    }
-    case 'replay': {
-      const round = currentRound(s);
-      requireValue(round && ['prepared', 'playing', 'ranking'].includes(round.status) && text(p.reason) && p.reason.trim(), '请填写未记录本轮的重赛原因；已计胜请先撤回');
-      s.incident = null;
-      if (round.status === 'prepared') return `比赛尚未开始，保留原选图继续准备（不新增重赛）：${p.reason}`;
-      requireValue(round.bpReleaseHistory == null || (s.bpHistory || []).length <= round.bpReleaseHistory, '本图结束后已有新的 BP 记录；请先撤销后续 BP，再确认原图重赛');
-      refundReplayEx(s, round);
-      const next = { ...clone(round), id: newId(s), replayOf: round.id, status: 'prepared', winner: null, runId: null, finalScore: null };
-      delete next.attemptId; delete next.resultId;
-      delete next.bpReleased; delete next.bpReleaseHistory;
-      delete next.resultSource; delete next.startedBy; delete next.autoProtected; delete next.scoreCalculation;
-      round.status = 'void';
-      // Ranking may already have exposed the next Pick. Put it back until this
-      // selection actually finishes, rather than consuming a second BP action.
-      if (s.action) s.queue.unshift(s.action);
-      s.rounds.push(next); s.currentRoundId = next.id; s.action = null;
-      s.phase = 'bp'; s.scene = 'mappool'; s.ex.team = next.exTeam;
-      return `作废并准备独立重赛：${p.reason}`;
-    }
-    case 'void-round': {
-      const round = currentRound(s);
-      requireValue(round && round.status !== 'recorded' && text(p.reason) && p.reason.trim(), '请填写未记录本轮的作废原因');
-      if (s.bpFlow?.mode === 'roll' && round.bpAction) {
-        requireValue(round.bpReleaseHistory == null || (s.bpHistory || []).length <= round.bpReleaseHistory, '已有后续 BP，请先撤销后续操作再作废本图');
-        if (s.action) s.queue.unshift(s.action);
-        s.action = clone(round.bpAction);
-      }
-      round.status = 'void'; s.currentRoundId = null; s.ex.team = null; s.phase = 'bp'; s.scene = 'mappool';
-      s.incident = null;
-      return `作废本轮：${p.reason}`;
-    }
-    case 'ex': {
-      requireValue(rulesOf(s).ex, '表演赛不使用 S11 EX 规则');
-      requireValue(p.team === null || side(p.team), 'EX 开启方无效');
-      requireValue(SIDES.every(t => [0, 1, 2].includes(p.remaining?.[t])), 'EX 剩余次数无效');
-      const round = currentRound(s);
-      const changingActivation = p.team !== s.ex.team;
-      requireValue(!p.team || !changingActivation || (round?.status === 'prepared' && entryOf(s, round.entryId)?.mod !== 'TB'), '仅普通图准备期可以设置 EX，TB 禁 EX');
-      requireValue(!p.team || !changingActivation || p.remaining[p.team] > 0, '该队没有 EX 剩余次数');
-      for (const team of SIDES) if (p.remaining[team] !== s.ex.remaining[team]) s.exRevision[team]++;
-      s.ex = { team: p.team, remaining: { a: p.remaining.a, b: p.remaining.b } };
-      if (round?.status === 'prepared') {
-        round.exTeam = p.team;
-        if (changingActivation) {
-          const selection = s.selections[round.selectionId];
-          selection.exBaseline = p.team ? { team: p.team, revision: s.exRevision[p.team] } : null;
-          if (p.team) selection.consumption = null;
-        }
-      }
-      return `EX 剩余次数：${s.match.teams.a.name} ${p.remaining.a}，${s.match.teams.b.name} ${p.remaining.b}；${p.team ? `${s.match.teams[p.team].name} 本图已开启` : '本图未开启'}`;
-    }
-    case 'display': {
-      const scene = p.scene === 'map-result' ? 'playing' : p.scene;
-      requireValue(SCENES.includes(scene) && scene !== 'pause', '显示画面无效');
-      if (scene !== 'victory') s.winnerPending = null;
-      s.scene = scene; s.sceneOverride = { scene, until: 'next-match-event' };
-      return '手动覆盖播出画面，下一有效比赛事件自动接回；数据跟随继续';
-    }
-    case 'pause': {
-      const kind = p.kind === undefined ? 'normal' : p.kind;
-      requireValue(['normal', 'technical', 'tactical'].includes(kind), '暂停类型无效');
-      s.winnerPending = null;
-      if (!s.paused) { s.returnScene = s.scene; s.pauseTimer = null; s.resumeAt = null; }
-      s.paused = true; s.scene = 'pause'; s.pauseType = kind;
-      return '暂停（保留原阶段和返回位置）';
-    }
-    case 'pause-timer': {
-      requireValue(s.paused && s.scene === 'pause', '请先展示暂停画面');
-      if (p.clear === true) {
-        requireValue(s.pauseTimer, '当前没有暂停倒计时');
-        s.pauseTimer = null;
-        return '已清除暂停倒计时';
-      }
-      requireValue(Number.isSafeInteger(p.seconds) && p.seconds >= 1 && p.seconds <= 3600, '倒计时需在 1 秒到 60 分钟之间');
-      s.pauseTimer = { durationSeconds: p.seconds, endsAt: decidedAt(s) + p.seconds * 1000 };
-      const clock = `${String(Math.floor(p.seconds / 60)).padStart(2, '0')}:${String(p.seconds % 60).padStart(2, '0')}`;
-      return `暂停倒计时已开始：${clock}（到 0 不会自动返回画面）`;
-    }
-    case 'resume-soon':
-      requireValue(s.paused && s.scene === 'pause' && s.returnScene, '请先展示暂停画面');
-      s.resumeAt = decidedAt(s) + 10000;
-      return '10 秒后自动返回暂停前的画面';
-    case 'resume':
-      requireValue(s.returnScene, '没有暂停返回位置');
-      s.scene = s.returnScene; s.returnScene = null; s.paused = false; s.sceneOverride = null; s.pauseTimer = null; s.resumeAt = null;
-      return '恢复暂停前画面';
-    case 'auto':
-      requireValue(typeof p.bp === 'boolean' && typeof p.scenes === 'boolean', '自动跟随开关无效');
-      requireValue(p.results === undefined || typeof p.results === 'boolean', '自动计胜开关无效');
-      // Accept old clients' saved fields for compatibility; every live frame
-      // replaces them with tosu's actual sides. The console only sends toggles.
-      if (p.profile !== undefined) {
-        requireValue(['unverified', 'stable-tourney'].includes(p.profile) && text(p.left, 80) && text(p.right, 80), '房间资料格式无效');
-        Object.assign(s.auto, { profile: p.profile, left: p.left, right: p.right });
-      }
-      s.auto = { ...s.auto, bp: p.bp, scenes: p.scenes, results: p.results ?? s.auto.results };
-      requireValue(p.locked !== true, '已移除全局人工接管；人工修正直接生效，需要停住自动流程时请明确暂停');
-      return '更新自动跟随设置；房间左右队名直接读取 tosu';
-    case 'winner': {
-      requireResolved(s);
-      const draw = p.team === null && canShowDraw(s);
-      requireValue(draw || canShowWinner(s, p.team), exhibitionOf(s) ? '赛制结束条件或胜方尚未确认' : '该队尚未达到系列目标');
-      s.winner = p.team; s.phase = 'winner'; s.scene = 'victory'; s.winnerPending = null;
-      return draw ? '展示人工核对的表演赛平局' : '展示人工核对的 Winner';
-    }
-    case 'winner-soon': {
-      requireResolved(s);
-      requireValue(canShowWinner(s, p.team), '该队尚未达到系列目标');
-      requireValue(!s.paused, '暂停中不能开始自动确认胜方');
-      s.winner = null; s.winnerPending = { team: p.team, endsAt: decidedAt(s) + 5000 };
-      s.phase = 'winner'; s.scene = 'victory'; s.sceneOverride = null;
-      return `已展示 Winner：5 秒后自动确认 ${s.match.teams[p.team].name} 为胜方`;
-    }
-    case 'cancel-winner': {
-      requireValue(s.winnerPending, '当前没有等待自动确认的胜方');
-      s.winnerPending = null;
-      return '已取消自动确认；请手动选择胜方';
-    }
+
     case 'clear-records': {
-      // Keep the setup the operator typed in (teams, rosters, pool, stage,
-      // source, automation), but forget the played series. One undo entry
-      // remains the safety net.
-      const kept = { schema: s.schema, id: s.id, match: s.match, pool: s.pool, auto: s.auto, automationVersion: s.automationVersion };
+      const kept = { schema: 3, id: s.id, match: s.match, pool: s.pool, auto: s.auto };
       Object.assign(s, {
-        warmup: false, poolMarks: [], poolChoice: null, arrived: { a: false, b: false }, ready: { a: false, b: false },
+        series: { a: 0, b: 0 },
+        bans: { a: [null, null], b: [null, null] },
+        emptyBans: { a: [false, false], b: [false, false] },
+        picks: {},
+        activePick: null,
+        mapResults: [],
+        bpCursor: null,
+        ex: { team: null, remaining: exhibitionOf(s) ? { a: 0, b: 0 } : { a: 2, b: 2 } },
+        ready: { a: false, b: false },
         roll: { a: null, b: null, winner: null, pickFirst: null, banFirst: null },
-        phase: 'arrival', scene: 'waiting', returnScene: null, paused: false, sceneOverride: null,
-        action: null, queue: [], bpFlow: null, emptyBans: { a: [false, false], b: [false, false] },
-        planVerification: null, bans: { a: [null, null], b: [null, null] }, bpHistory: [],
-        selections: {}, results: {}, pendingResults: [], currentSelectionId: null, rules: { type: 'oclr', version: 1 }, rounds: [], currentRoundId: null, incident: null, winner: null, winnerPending: null, seriesAdjustment: { a: 0, b: 0 },
-        exRevision: { a: 0, b: 0 }, ex: { team: null, remaining: exhibitionOf(s) ? { a: 0, b: 0 } : { a: 2, b: 2 } }, pauseType: 'normal', pauseTimer: null, resumeAt: null,
-        history: [], undo: [], commandIds: [],
+        warmup: false,
+        scene: 'waiting',
+        returnScene: null,
+        paused: false,
+        pauseType: 'normal',
+        pauseTeam: null,
+        pauseTimer: null,
+        resumeAt: null,
+        sceneOverride: null,
+        winner: null,
+        winnerConfirmed: false,
+        winnerForced: false,
+        skipNextAutoAward: false,
+        history: [],
+        undo: [],
+        commandIds: [],
       });
       Object.assign(s, kept);
       return '已清空比赛记录；保留本场队伍、名单、图池、标题、阶段与自动跟随设置';
     }
+
     case 'next-match': {
       requireValue(p.keepRoomBinding === undefined || typeof p.keepRoomBinding === 'boolean', '房间连接保留选项无效');
       const fresh = newSession(contextOf(s));
@@ -1183,7 +987,9 @@ function applyCommand(s, command) {
       Object.assign(s, domain(fresh));
       return p.keepRoomBinding ? '已清空比赛记录，保留房间连接与自动跟随设置；此前赛果不补记' : '准备下一场（上一场保留在操作记录 / 本机存档）';
     }
-    default: throw new Error('未知会话命令');
+
+    default:
+      throw new Error('未知会话命令');
   }
 }
 
@@ -1191,7 +997,7 @@ export function transition(state, command, { now = Date.now(), newId: makeId = r
   requireValue(command && text(command.id, 100) && command.id && Number.isSafeInteger(command.version), '命令 ID / 版本无效');
   if (state.commandIds.includes(command.id)) return state;
   requireValue(command.version === state.version, '会话已被其他操作更新，请核对最新状态后重试');
-  state = migrateSession(state);
+  state = migrateToV3(state);
   const next = clone(state);
   contexts.set(next, { now, newId: makeId });
   let message;
@@ -1205,121 +1011,186 @@ export function transition(state, command, { now = Date.now(), newId: makeId = r
     next.undo.push({ state: domain(state), message });
     next.undo = next.undo.slice(-20);
   }
-  synchronizeRecords(next);
-  settleEx(next, state);
   next.version++;
-  next.commandIds.push(command.id); next.commandIds = next.commandIds.slice(-1000);
-  next.history.push({ id: command.id, at: new Date(decidedAt(next)).toISOString(), version: next.version, message, source: 'manual',
+  next.commandIds.push(command.id);
+  next.commandIds = next.commandIds.slice(-1000);
+  next.history.push({
+    id: command.id,
+    at: isoAt(next),
+    version: next.version,
+    message,
+    source: 'manual',
     ...(command.type === 'winner' ? { changes: [{ type: 'WinnerConfirmed' }] } : {}),
-    bp: (next.bpHistory || []).slice((state.bpHistory || []).length) });
+  });
   next.history = next.history.slice(-300);
   return next;
 }
 
-function automaticTransition(state, mutate, message, eventId, { undo = true, now = Date.now(), newId: makeId = randomUUID } = {}) {
-  const next = clone(state);
-  contexts.set(next, { now, newId: makeId });
-  mutate(next);
-  synchronizeRecords(next);
-  settleEx(next, state);
-  if (undo) { next.undo.push({ state: domain(state), message }); next.undo = next.undo.slice(-20); }
-  next.version++;
-  next.history.push({ id: eventId, at: new Date(decidedAt(next)).toISOString(), version: next.version, message, source: 'tosu',
-    bp: (next.bpHistory || []).slice((state.bpHistory || []).length) });
-  next.history = next.history.slice(-300);
-  return next;
-}
-
-// All machine requests use the same mutation owner as manual commands. Targets
-// are captured at observation time; a current pointer never retargets an event.
-export function observedTransition(state, operation, message, eventId, options = {}) {
-  state = migrateSession(state);
+export function observedTransition(state, operation, message, eventId, { undo = true, now = Date.now(), newId: makeId = randomUUID } = {}) {
+  state = migrateToV3(state);
   if (state.commandIds.includes(eventId)) return state;
   requireValue(operation.matchId === state.id && operation.version === state.version, '观测目标或版本已变化');
-  if (operation.attemptId) {
-    const target = state.rounds.find(round => round.id === operation.attemptId);
-    requireValue(target && !target.identityUnresolved, '比赛记录身份无法关联');
-    requireValue(operation.runId === undefined || operation.runId === target.runId, '比赛记录已被替代');
+  if (operation.type === 'confirm-result' && (seriesComplete(state) || !automaticResultEligible(state, operation.payload.evidence))) {
+    return state;
   }
-  if (operation.type === 'confirm-result' && (seriesComplete(state) || !automaticResultEligible(state, operation.payload.evidence))) return state;
-  const next = automaticTransition(state, draft => {
-    const p = operation.payload || {};
-    const round = operation.attemptId ? draft.rounds.find(item => item.id === operation.attemptId) : null;
-    switch (operation.type) {
-      case 'bind-room':
-        Object.assign(draft.auto, { profile: 'stable-tourney', ...p });
-        draft.match.teams.a.name = p.left; draft.match.teams.b.name = p.right;
-        break;
-      case 'hold':
-        requireValue(round.id === draft.currentRoundId, '异常目标已变化');
-        holdRound(draft, 'unverified', p.reason, 'tosu'); break;
-      case 'recover-spectator':
-        requireValue(draft.incident?.roundId === round.id && draft.incident.source === 'tosu', '观战恢复目标已变化');
-        draft.incident = null; break;
-      case 'abort':
-        requireValue(round.id === draft.currentRoundId, '中止目标已变化');
-        prepareAbortedRound(draft); break;
-      case 'review-result':
-        requireValue(round.status === 'recorded' && round.resultSource === 'tosu' && !round.autoProtected, '赛果受人工保护');
-        round.status = 'ranking'; round.winner = null; round.resultSource = 'review'; round.finalScore = null;
-        holdRound(draft, 'unverified', p.reason, 'tosu'); break;
-      case 'confirm-bp':
-        requireValue(draft.action?.id === operation.actionId, 'BP 动作已改变');
-        draft.phase = 'bp';
-        applyBp(draft, p.entryId, 'room-map', operation.actionId, eventId);
-        followScene(draft, 'mappool');
-        break;
-      case 'start-attempt': {
-        requireValue(round.id === draft.currentRoundId && !round.identityUnresolved, '比赛开始目标已变化');
-        const scene = draft.scene;
-        startRound(draft, 'tosu');
-        draft.scene = scene;
-        followScene(draft, 'playing');
-        break;
+
+  const next = clone(state);
+  contexts.set(next, { now, newId: makeId });
+  const p = operation.payload || {};
+  let recordedResult = null;
+
+  switch (operation.type) {
+    case 'bind-room':
+      Object.assign(next.auto, { profile: 'stable-tourney', left: p.left, right: p.right });
+      next.match.teams.a.name = p.left;
+      next.match.teams.b.name = p.right;
+      break;
+
+    case 'confirm-bp': {
+      const action = next.bpCursor?.current;
+      requireValue(action, '当前没有待执行的 BP 游标动作');
+      const entry = entryOf(next, p.entryId);
+      requireValue(entry && entry.mod !== 'TB', '自动 BP 仅应用于图池中的非 TB 谱面');
+      requireValue(isPoolEntryAvailable(next, entry.id), '该图已被 Ban、Pick 或已完赛');
+      if (action.kind === 'ban') {
+        requireValue(next.bans[action.team][action.slot] === null && !next.emptyBans[action.team][action.slot], '该 Ban 槽已有记录');
+        requireValue(
+          !['HD', 'HR', 'DT'].includes(entry.mod) ||
+          !next.bans[action.team].some(id => entryOf(next, id)?.mod === entry.mod),
+          '同队不能重复 Ban 此 mod（NM/FM 例外）',
+        );
+        next.bans[action.team][action.slot] = entry.id;
+        next.bpCursor.current = takeNextBpAction(next);
+        delete next.bpCursor.advancedFromResultId;
+      } else {
+        requireValue(!isTiebreakerScore(next), '已达决胜比分，停止普通 Pick 分配');
+        const at = isoAt(next);
+        next.picks[entry.id] = { team: action.team, at, source: 'room-map' };
+        next.activePick = { entryId: entry.id, team: action.team, at, started: false };
+        next.bpCursor.current = null;
+        delete next.bpCursor.advancedFromResultId;
       }
-      case 'finish-attempt':
-        requireValue(round.status === 'playing' && !round.autoProtected, '本次比赛不接受自动结束');
-        round.status = 'ranking'; round.finalScore = p.scores || null;
-        if (['fm-ez-v1', 'ex-slots'].includes(p.scoring?.rule)) round.scoreCalculation = p.scoring;
-        releaseRoundBp(draft, round);
-        if (round.id === draft.currentRoundId) followScene(draft, 'playing');
-        break;
-      case 'confirm-result':
-        requireValue(!round.autoProtected && !['manual', 'retracted', 'series-correction'].includes(round.resultSource), '赛果受人工保护');
-        awardTosuResult(draft, round.id, p.scores);
-        if (['fm-ez-v1', 'ex-slots'].includes(p.scoring?.rule)) round.scoreCalculation = p.scoring;
-        break;
-      case 'room-return':
-        requireValue(!round || round.id === draft.currentRoundId && ['prepared', 'ranking', 'recorded'].includes(round.status), '返回房间的比赛目标已变化');
-        if (round && !draft.incident) draft.phase = 'bp';
-        followScene(draft, 'mappool');
-        break;
-      case 'scene':
-        requireValue(SCENES.includes(p.scene), '显示画面无效');
-        followScene(draft, p.scene);
-        break;
-      case 'resume-deadline':
-        requireValue(draft.paused && draft.resumeAt === p.deadline && p.now >= p.deadline, '暂停展示期限已变化');
-        draft.scene = draft.returnScene; draft.returnScene = null; draft.paused = false;
-        draft.sceneOverride = null; draft.pauseTimer = null; draft.resumeAt = null; break;
-      case 'cancel-winner-deadline': draft.winnerPending = null; break;
-      case 'winner-deadline':
-        requireValue(draft.winnerPending?.endsAt === p.deadline && p.now >= p.deadline, '胜方展示期限已变化');
-        applyCommand(draft, { type: 'winner', payload: { team: draft.winnerPending.team } }); break;
-      default: throw new Error('未知观测操作');
+      followScene(next, 'mappool');
+      break;
     }
-  }, message, eventId, options);
-  next.commandIds.push(eventId); next.commandIds = next.commandIds.slice(-1000);
-  next.history.at(-1).changes = operation.type === 'confirm-result'
-    ? [{ type: 'ResultConfirmed', attemptId: operation.attemptId, resultId: next.rounds.find(round => round.id === operation.attemptId).resultId,
-      winner: next.rounds.find(round => round.id === operation.attemptId).winner, scores: operation.payload.scores }]
-    : operation.type === 'winner-deadline' ? [{ type: 'WinnerConfirmed' }]
-    : [{ type: operation.type, attemptId: operation.attemptId ?? null, actionId: operation.actionId ?? null }];
+
+    case 'replace-pick': {
+      requireValue(next.activePick && !next.activePick.started, '没有未开打的当前 Pick');
+      const entry = entryOf(next, p.entryId);
+      requireValue(entry && entry.mod !== 'TB', '不能自动替换为非图池或 TB 谱面');
+      requireValue(entry.id !== next.activePick.entryId, '谱面未变化');
+      requireValue(isPoolEntryAvailable(next, entry.id), '目标谱面不可用');
+      const oldEntryId = next.activePick.entryId;
+      const team = next.activePick.team;
+      delete next.picks[oldEntryId];
+      const at = isoAt(next);
+      next.picks[entry.id] = { team, at, source: 'room-map' };
+      next.activePick = { entryId: entry.id, team, at, started: false };
+      next.ex.team = null;
+      followScene(next, 'mappool');
+      break;
+    }
+
+    case 'start-play': {
+      if (next.activePick && !next.activePick.started) {
+        const pickedEntry = entryOf(next, next.activePick.entryId);
+        if (!p.beatmapId || !pickedEntry || pickedEntry.beatmapId === p.beatmapId) {
+          next.activePick.started = true;
+        }
+      }
+      followScene(next, 'playing');
+      break;
+    }
+
+    case 'confirm-result': {
+      requireValue(!next.skipNextAutoAward && !next.warmup && !next.paused && !seriesComplete(next) && !next.winnerConfirmed, '当前状态不执行自动计胜');
+      const { left, right } = p.scores;
+      requireValue([left, right].every(n => Number.isSafeInteger(n) && n >= 0) && left !== right, '最终队分缺失或平分');
+      const winner = left > right ? 'a' : 'b';
+      recordedResult = applyMapResult(next, {
+        entryId: p.entryId ?? null,
+        beatmapId: p.beatmapId ?? null,
+        mod: p.mod ?? null,
+        label: p.label ?? '',
+        title: p.title ?? '',
+        winner,
+        finalScore: { a: left, b: right },
+        scoreCalculation: ['fm-ez-v1', 'ex-slots'].includes(p.scoring?.rule) ? p.scoring : undefined,
+        source: 'tosu',
+      });
+      break;
+    }
+
+    case 'retract-auto-result': {
+      const index = next.mapResults.findIndex(r => r.id === p.resultId && r.source === 'tosu');
+      requireValue(index >= 0, '自动计胜记录已不存在或已人工修改');
+      const [removed] = next.mapResults.splice(index, 1);
+      if (removed.counted && side(removed.winner)) {
+        next.series[removed.winner] = Math.max(0, next.series[removed.winner] - 1);
+      }
+      if (side(removed.exDeducted)) {
+        next.ex.remaining[removed.exDeducted] = Math.min(2, next.ex.remaining[removed.exDeducted] + 1);
+      }
+      syncWinnerValidity(next);
+      break;
+    }
+
+    case 'room-return': {
+      if (p.clearEx !== false) next.ex.team = null;
+      next.skipNextAutoAward = false;
+      if (p.clearActivePick !== false) next.activePick = null;
+      if (!seriesComplete(next) && !next.winnerConfirmed) {
+        if (p.advanceCursor !== false) advanceCursorIfPending(next, next.mapResults.at(-1)?.id ?? null);
+        if (!next.paused && !next.warmup) followScene(next, 'mappool');
+      }
+      break;
+    }
+
+    case 'clear-ex':
+      next.ex.team = null;
+      break;
+
+    case 'scene':
+      requireValue(SCENES.includes(p.scene), '显示画面无效');
+      followScene(next, p.scene);
+      break;
+
+    case 'resume-deadline':
+      requireValue(next.paused && next.resumeAt === p.deadline && p.now >= p.deadline, '暂停展示期限已变化');
+      next.scene = next.returnScene;
+      next.returnScene = null;
+      next.paused = false;
+      next.pauseTeam = null;
+      next.sceneOverride = null;
+      next.pauseTimer = null;
+      next.resumeAt = null;
+      break;
+
+    default:
+      throw new Error('未知观测操作');
+  }
+
+  if (undo) {
+    next.undo.push({ state: domain(state), message });
+    next.undo = next.undo.slice(-20);
+  }
+  next.version++;
+  next.commandIds.push(eventId);
+  next.commandIds = next.commandIds.slice(-1000);
+  next.history.push({
+    id: eventId,
+    at: isoAt(next),
+    version: next.version,
+    message,
+    source: 'tosu',
+    changes: recordedResult
+      ? [{ type: 'ResultConfirmed', resultId: recordedResult.id, winner: recordedResult.winner, scores: p.scores }]
+      : [{ type: operation.type }],
+  });
+  next.history = next.history.slice(-300);
   return next;
 }
 
-export function observation(state, type, payload = {}, round = null) {
-  return { matchId: state.id, version: state.version, type, payload,
-    ...(round ? { attemptId: round.id, runId: round.runId } : {}),
-    ...(type === 'confirm-bp' ? { actionId: state.action?.id } : {}) };
+export function observation(state, type, payload = {}) {
+  return { matchId: state.id, version: state.version, type, payload };
 }
