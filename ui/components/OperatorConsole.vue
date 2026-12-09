@@ -4,6 +4,7 @@ import { matchFormat } from '../matchFormat';
 import { useSession, type BpPhase, type PoolEntry, type Round } from '../session';
 import { exhibitionFormat, sceneLabels, normalizeScene, stages, type Scene, type Team } from '../model';
 import { operatorNextStep } from '../operatorHints';
+import { resolveSceneDisplayCommand } from '../victoryDisplay';
 import StreamingAccess from './StreamingAccess.vue';
 import { CalendarCheck, Gamepad2, Monitor, Settings2, ArrowRight, ArrowUpRight, PanelsTopLeft, TriangleAlert, Wifi, WifiOff, ListFilter, Trophy } from '@lucide/vue';
 import ObsSettings from './ObsSettings.vue';
@@ -768,7 +769,35 @@ function stepSeriesScore(team: Team, delta: number) {
 }
 const latestResult = computed(() => [...(s.value?.rounds || [])].reverse().find(r => r.status === 'recorded'));
 const seriesPayload = (team: Team, value: number) => ({ ...s.value!.series, [team]: value, reason: note('直播员核对后直接校正系列比分') });
-const display = (scene: string) => run('display', { scene });
+const winnerSwitchContext = computed(() => {
+  const state = s.value;
+  if (!state) return null;
+  return {
+    warmup: !!state.warmup,
+    paused: !!state.paused,
+    incident: !!state.incident,
+    roomReview: !!roomReview.value,
+    phase: state.phase,
+    committedWinner: state.winner ?? null,
+    winnerPending: !!state.winnerPending,
+    roundStatus: round.value?.status ?? null,
+    roundResultSource: round.value?.resultSource ?? null,
+    canShowWinnerA: canShowWinner('a'),
+    canShowWinnerB: canShowWinner('b'),
+    canShowDraw: !!exhibitionProgress.value?.draw,
+  };
+});
+const winnerSwitchCommand = computed(() => resolveSceneDisplayCommand('victory', winnerSwitchContext.value));
+const winnerSceneReady = computed(() => winnerSwitchCommand.value.type === 'winner');
+const winnerSceneTitle = computed(() => {
+  const cmd = winnerSwitchCommand.value;
+  if (cmd.type !== 'winner') return undefined;
+  return cmd.payload.team ? `直接展示 ${names.value[cmd.payload.team]} Winner` : '直接展示表演赛平局';
+});
+const display = (scene: string) => {
+  const cmd = resolveSceneDisplayCommand(scene, winnerSwitchContext.value);
+  return run(cmd.type, cmd.payload);
+};
 const setupRoom = computed(() => liveRoom(snapshot.value, connection.value));
 const enabledFollows = computed(() => [s.value?.auto.bp, s.value?.auto.scenes, s.value?.auto.results].filter(Boolean).length);
 const setupSource = computed(() => s.value?.match.custom ? '本地赛事资料' : ({ 'oclr-streaming': 'OCLR 直播任务', 'oclr': 'OCLR 已发布资料', 'oclr-archive': 'OCLR 历史资料', 'manual': '人工资料' }[s.value?.match.provenance || ''] || '本场已载入资料'));
@@ -1248,7 +1277,7 @@ const operationTime = (value: string) => new Date(value).toLocaleTimeString('zh-
                   <span>播出画面切换 · Alt+1 至 Alt+5</span>
                   <small v-if="round?.status === 'playing' && s.scene === 'playing'">点击会直接切走观众视角；仅改记录请点「比赛纠错」</small>
                 </div>
-                <button v-for="([scene, label], i) in scenes" :key="scene" :disabled="disabled" :data-unavailable="connection !== 'synced'" :aria-pressed="s.scene === scene" @click="display(scene)"><kbd class="operator-kbd" aria-hidden="true">Alt+{{ i + 1 }}</kbd><span>{{ label }}</span></button>
+                <button v-for="([scene, label], i) in scenes" :key="scene" :class="{ 'operator-scene-ready': scene === 'victory' && winnerSceneReady }" :title="scene === 'victory' ? winnerSceneTitle : undefined" :disabled="disabled" :data-unavailable="connection !== 'synced'" :aria-pressed="s.scene === scene" @click="display(scene)"><kbd class="operator-kbd" aria-hidden="true">Alt+{{ i + 1 }}</kbd><span>{{ label }}</span></button>
               </nav>
             </section>
             <section v-if="!s.warmup && !exhibition" class="operator-ex-card" aria-label="EX 常用操作">

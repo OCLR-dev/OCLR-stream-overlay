@@ -166,3 +166,51 @@ export function winnerHeadlineTier(text: string): 'xl' | 'lg' | 'md' | 'sm' {
   if (units <= 34) return 'md';
   return 'sm';
 }
+
+export type SceneDisplayCommand =
+  | { type: 'display'; payload: { scene: string } }
+  | { type: 'winner'; payload: { team: Team | null } };
+
+export interface WinnerSwitchContext {
+  warmup: boolean;
+  paused: boolean;
+  incident: boolean;
+  roomReview: boolean;
+  phase: string;
+  committedWinner: Team | null;
+  winnerPending: boolean;
+  roundStatus: string | null;
+  roundResultSource: string | null;
+  canShowWinnerA: boolean;
+  canShowWinnerB: boolean;
+  canShowDraw: boolean;
+}
+
+// When an operator explicitly switches to Winner (button or Alt+5) after the
+// match has cleanly reached a unique final outcome, commit Winner directly
+// instead of flashing the PENDING screen on air.
+export function resolveSceneDisplayCommand(
+  scene: string,
+  ctx: WinnerSwitchContext | null | undefined,
+): SceneDisplayCommand {
+  if (scene !== 'victory' || !ctx) return { type: 'display', payload: { scene } };
+  if (ctx.warmup || ctx.paused || ctx.incident || ctx.roomReview) {
+    return { type: 'display', payload: { scene: 'victory' } };
+  }
+  if (ctx.roundStatus === 'playing' || (ctx.roundStatus === 'ranking' && ctx.roundResultSource !== 'series-correction')) {
+    return { type: 'display', payload: { scene: 'victory' } };
+  }
+  const eligibleTeam: Team | null | undefined =
+    ctx.canShowWinnerA && !ctx.canShowWinnerB ? 'a'
+    : ctx.canShowWinnerB && !ctx.canShowWinnerA ? 'b'
+    : !ctx.canShowWinnerA && !ctx.canShowWinnerB && ctx.canShowDraw ? null
+    : undefined;
+  if (eligibleTeam === undefined) return { type: 'display', payload: { scene: 'victory' } };
+
+  const alreadyCommitted = ctx.phase === 'winner' && !ctx.winnerPending && (
+    eligibleTeam !== null ? ctx.committedWinner === eligibleTeam : ctx.committedWinner === null
+  );
+  if (alreadyCommitted) return { type: 'display', payload: { scene: 'victory' } };
+
+  return { type: 'winner', payload: { team: eligibleTeam } };
+}

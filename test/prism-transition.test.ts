@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   PRISM_TIMING,
   decidePrismTransition,
@@ -273,4 +274,38 @@ test('buildPrismCallout formats Pick, EX, TB, missing map, and strips duplicate 
 
   const empty = buildPrismCallout({ ...base, currentMap: null });
   assert.equal(empty.hasMap, false);
+});
+
+test('background dynamic layers keep continuous timelines and fade opacity across Playing <-> Mappool', () => {
+  const lazerCss = readFileSync(new URL('../ui/lazer-ribbons.css', import.meta.url), 'utf8');
+  const broadcastCss = readFileSync(new URL('../ui/broadcast.css', import.meta.url), 'utf8');
+  const lazerVue = readFileSync(new URL('../ui/components/LazerRibbonEdge.vue', import.meta.url), 'utf8');
+  const ambientVue = readFileSync(new URL('../ui/components/BroadcastAmbient.vue', import.meta.url), 'utf8');
+
+  // Never alter CSS animation-duration per scene (would jump ribbon timelines).
+  assert.doesNotMatch(lazerCss, /--ribbon-pace/);
+  assert.match(lazerCss, /animation:\s*lazer-ribbon-drift\s+var\(--ribbon-duration\)\s+linear\s+var\(--ribbon-delay\)\s+infinite/);
+  assert.match(lazerVue, /updatePlaybackRate/);
+
+  // Never toggle ribbons or ambient diamonds via display: none between scenes.
+  assert.doesNotMatch(lazerCss, /display:\s*none/);
+  assert.match(lazerCss, /\.lazer-ribbon-layer\s*\{[\s\S]*transition:\s*opacity\s+\d+ms/);
+  assert.match(lazerCss, /\.broadcast-canvas\[data-current-scene='playing'\]\s+\.lazer-ribbon-layer--extra\s*\{\s*opacity:\s*0;\s*\}/);
+  assert.match(lazerCss, /\.broadcast-canvas\[data-current-scene='mappool'\]\s+\.ambient-layer--full\s*\{\s*opacity:\s*0;\s*\}/);
+  assert.match(lazerCss, /\.broadcast-canvas\[data-current-scene='playing'\]\s+\.ambient-layer--mid/);
+
+  // Nested diamond layers and ribbon layers remain mounted.
+  assert.match(ambientVue, /name:\s*'base'/);
+  assert.match(ambientVue, /name:\s*'mid'/);
+  assert.match(ambientVue, /name:\s*'full'/);
+  assert.match(lazerVue, /lazer-ribbon-layer--base/);
+  assert.match(lazerVue, /lazer-ribbon-layer--extra/);
+
+  // Spectrum grid, ambient diamonds, and mood glow layers all fade smoothly and keep permanent gradients.
+  assert.match(broadcastCss, /\.spectrum-grid\s*\{[^}]*transition:\s*opacity\s+\d+ms/);
+  assert.match(broadcastCss, /\.broadcast-ambient\s*\{[^}]*transition:\s*opacity\s+\d+ms/);
+  assert.match(broadcastCss, /\.ambient-layer\s*\{[^}]*transition:\s*opacity\s+\d+ms/);
+  assert.match(broadcastCss, /\.canvas-mood-layer\s*\{[^}]*transition:\s*opacity\s+\d+ms/);
+  assert.match(broadcastCss, /\.canvas-mood-layer--lead-left\s*\{[^}]*background:/);
+  assert.match(broadcastCss, /\.canvas-mood-layer--lead-right\s*\{[^}]*background:/);
 });

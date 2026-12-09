@@ -109,85 +109,100 @@
 }
 
 /* Reactive match-state atmosphere layer (Playing lead brightness gradient, EX accent, TB gilded violet).
-   Lives at z-index: 0 behind .scene-stack and capture cutouts. */
+   Lives at z-index: 0 behind .scene-stack and capture cutouts. Each mood keeps
+   its own permanent background on a stacked child layer so scene/lead transitions
+   only fade opacity and never snap a gradient away in one frame. */
 .canvas-mood-glow {
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
+}
+.canvas-mood-layer {
+  position: absolute;
+  inset: 0;
   opacity: 0;
+  transition: opacity 560ms ease;
+}
+.canvas-mood-layer--lead-left,
+.canvas-mood-layer--lead-right {
   transition: opacity 260ms ease-out;
 }
-.broadcast-canvas[data-ex-layout='1'][data-ex-team='a'] .canvas-mood-glow {
-  opacity: 1;
+.broadcast-canvas.is-prism-transition .canvas-mood-layer--lead-left,
+.broadcast-canvas.is-prism-transition .canvas-mood-layer--lead-right {
+  transition: none;
+}
+.canvas-mood-layer--ex-a {
   background:
     radial-gradient(1000px 320px at 36% 14%, rgba(255, 77, 109, 0.28), transparent 72%),
     radial-gradient(960px 380px at 50% 100%, rgba(236, 72, 153, 0.2), transparent 72%);
 }
-.broadcast-canvas[data-ex-layout='1'][data-ex-team='b'] .canvas-mood-glow {
-  opacity: 1;
+.canvas-mood-layer--ex-b {
   background:
     radial-gradient(1000px 320px at 64% 14%, rgba(61, 139, 255, 0.28), transparent 72%),
     radial-gradient(960px 380px at 50% 100%, rgba(56, 189, 248, 0.2), transparent 72%);
 }
-.broadcast-canvas[data-map-mod='TB'] .canvas-mood-glow {
-  opacity: 1;
+.canvas-mood-layer--tb {
   background:
     radial-gradient(1060px 340px at 50% 12%, rgba(255, 204, 34, 0.2), transparent 72%),
     radial-gradient(1100px 420px at 50% 100%, rgba(168, 85, 247, 0.26), rgba(217, 119, 6, 0.1) 46%, transparent 74%);
 }
-/* Playing lead luminance gradient: scales continuously from 0 (tied) to 1 (250k+ lead). */
-.broadcast-canvas[data-current-scene='playing'][data-lead='equal'] .canvas-mood-glow {
-  opacity: 0;
-}
-.broadcast-canvas[data-current-scene='playing'][data-lead='left'] .canvas-mood-glow {
-  opacity: var(--lead-intensity, 0);
+.canvas-mood-layer--lead-left {
   background:
     radial-gradient(1260px 400px at 26% 12%, rgba(255, 77, 109, 0.48), rgba(163, 18, 58, 0.2) 46%, transparent 74%),
     linear-gradient(90deg, rgba(255, 77, 109, 0.26) 0%, rgba(255, 77, 109, 0.08) 42%, transparent 76%),
     radial-gradient(1320px 440px at 24% 100%, rgba(255, 77, 109, 0.46), rgba(163, 18, 58, 0.18) 52%, transparent 74%);
 }
-.broadcast-canvas[data-current-scene='playing'][data-lead='right'] .canvas-mood-glow {
-  opacity: var(--lead-intensity, 0);
+.canvas-mood-layer--lead-right {
   background:
     radial-gradient(1260px 400px at 74% 12%, rgba(61, 139, 255, 0.48), rgba(18, 63, 158, 0.2) 46%, transparent 74%),
     linear-gradient(270deg, rgba(61, 139, 255, 0.26) 0%, rgba(61, 139, 255, 0.08) 42%, transparent 76%),
     radial-gradient(1320px 440px at 76% 100%, rgba(61, 139, 255, 0.46), rgba(18, 63, 158, 0.18) 52%, transparent 74%);
 }
+.broadcast-canvas:not([data-current-scene='playing']):not([data-current-scene='victory']):not([data-map-mod='TB'])[data-ex-layout='1'][data-ex-team='a'] .canvas-mood-layer--ex-a,
+.broadcast-canvas:not([data-current-scene='playing']):not([data-current-scene='victory']):not([data-map-mod='TB'])[data-ex-layout='1'][data-ex-team='b'] .canvas-mood-layer--ex-b,
+.broadcast-canvas:not([data-current-scene='playing']):not([data-current-scene='victory'])[data-map-mod='TB'] .canvas-mood-layer--tb {
+  opacity: 1;
+}
+/* Playing lead luminance gradient: scales continuously from 0 (tied) to 1 (250k+ lead). */
+.broadcast-canvas[data-current-scene='playing'][data-lead='left'] .canvas-mood-layer--lead-left,
+.broadcast-canvas[data-current-scene='playing'][data-lead='right'] .canvas-mood-layer--lead-right {
+  opacity: var(--lead-intensity, 0);
+}
 /* Victory / Grand Final celebration atmosphere, overriding any prior EX or TB state. */
-.broadcast-canvas[data-current-scene='victory'][data-winner-team='none'] .canvas-mood-glow {
+.broadcast-canvas[data-current-scene='victory'][data-winner-team='none'] .canvas-mood-layer--victory {
   opacity: 1;
   background:
     radial-gradient(960px 340px at 50% 18%, rgba(124, 58, 237, 0.24), transparent 72%);
 }
-.broadcast-canvas[data-current-scene='victory'][data-winner-team='draw'] .canvas-mood-glow {
+.broadcast-canvas[data-current-scene='victory'][data-winner-team='draw'] .canvas-mood-layer--victory {
   opacity: 1;
   background:
     radial-gradient(980px 340px at 50% 16%, rgba(255, 214, 102, 0.16), rgba(139, 92, 246, 0.2) 48%, transparent 74%),
     radial-gradient(880px 420px at 18% 96%, rgba(255, 77, 109, 0.22), transparent 70%),
     radial-gradient(880px 420px at 82% 96%, rgba(61, 139, 255, 0.24), transparent 70%);
 }
-.broadcast-canvas[data-current-scene='victory'][data-winner-team='a'] .canvas-mood-glow {
+.broadcast-canvas[data-current-scene='victory'][data-winner-team='a'] .canvas-mood-layer--victory {
   opacity: 1;
   background:
     radial-gradient(980px 360px at 50% 16%, rgba(255, 204, 34, 0.2), rgba(255, 77, 109, 0.24) 48%, transparent 76%),
     radial-gradient(1280px 520px at 50% 62%, rgba(163, 18, 58, 0.24), transparent 72%),
     radial-gradient(1200px 400px at 50% 100%, rgba(255, 77, 109, 0.28), transparent 74%);
 }
-.broadcast-canvas[data-current-scene='victory'][data-winner-team='b'] .canvas-mood-glow {
+.broadcast-canvas[data-current-scene='victory'][data-winner-team='b'] .canvas-mood-layer--victory {
   opacity: 1;
   background:
     radial-gradient(980px 360px at 50% 16%, rgba(255, 204, 34, 0.2), rgba(61, 139, 255, 0.26) 48%, transparent 76%),
     radial-gradient(1280px 520px at 50% 62%, rgba(18, 63, 158, 0.26), transparent 72%),
     radial-gradient(1200px 400px at 50% 100%, rgba(61, 139, 255, 0.3), transparent 74%);
 }
-.broadcast-canvas[data-current-scene='victory'][data-championship='1'][data-winner-team='a'] .canvas-mood-glow {
+.broadcast-canvas[data-current-scene='victory'][data-championship='1'][data-winner-team='a'] .canvas-mood-layer--victory {
   background:
     radial-gradient(1120px 420px at 50% 15%, rgba(255, 214, 68, 0.3), rgba(255, 77, 109, 0.26) 52%, transparent 78%),
     radial-gradient(1340px 540px at 50% 60%, rgba(180, 28, 68, 0.26), rgba(217, 119, 6, 0.1) 54%, transparent 76%),
     radial-gradient(1240px 420px at 50% 100%, rgba(255, 77, 109, 0.3), transparent 74%);
 }
-.broadcast-canvas[data-current-scene='victory'][data-championship='1'][data-winner-team='b'] .canvas-mood-glow {
+.broadcast-canvas[data-current-scene='victory'][data-championship='1'][data-winner-team='b'] .canvas-mood-layer--victory {
   background:
     radial-gradient(1120px 420px at 50% 15%, rgba(255, 214, 68, 0.3), rgba(61, 139, 255, 0.28) 52%, transparent 78%),
     radial-gradient(1340px 540px at 50% 60%, rgba(20, 72, 176, 0.28), rgba(217, 119, 6, 0.1) 54%, transparent 76%),
@@ -196,7 +211,7 @@
 
 /* Far-layer gliding light probes along the fixed 48px grid, behind all content.
    The baseline grid never bends, moves, or depends on match/audio input. */
-.spectrum-grid { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; overflow: hidden; contain: paint; pointer-events: none; opacity: .34; }
+.spectrum-grid { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; overflow: hidden; contain: paint; pointer-events: none; opacity: .34; transition: opacity 560ms ease; }
 .spectrum-segment { opacity: 0; animation: spectrum-glide-h var(--spectrum-duration) cubic-bezier(.35, 0, .25, 1) var(--spectrum-delay) infinite; }
 .spectrum-segment[data-axis='vertical'] { animation-name: spectrum-glide-v; }
 @keyframes spectrum-glide-h {
@@ -211,11 +226,12 @@
   62% { opacity: .72; }
   85%, 100% { transform: translate3d(0, var(--spectrum-travel, 144px), 0); opacity: 0; }
 }
-@media (prefers-reduced-motion: reduce) { .spectrum-grid { display: none; } }
+@media (prefers-reduced-motion: reduce) { .spectrum-grid { display: none; transition: none; } }
 
 /* Independent, clipped micro-diamond layer behind all content and pure-green captures. */
-.broadcast-ambient { position: absolute; inset: 0; z-index: 0; overflow: hidden; contain: paint; pointer-events: none; }
+.broadcast-ambient { position: absolute; inset: 0; z-index: 0; overflow: hidden; contain: paint; pointer-events: none; transition: opacity 560ms ease; }
 .broadcast-ambient[hidden] { display: none; }
+.ambient-layer { position: absolute; inset: 0; pointer-events: none; transition: opacity 560ms ease; }
 .ambient-diamond { position: absolute; border: 1px solid currentColor; color: #ba98ee; opacity: 0; transform: rotate(45deg); animation: ambient-diamond-drift var(--duration) linear var(--delay) infinite; }
 .ambient-diamond.is-solid { background: currentColor; }
 .ambient-diamond.is-pale { color: #ded7eb; }
@@ -225,7 +241,10 @@
   78% { opacity: var(--opacity); }
   100% { opacity: 0; transform: translate3d(var(--dx), var(--dy), 0) rotate(45deg); }
 }
-@media (prefers-reduced-motion: reduce) { .ambient-diamond { animation: none !important; opacity: .3; } }
+@media (prefers-reduced-motion: reduce) {
+  .canvas-mood-layer, .broadcast-ambient, .ambient-layer { transition: none !important; }
+  .ambient-diamond { animation: none !important; opacity: .3; }
+}
 
 /* Sub-banner luminous band (y=130-180) flanking the score bar / stage area.
    Fixed header clip keeps every particle strictly above y=180 capture boundary. */

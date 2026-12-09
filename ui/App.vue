@@ -41,7 +41,9 @@ const canvasLead = computed(() => {
 });
 const leadIntensity = computed(() => {
   if (displayedScene.value !== 'playing' || canvasLead.value === 'equal') return 0;
-  return Number(Math.min(1, Math.abs(playingScoreBar.value.scale)).toFixed(3));
+  const raw = Math.min(1, Math.abs(playingScoreBar.value.scale));
+  const prismFactor = prism.active.value ? prism.frame.value.scoreBarProgress : 1;
+  return Number((raw * prismFactor).toFixed(3));
 });
 const activeMapMod = computed(() => {
   if (view.value.shared) return view.value.currentMap?.mod || (state.mapType === 'tb' ? 'TB' : state.mapMod);
@@ -73,7 +75,14 @@ const canvasStyle = computed(() => {
           :data-mode="state.mode" :data-base-mode="state.mode" :data-active-mode="`${view.count}v${view.count}`" :data-ex-layout="view.ex ? '1' : '0'" :data-ex-team="view.ex ? state.exTeam : 'none'" :data-lead="canvasLead" :data-map-mod="activeMapMod" :data-current-scene="displayedScene" :data-winner-team="view.winnerTeam || (view.drawnExhibition ? 'draw' : 'none')" :data-championship="view.isChampionship ? '1' : '0'"
           :aria-label="`1920×1080 ${view.brand || `OCLR ${view.season}`}  ${shared ? '共享直播输出' : '直播布局示意画布'}，当前场景：${sceneLabels[displayedScene]}，常规 ${state.mode}，当前 ${view.modeLabel}`"
           :style="canvasStyle">
-          <div class="canvas-mood-glow" aria-hidden="true"></div>
+          <div class="canvas-mood-glow" aria-hidden="true">
+            <div class="canvas-mood-layer canvas-mood-layer--ex-a"></div>
+            <div class="canvas-mood-layer canvas-mood-layer--ex-b"></div>
+            <div class="canvas-mood-layer canvas-mood-layer--tb"></div>
+            <div class="canvas-mood-layer canvas-mood-layer--lead-left"></div>
+            <div class="canvas-mood-layer canvas-mood-layer--lead-right"></div>
+            <div class="canvas-mood-layer canvas-mood-layer--victory"></div>
+          </div>
           <SpectrumGrid />
           <BroadcastAmbient />
           <LazerRibbonEdge />
