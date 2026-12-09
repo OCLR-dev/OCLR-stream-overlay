@@ -90,9 +90,10 @@ export class RecordingTimeline {
     if (room?.ipc === 3 && continuous && previous.ready) {
       const mapKey = matchedEntry ? `entry:${matchedEntry.id}` : `map:${room.mapId}`;
       const results = session.mapResults || [];
-      const isReplay = match.startedMaps.has(mapKey) ||
-        (matchedEntry && results.some(r => r.entryId === matchedEntry.id)) ||
-        results.some(r => r.beatmapId === room.mapId);
+      const hasPriorResult = matchedEntry
+        ? results.some(r => r.entryId === matchedEntry.id || (r.entryId === null && r.beatmapId === room.mapId))
+        : results.some(r => r.beatmapId === room.mapId);
+      const isReplay = match.startedMaps.has(mapKey) || hasPriorResult;
       match.startedMaps.add(mapKey);
       const id = `start:${room.mapId}:${room.at}:${crypto.randomUUID()}`;
       this.auto(match, id, `${roomLabel} ${isReplay ? '重赛开打' : '开打'}`);

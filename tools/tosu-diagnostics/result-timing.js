@@ -74,6 +74,10 @@ try {
     await play(); await send({ left: 1200, right: 1000 }, 1200); sample('still-playing');
     await send({ ipcState: 4, left: 1200, right: 1500 }); sample('last-player-finished');
   }, s => noWin(s[0]) && s[0].scene === 'playing' && s[1].series.b === 1);
+  await probe('early-ipc', 'Ranking 提前，旧的有效队分冻结 1.2 秒后反转胜方', async sample => {
+    await play(); await send({ ipcState: 4, left: 1200, right: 1000 }, 1200); sample('before-late-score');
+    await send({ right: 1500 }); sample('late-score');
+  }, s => noWin(s[0]) && s[1].series.b === 1 && s[1].series.a === 0);
   await probe('missing-total', 'Ranking 先到，但最终队分缺失，之后才补齐', async sample => {
     await play(); await send({ ipcState: 4, left: null, right: null }, 700); sample('missing');
     await send({ left: 1200, right: 1500 }); sample('complete');
@@ -98,15 +102,35 @@ try {
     await send({ ipcState: 3 }, 350); sample('returned-playing');
     await send({ ipcState: 4, right: 1500 }); sample('real-ranking');
   }, s => noWin(s[0]) && s[0].activeRun && s[1].series.b === 1);
+  await probe('client-still-incomplete', '一路命中数未完成，管理器已 Ranking', async sample => {
+    await play();
+    transform = value => {
+      const client = value.tourney?.clients?.[0];
+      if (client) { client.play.score = 10; client.play.hits = { ...client.play.hits, '300': 1, '100': 0, '50': 0, '0': 0 }; }
+      return value;
+    };
+    await send({ ipcState: 4, left: 1200, right: 1000 }, 700); sample('one-client-incomplete');
+  }, s => noWin(s[0]));
   await probe('manager-client-race', '管理器队分与各选手求和不一致', async sample => {
     await play();
     transform = value => { if (value.tourney?.clients?.[0]) value.tourney.clients[0].play.score = 0; return value; };
     await send({ ipcState: 4, left: 1200, right: 1000 }, 700); sample('inconsistent-snapshot');
   }, s => noWin(s[0]));
+  await probe('coherent-stale', '全体字段一致但实际是旧快照，IPC 单独先变 Ranking', async sample => {
+    await play(); await send({ ipcState: 4, left: 1200, right: 1000 }, 1600); sample('coherent-but-not-final');
+  }, s => noWin(s[0]));
   await probe('late-same-winner', '先自动计胜后总分继续上涨：非阻塞撤回自动加分', async sample => {
     await play(); await send({ ipcState: 4, left: 1200, right: 1000 });
     await send({ left: 1600, right: 1100 }); sample('late-final-totals');
   }, s => noWin(s[0]) && s[0].mapResults === 0);
+  await probe('single-results-screen', '单个选中实例先到 ResultsScreen，但赛事 IPC 仍是 Playing', async sample => {
+    await play(); transform = value => ({ ...value, state: { number: 7, name: 'ResultsScreen' } });
+    await send({ left: 1200, right: 1000 }, 700); sample('single-client-results');
+  }, s => noWin(s[0]) && s[0].scene === 'playing');
+  await probe('past-map-duration', '播放时间超过谱面末尾，但赛事仍是 Playing', async sample => {
+    await play(); transform = value => { value.beatmap.time.live = value.beatmap.time.lastObject + 60000; return value; };
+    await send({ left: 1200, right: 1000 }, 700); sample('past-duration');
+  }, s => noWin(s[0]) && s[0].scene === 'playing');
   await probe('missing-spectator', '最后一路窗口消失后仍收到 Ranking', async sample => {
     await play(); await send({ missingClient: true }, 200);
     await send({ ipcState: 4, left: 1200, right: 1000 }); sample('missing-client');

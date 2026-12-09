@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { newSession, transition, seriesOf } from '../server/session/model.js';
+import { validSeries, mapsPlayedOf } from '../server/session/rules.js';
+import { currentPoolEntry, playingLayout } from '../src/playing-layout.js';
 import { SessionStore } from '../server/session/store.js';
 
 const cmd = (s, type, payload = {}) => transition(s, { id: randomUUID(), version: s.version, type, payload });
@@ -410,4 +412,276 @@ test('replay-last-map while at Ranking preserves restored activePick and EX when
   await h.feed(101, 1);
   assert.equal(h.s.ex.team, null);
   assert.deepEqual(h.s.bpCursor.current, { kind: 'pick', team: 'b', slot: null, ordinal: 1 });
+});
+
+test('P0.1: manual record-map-result, set-series, and partial update-map-result during Ranking are protected while next map still auto-awards', async t => {
+  // 1) Manual record-map-result after first Ranking frame is not overwritten by subsequent stable frames
+  const h1 = storeHarness(t);
+  await h1.feed(101, 1);
+  await h1.feed(101, 3);
+  await h1.feed(101, 4, { left: 900000, right: 800000 });
+  await h1.cmd('record-map-result', { entryId: 'nm1', winner: 'b', finalScore: { a: 700000, b: 950000 } });
+  await h1.feed(101, 4, { left: 900000, right: 800000 });
+  await h1.feed(101, 4, { left: 900000, right: 800000 });
+  assert.deepEqual(h1.s.series, { a: 0, b: 1 });
+  assert.equal(h1.s.mapResults.length, 1);
+  assert.equal(h1.s.mapResults[0].winner, 'b');
+  assert.equal(h1.s.mapResults[0].source, 'manual');
+
+  // Next map still auto-awards cleanly
+  await h1.feed(101, 1);
+  await h1.feed(102, 1);
+  await h1.feed(102, 3);
+  await h1.feed(102, 4, { left: 900000, right: 800000 });
+  await h1.feed(102, 4, { left: 900000, right: 800000 });
+  assert.deepEqual(h1.s.series, { a: 1, b: 1 });
+
+  // 2) Manual set-series during Ranking does not double-count, while set-series during Playing still allows auto-award
+  const h2 = storeHarness(t);
+  await h2.feed(101, 1);
+  await h2.feed(101, 3);
+  await h2.cmd('set-series', { a: 1, b: 0 }); // during Playing -> does NOT block map 101 Ranking
+  await h2.feed(101, 4, { left: 900000, right: 800000 });
+  await h2.feed(101, 4, { left: 900000, right: 800000 });
+  assert.deepEqual(h2.s.series, { a: 2, b: 0 });
+
+  await h2.feed(101, 1);
+  await h2.feed(102, 1);
+  await h2.feed(102, 3);
+  await h2.feed(102, 4, { left: 900000, right: 800000 });
+  await h2.cmd('set-series', { a: 3, b: 0 }); // during Ranking -> suppresses current run auto-award
+  await h2.feed(102, 4, { left: 900000, right: 800000 });
+  await h2.feed(102, 4, { left: 900000, right: 800000 });
+  assert.deepEqual(h2.s.series, { a: 3, b: 0 });
+
+  // 3) Editing only finalScore or pickedBy on an auto-awarded result marks source:'manual' and protects against late retraction
+  const h3 = storeHarness(t);
+  await h3.feed(101, 1);
+  await h3.feed(101, 3);
+  await h3.feed(101, 4, { left: 900000, right: 800000 });
+  await h3.feed(101, 4, { left: 900000, right: 800000 });
+  assert.equal(h3.s.mapResults[0].source, 'tosu');
+  await h3.cmd('update-map-result', { id: h3.s.mapResults[0].id, finalScore: { a: 910000, b: 800000 }, pickedBy: 'a' });
+  assert.equal(h3.s.mapResults[0].source, 'manual');
+  await h3.feed(101, 4, { left: 950000, right: 800000 });
+  assert.equal(h3.s.mapResults.length, 1);
+  assert.deepEqual(h3.s.series, { a: 1, b: 0 });
+  assert.deepEqual(h3.s.mapResults[0].finalScore, { a: 910000, b: 800000 });
+  assert.equal(h3.s.mapResults[0].pickedBy, 'a');
+});
+
+test('P0.2: FM auto-award on duplicate beatmapId slot is not retracted by an identical next Ranking frame', async t => {
+  const dupPool = [
+    { id: 'nm1', label: 'NM1', mod: 'NM', beatmapId: 101, title: 'Shared Map' },
+    { id: 'fm1', label: 'FM1', mod: 'FM', beatmapId: 101, title: 'Shared Map' },
+  ];
+  const h = storeHarness(t, setup('group', dupPool));
+  await h.cmd('apply-pool-action', { entryId: 'fm1', action: 'pick', team: 'a' });
+  const players = [
+    { side: 'left', osuId: 1, score: 400000, mods: 'NFEZ' },
+    { side: 'right', osuId: 2, score: 500000, mods: 'NF' },
+  ];
+  await h.feed(101, 1, { left: 400000, right: 500000, players });
+  await h.feed(101, 3, { left: 400000, right: 500000, players });
+  await h.feed(101, 4, { left: 400000, right: 500000, players });
+  await h.feed(101, 4, { left: 400000, right: 500000, players });
+  assert.deepEqual(h.s.series, { a: 1, b: 0 });
+  assert.equal(h.s.activePick, null);
+  assert.deepEqual(h.s.mapResults[0].finalScore, { a: 600000, b: 500000 });
+
+  // Identical next Ranking frame must NOT retract!
+  const snap = await h.feed(101, 4, { left: 400000, right: 500000, players });
+  assert.deepEqual(h.s.series, { a: 1, b: 0 });
+  assert.equal(h.s.mapResults.length, 1);
+  assert.deepEqual(snap.live.tosu.data.tourney.competitionScore.totalScore, { left: 600000, right: 500000 });
+});
+
+test('P0.3, P0.4, P0.5, P0.6: fixed_maps draw overwrite/overflow, counted accuracy at target cap, and race-to-target clamping', () => {
+  // P0.3 & P0.4: fixed_maps (count: 3, count_as_draw)
+  let ex = cmd(newSession(), 'import-streaming', {
+    title: 'Showmatch',
+    stage: 'exhibition',
+    mode: '1v1',
+    source: '4x3',
+    teams: { a: { name: 'Red', roster: [] }, b: { name: 'Blue', roster: [] } },
+    pool,
+    exhibition: {
+      roundName: 'Showmatch',
+      series: { type: 'fixed_maps', count: 3, allowDraw: true },
+      tiedMapPolicy: 'count_as_draw',
+      autoResults: false,
+    },
+  });
+  ex = cmd(ex, 'record-map-result', { entryId: 'nm1', winner: 'a' });
+  ex = cmd(ex, 'record-map-result', { entryId: 'nm2', winner: 'b' });
+  ex = cmd(ex, 'record-map-result', { entryId: 'hd1', winner: null });
+  assert.deepEqual(ex.series, { a: 1, b: 1 });
+  assert.equal(mapsPlayedOf(ex), 3);
+
+  // P0.3: overwriting draw hd1 with A win must add A's point -> 2:1 (3 played)
+  ex = cmd(ex, 'record-map-result', { entryId: 'hd1', winner: 'a' });
+  assert.deepEqual(ex.series, { a: 2, b: 1 });
+  assert.equal(ex.mapResults.find(r => r.entryId === 'hd1').counted, true);
+  assert.equal(mapsPlayedOf(ex), 3);
+
+  // P0.4: appending uncounted win at 2:1, then updating it to draw must reject instead of exceeding 3 maps
+  ex = cmd(ex, 'record-map-result', { entryId: 'hd2', winner: 'a' });
+  const extra = ex.mapResults.find(r => r.entryId === 'hd2');
+  assert.equal(extra.counted, false);
+  assert.throws(() => cmd(ex, 'update-map-result', { id: extra.id, winner: null }), /固定图数上限/);
+  assert.equal(mapsPlayedOf(ex), 3);
+
+  // P0.5: flipping counted A win to B when B is already at target sets counted:false so delete does not decrement B
+  let reg = setup('group');
+  reg = cmd(reg, 'record-map-result', { entryId: 'nm1', winner: 'a' });
+  const rId = reg.mapResults[0].id;
+  reg = cmd(reg, 'set-series', { a: 2, b: 6 });
+  reg = cmd(reg, 'update-map-result', { id: rId, winner: 'b' });
+  assert.deepEqual(reg.series, { a: 1, b: 6 });
+  assert.equal(reg.mapResults[0].counted, false);
+  reg = cmd(reg, 'delete-map-result', { id: rId });
+  assert.deepEqual(reg.series, { a: 1, b: 6 });
+
+  // P0.6: first_to & regular race-to-target never save both sides at target
+  let ft = cmd(newSession(), 'import-streaming', {
+    title: 'FT3',
+    stage: 'exhibition',
+    mode: '1v1',
+    source: '4x3',
+    teams: { a: { name: 'Red', roster: [] }, b: { name: 'Blue', roster: [] } },
+    pool,
+    exhibition: {
+      roundName: 'FT3',
+      series: { type: 'first_to', wins: 3 },
+      tiedMapPolicy: 'require_replay',
+      autoResults: false,
+    },
+  });
+  ft = cmd(ft, 'set-series', { a: 3, b: 3 });
+  assert.deepEqual(ft.series, { a: 2, b: 2 });
+  assert.equal(validSeries(ft), true);
+  ft = cmd(ft, 'set-series', { a: 3, b: 2 });
+  ft = cmd(ft, 'set-series', { team: 'b', delta: 1 });
+  assert.deepEqual(ft.series, { a: 3, b: 2 });
+  ft = cmd(ft, 'set-series', { a: 2, b: 3 });
+  ft = cmd(ft, 'set-series', { team: 'a', delta: 1 });
+  assert.deepEqual(ft.series, { a: 2, b: 3 });
+
+  let bo11 = cmd(setup('group'), 'set-series', { a: 6, b: 6 });
+  assert.deepEqual(bo11.series, { a: 5, b: 5 });
+  assert.equal(validSeries(bo11), true);
+});
+
+test('P0.7: map change during Playing does not reuse previous map Ready evidence to fabricate auto-award', async t => {
+  const h = storeHarness(t);
+  await h.feed(101, 1); // Ready A
+  await h.feed(101, 3); // Playing A
+  await h.feed(102, 3); // Playing B (no Ready B!)
+  await h.feed(102, 4, { left: 900000, right: 800000 });
+  await h.feed(102, 4, { left: 900000, right: 800000 });
+  assert.deepEqual(h.s.series, { a: 0, b: 0 });
+  assert.equal(h.s.mapResults.length, 0);
+});
+
+test('P1.1: Ranking room-return preserves next map activePick and EX prepared during Ranking', async t => {
+  const h = storeHarness(t);
+  await h.cmd('setting', { field: 'mode', value: '3v3' });
+  await h.cmd('set-roll', { a: 80, b: 20, banFirst: 'a', pickFirst: 'a' });
+  await h.cmd('apply-pool-action', { entryId: 'hd1', action: 'ban', team: 'a' });
+  await h.cmd('apply-pool-action', { entryId: 'hr1', action: 'ban', team: 'b' });
+  await h.cmd('apply-pool-action', { entryId: 'nm1', action: 'pick', team: 'a' });
+  await h.cmd('set-ex', { team: 'a' });
+
+  await h.feed(101, 1);
+  await h.feed(101, 3);
+  await h.feed(101, 4, { left: 900000, right: 800000 });
+  await h.feed(101, 4, { left: 900000, right: 800000 });
+  assert.deepEqual(h.s.series, { a: 1, b: 0 });
+  assert.equal(h.s.activePick, null);
+
+  // While still on Ranking, operator prepares next map NM2 and enables EX for team B
+  await h.cmd('apply-pool-action', { entryId: 'nm2', action: 'pick', team: 'b' });
+  await h.cmd('set-ex', { team: 'b' });
+
+  // Lobby switches to NM2 and leaves Ranking -> preserves new activePick, new EX, and suspended bpCursor
+  await h.feed(102, 1);
+  assert.equal(h.s.activePick?.entryId, 'nm2');
+  assert.equal(h.s.activePick?.started, false);
+  assert.equal(h.s.ex.team, 'b');
+  assert.equal(h.s.bpCursor.current, null);
+  assert.equal(h.s.scene, 'mappool');
+});
+
+test('P1.2: unrelated manual command during 400ms map debounce does not drop pending auto-BP', async t => {
+  const h = storeHarness(t);
+  await h.cmd('set-roll', { a: 80, b: 20, banFirst: 'a', pickFirst: 'a' });
+  await h.cmd('apply-pool-action', { entryId: 'hd1', action: 'ban', team: 'a' });
+  await h.cmd('apply-pool-action', { entryId: 'hr1', action: 'ban', team: 'b' });
+  await h.feed(999, 1);
+  await h.feed(101, 1, {}, 200); // first frame of map switch
+  await h.cmd('ready', { team: 'a', ready: true }); // unrelated command
+  await h.feed(101, 1, {}, 450); // completes 400ms debounce
+  assert.equal(h.s.activePick?.entryId, 'nm1');
+  assert.equal(h.s.picks.nm1?.source, 'room-map');
+});
+
+test('P1.3: replay-last-map only rewinds bpCursor when that result actually advanced it', () => {
+  // 1) Pure manual record while bpCursor.current was already set
+  let s = setup();
+  s = cmd(s, 'set-roll', { a: 80, b: 20, banFirst: 'a', pickFirst: 'a' });
+  s = cmd(s, 'apply-pool-action', { entryId: 'hd1', action: 'ban', team: 'a' });
+  s = cmd(s, 'apply-pool-action', { entryId: 'hr1', action: 'ban', team: 'b' });
+  const expectedCursor = structuredClone(s.bpCursor.current);
+  s = cmd(s, 'record-map-result', { entryId: 'nm1', pickedBy: 'a', winner: 'a' });
+  assert.deepEqual(s.bpCursor.current, expectedCursor);
+  s = cmd(s, 'replay-last-map');
+  assert.deepEqual(s.bpCursor.current, expectedCursor, 'must not clear cursor that was not advanced by this result');
+
+  // 2) After result advanced cursor, manual set-bp-cursor override is preserved on replay-last-map
+  let s2 = setup();
+  s2 = cmd(s2, 'set-roll', { a: 80, b: 20, banFirst: 'a', pickFirst: 'a' });
+  s2 = cmd(s2, 'apply-pool-action', { entryId: 'hd1', action: 'ban', team: 'a' });
+  s2 = cmd(s2, 'apply-pool-action', { entryId: 'hr1', action: 'ban', team: 'b' });
+  s2 = cmd(s2, 'apply-pool-action', { entryId: 'nm1', action: 'pick', team: 'a' });
+  s2 = cmd(s2, 'record-map-result', { entryId: 'nm1', winner: 'a' });
+  const manualAction = { kind: 'ban', team: 'b', slot: 1 };
+  s2 = cmd(s2, 'set-bp-cursor', { current: manualAction, queue: [] });
+  s2 = cmd(s2, 'replay-last-map');
+  assert.deepEqual(s2.bpCursor.current, manualAction);
+});
+
+test('P1.4: map change during Playing followed by abort to Ready does not trigger lobby pick replacement', async t => {
+  const h = storeHarness(t);
+  await h.cmd('apply-pool-action', { entryId: 'nm1', action: 'pick', team: 'a' });
+  await h.feed(101, 1);
+  await h.feed(102, 3, {}, 500); // map B enters Playing directly
+  await h.feed(102, 1, {}, 500); // abort back to Ready on map B
+  await h.feed(102, 1, {}, 500);
+  assert.equal(h.s.activePick?.entryId, 'nm1');
+  assert.equal(h.s.picks.nm2, undefined);
+});
+
+test('P1.6: stale non-TB activePick cannot bypass TB no-EX guard or force EX OBS layout when live room is on TB', async t => {
+  const h = storeHarness(t);
+  await h.cmd('apply-pool-action', { entryId: 'nm1', action: 'pick', team: 'a' });
+  await h.feed(107, 1); // live room is on TB1 (beatmapId 107)
+  await assert.rejects(h.cmd('set-ex', { team: 'a' }), /TB/);
+  assert.equal(currentPoolEntry(h.s, 107)?.mod, 'TB');
+  assert.equal(playingLayout(h.s.match.mode, 'a', currentPoolEntry(h.s, 107)?.mod === 'TB').ex, false);
+});
+
+test('P1.7: no-op set-series preserves forced forfeit winner while opponent reaching target clears it', () => {
+  let s = setup('group');
+  s = cmd(s, 'set-series', { a: 2, b: 1 });
+  s = cmd(s, 'winner', { team: 'a', force: true });
+  assert.equal(s.winnerConfirmed, true);
+  assert.equal(s.winner, 'a');
+
+  s = cmd(s, 'set-series', { a: 2, b: 1 });
+  assert.equal(s.winnerConfirmed, true);
+  assert.equal(s.winner, 'a');
+
+  s = cmd(s, 'set-series', { a: 2, b: 6 });
+  assert.equal(s.winnerConfirmed, false);
+  assert.equal(s.winner, null);
 });

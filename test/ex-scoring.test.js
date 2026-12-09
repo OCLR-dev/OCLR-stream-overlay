@@ -298,3 +298,50 @@ test('EX stays continuous across real Windows ScoreV2 Playing recording with res
   }
   assert.ok(scoreDropFrames > 50, 'real Windows ScoreV2 recording must exercise genuine score decreases');
 });
+
+test('P1.5: enabling or switching EX mid-Playing reuses observed 4v4 start reset for live scoring and Ranking auto-award', async t => {
+  const m = match(t);
+  await m.prepare(1, false); // EX initially OFF
+  await m.feed(1);
+  await m.feed(3, [0, 0, 0, 999999, 0, 0, 0, 888888]);
+  const mid = [200, 180, 140, 999999, 110, 100, 90, 888888];
+  await m.feed(3, mid, { counts: [3, 3, 3, 6, 3, 3, 3, 6] });
+
+  // Operator enables EX during Playing (and even switches EX team)
+  await m.cmd('set-ex', { team: 'a' });
+  await m.cmd('set-ex', { team: 'b' });
+  const final = [250, 200, 150, 999999, 120, 110, 100, 888888];
+  const playingSnap = await m.feed(3, final, { counts: [5, 5, 5, 6, 5, 5, 5, 6] });
+  assert.equal(projected(playingSnap).rule, 'ex-slots');
+  assert.deepEqual(totals(playingSnap), { left: 600, right: 330 });
+
+  await m.feed(4, final, { counts: [6, 6, 6, 6, 6, 6, 6, 6] });
+  await m.feed(4, final, { counts: [6, 6, 6, 6, 6, 6, 6, 6] });
+  assert.equal(m.lastResult?.winner, 'a');
+  assert.deepEqual(m.lastResult?.finalScore, { a: 600, b: 330 });
+  assert.equal(m.lastResult?.exDeducted, 'b');
+  assert.deepEqual(m.store.state.ex.remaining, { a: 2, b: 1 });
+});
+
+test('P1.10: EX auto-retracts when two active slots shift scores with unchanged team total, while ignoring residual slots', async t => {
+  const m = match(t);
+  await m.prepare(1, true);
+  await m.feed(1);
+  await m.feed(3, [0, 0, 0, 999999, 0, 0, 0, 888888]);
+  const initial = [300, 200, 100, 999999, 150, 150, 100, 888888];
+  await m.feed(3, initial, { counts: [4, 4, 4, 6, 4, 4, 4, 6] });
+  await m.feed(4, initial);
+  await m.feed(4, initial);
+  assert.deepEqual(seriesOf(m.store.state), { a: 1, b: 0 });
+  assert.equal(m.store.state.mapResults.length, 1);
+
+  // Residual slot 7 change does NOT retract
+  await m.feed(4, [300, 200, 100, 999999, 150, 150, 100, 777777]);
+  assert.deepEqual(seriesOf(m.store.state), { a: 1, b: 0 });
+
+  // Active EX slots shift 300+200 -> 350+150 (same team total 600) -> MUST retract!
+  await m.feed(4, [350, 150, 100, 999999, 150, 150, 100, 777777]);
+  assert.deepEqual(seriesOf(m.store.state), { a: 0, b: 0 });
+  assert.equal(m.store.state.mapResults.length, 0);
+  assert.deepEqual(m.store.state.ex.remaining, { a: 2, b: 2 });
+});

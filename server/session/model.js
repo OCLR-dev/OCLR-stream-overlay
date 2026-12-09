@@ -11,6 +11,7 @@ import {
   mapsPlayedOf,
   clampSeries,
   validSeries,
+  isRaceToTarget,
   seriesComplete,
   canShowWinner,
   canShowDraw,
@@ -96,6 +97,7 @@ export function newSession({ newId: makeId = randomUUID } = {}) {
     sceneOverride: null,
     winner: null,
     winnerConfirmed: false,
+    winnerForced: false,
     skipNextAutoAward: false,
     auto: {
       bp: true,
@@ -263,10 +265,18 @@ export function takeNextBpAction(s) {
 }
 
 export function syncWinnerValidity(s) {
-  if (!s.winnerConfirmed) return;
+  if (!s.winnerConfirmed) {
+    s.winnerForced = false;
+    return;
+  }
+  if (s.winnerForced && side(s.winner)) {
+    const opp = s.winner === 'a' ? 'b' : 'a';
+    if (!canShowWinner(s, opp) && !canShowDraw(s)) return;
+  }
   const valid = s.winner === null ? canShowDraw(s) : canShowWinner(s, s.winner);
   if (!valid) {
     s.winnerConfirmed = false;
+    s.winnerForced = false;
     s.winner = null;
   }
 }
@@ -281,10 +291,13 @@ function clearEntryMarks(s, entryId) {
   if (s.activePick?.entryId === entryId) s.activePick = null;
 }
 
-function advanceCursorIfPending(s) {
+function advanceCursorIfPending(s, resultId = null) {
   if (!s.bpCursor || s.bpCursor.current || seriesComplete(s) || s.winnerConfirmed) return;
   if (isTiebreakerScore(s)) return;
-  s.bpCursor.current = takeNextBpAction(s);
+  const nextAction = takeNextBpAction(s);
+  s.bpCursor.current = nextAction;
+  if (nextAction && resultId) s.bpCursor.advancedFromResultId = resultId;
+  else delete s.bpCursor.advancedFromResultId;
 }
 
 function isPoolEntryAvailable(s, entryId) {
@@ -337,24 +350,25 @@ function applyMapResult(s, params) {
 
   const entryId = entry?.id ?? null;
   const existingIndex = entryId ? s.mapResults.findIndex(r => r.entryId === entryId) : -1;
+  const replaced = existingIndex >= 0 ? s.mapResults[existingIndex] : null;
 
   // Same-map replay overwrite fallback: rollback previous score and EX deduction first.
-  if (existingIndex >= 0) {
-    const old = s.mapResults[existingIndex];
-    if (old.counted && side(old.winner)) {
-      s.series[old.winner] = Math.max(0, s.series[old.winner] - 1);
+  if (replaced) {
+    if (replaced.counted && side(replaced.winner)) {
+      s.series[replaced.winner] = Math.max(0, s.series[replaced.winner] - 1);
     }
-    if (side(old.exDeducted)) {
-      s.ex.remaining[old.exDeducted] = Math.min(2, s.ex.remaining[old.exDeducted] + 1);
+    if (side(replaced.exDeducted)) {
+      s.ex.remaining[replaced.exDeducted] = Math.min(2, s.ex.remaining[replaced.exDeducted] + 1);
     }
   }
 
+  const existingWasDraw = Boolean(replaced && replaced.winner === null);
+  const baseDrawn = drawnMapsOf(s) - (existingWasDraw ? 1 : 0);
+  const basePlayed = s.series.a + s.series.b + baseDrawn;
+
   const fixed = fixedSeries(s);
   if (isDraw && fixed) {
-    // Check that adding this draw does not exceed fixed_maps count (accounting for replaced draw).
-    const existingWasDraw = existingIndex >= 0 && s.mapResults[existingIndex].winner === null;
-    const projectedPlayed = mapsPlayedOf(s) + (existingWasDraw ? 0 : 1);
-    requireValue(projectedPlayed <= fixed.count, '已完成图数已达到表演赛固定图数上限');
+    requireValue(basePlayed + 1 <= fixed.count, '已完成图数已达到表演赛固定图数上限');
   }
 
   const mod = entry?.mod ?? (typeof params.mod === 'string' ? params.mod : null);
@@ -381,12 +395,12 @@ function applyMapResult(s, params) {
 
   const finalScore = normalizeFinalScore(params.finalScore ?? null);
 
-  // Increment series if not yet complete / below target.
+  // Increment series if not yet complete / below target (using projected state without replaced record).
   const target = targetOf(s);
   let counted = false;
   if (side(params.winner)) {
     const canCount = fixed
-      ? mapsPlayedOf(s) < fixed.count && s.series[params.winner] < target
+      ? basePlayed < fixed.count && s.series[params.winner] < target
       : !seriesComplete(s) && s.series[params.winner] < target;
     if (canCount) {
       s.series[params.winner] += 1;
@@ -419,8 +433,14 @@ function applyMapResult(s, params) {
     at: isoAt(s),
   };
 
-  if (existingIndex >= 0) s.mapResults[existingIndex] = record;
-  else s.mapResults.push(record);
+  if (existingIndex >= 0) {
+    s.mapResults[existingIndex] = record;
+    if (s.bpCursor?.advancedFromResultId === replaced.id) {
+      s.bpCursor.advancedFromResultId = record.id;
+    }
+  } else {
+    s.mapResults.push(record);
+  }
 
   if (s.activePick && (!entryId || s.activePick.entryId === entryId)) {
     s.activePick = null;
@@ -451,7 +471,7 @@ function applyCommand(s, command) {
 
     case 'record-map-result': {
       const record = applyMapResult(s, { ...p, source: 'manual' });
-      advanceCursorIfPending(s);
+      advanceCursorIfPending(s, record.id);
       const outcome = record.winner === null ? '平局' : `${s.match.teams[record.winner].name} 胜`;
       return `已记录 ${record.label || '本图'}：${outcome}（系列比分 ${s.series.a}:${s.series.b}）`;
     }
@@ -459,6 +479,7 @@ function applyCommand(s, command) {
     case 'update-map-result': {
       const record = s.mapResults.find(r => r.id === p.id);
       requireValue(record, '找不到对应的单图战报');
+      let edited = false;
       if (p.winner !== undefined) {
         const drawAllowed = exhibitionOf(s)?.tiedMapPolicy === 'count_as_draw';
         const isDraw = p.winner === null && drawAllowed;
@@ -467,37 +488,55 @@ function applyCommand(s, command) {
         if (p.winner !== oldWinner) {
           const target = targetOf(s);
           const fixed = fixedSeries(s);
-          record.winner = p.winner;
-          if (record.counted) {
-            if (side(oldWinner)) s.series[oldWinner] = Math.max(0, s.series[oldWinner] - 1);
-            if (side(p.winner)) {
-              const budget = fixed ? Math.max(0, fixed.count - s.series[p.winner === 'a' ? 'b' : 'a'] - drawnMapsOf(s)) : target;
-              s.series[p.winner] = Math.min(Math.min(target, budget), s.series[p.winner] + 1);
-            } else {
-              record.counted = false;
-            }
-          } else if (oldWinner === null && side(p.winner)) {
-            const budget = fixed ? Math.max(0, fixed.count - s.series[p.winner === 'a' ? 'b' : 'a'] - drawnMapsOf(s)) : target;
-            if (s.series[p.winner] < Math.min(target, budget)) {
-              s.series[p.winner] += 1;
-              record.counted = true;
-            }
+          const race = isRaceToTarget(s);
+          const nextSeries = { ...s.series };
+          if (record.counted && side(oldWinner)) {
+            nextSeries[oldWinner] = Math.max(0, nextSeries[oldWinner] - 1);
           }
-          record.source = 'manual';
+          const otherDrawn = drawnMapsOf(s) - (oldWinner === null ? 1 : 0);
+
+          if (p.winner === null) {
+            if (fixed) {
+              requireValue(nextSeries.a + nextSeries.b + otherDrawn + 1 <= fixed.count, '已完成图数已达到表演赛固定图数上限');
+            }
+            s.series = nextSeries;
+            record.winner = null;
+            record.counted = false;
+          } else {
+            let nextCounted = false;
+            if (record.counted || oldWinner === null) {
+              const opp = p.winner === 'a' ? 'b' : 'a';
+              const withinLimit = fixed
+                ? nextSeries.a + nextSeries.b + otherDrawn < fixed.count && nextSeries[p.winner] < target
+                : nextSeries[p.winner] < target && !(race && nextSeries[opp] >= target);
+              if (withinLimit) {
+                nextSeries[p.winner] += 1;
+                nextCounted = true;
+              }
+            }
+            s.series = nextSeries;
+            record.winner = p.winner;
+            record.counted = nextCounted;
+          }
+          edited = true;
           syncWinnerValidity(s);
         }
       }
       if (p.pickedBy !== undefined) {
         requireValue(p.pickedBy === null || side(p.pickedBy), '选图队伍无效');
         record.pickedBy = p.pickedBy;
+        edited = true;
       }
       if (p.finalScore !== undefined) {
         record.finalScore = normalizeFinalScore(p.finalScore);
+        edited = true;
       }
       if (p.exTeam !== undefined) {
         requireValue(p.exTeam === null || side(p.exTeam), 'EX 队伍无效');
         record.exTeam = p.exTeam;
+        edited = true;
       }
+      if (edited) record.source = 'manual';
       return `已更新 ${record.label || '本图'} 战报`;
     }
 
@@ -532,9 +571,10 @@ function applyCommand(s, command) {
       } else {
         s.activePick = null;
       }
-      if (s.bpCursor && s.bpCursor.current) {
+      if (s.bpCursor && s.bpCursor.current && s.bpCursor.advancedFromResultId === last.id) {
         s.bpCursor.queue.unshift(s.bpCursor.current);
         s.bpCursor.current = null;
+        delete s.bpCursor.advancedFromResultId;
       }
       s.skipNextAutoAward = false;
       syncWinnerValidity(s);
@@ -577,6 +617,7 @@ function applyCommand(s, command) {
         if (s.bpCursor?.current?.kind === 'ban' &&
             (s.bans[s.bpCursor.current.team][s.bpCursor.current.slot] || s.emptyBans[s.bpCursor.current.team][s.bpCursor.current.slot])) {
           s.bpCursor.current = takeNextBpAction(s);
+          delete s.bpCursor.advancedFromResultId;
         }
         return `${s.match.teams[p.team].name} Ban ${slot + 1} ${entry.label}`;
       }
@@ -591,12 +632,14 @@ function applyCommand(s, command) {
       if (s.bpCursor?.current?.kind === 'pick') {
         if (s.bpCursor.current.team === p.team) {
           s.bpCursor.current = null;
+          delete s.bpCursor.advancedFromResultId;
         } else {
           const matchIdx = s.bpCursor.queue.findIndex(item => item.kind === 'pick' && item.team === p.team);
           if (matchIdx >= 0) {
             s.bpCursor.queue.splice(matchIdx, 1);
             s.bpCursor.queue.unshift(s.bpCursor.current);
             s.bpCursor.current = null;
+            delete s.bpCursor.advancedFromResultId;
           }
         }
       }
@@ -623,6 +666,7 @@ function applyCommand(s, command) {
       s.emptyBans[p.team][p.slot] = empty;
       if (s.bpCursor?.current?.kind === 'ban' && s.bpCursor.current.team === p.team && s.bpCursor.current.slot === p.slot && (entry || empty)) {
         s.bpCursor.current = takeNextBpAction(s);
+        delete s.bpCursor.advancedFromResultId;
       }
       return `已设置 ${s.match.teams[p.team].name} Ban ${p.slot + 1}：${entry?.label || (empty ? '空 Ban' : '清空')}`;
     }
@@ -635,6 +679,7 @@ function applyCommand(s, command) {
       s.emptyBans[team][slot] = true;
       if (s.bpCursor?.current?.kind === 'ban' && s.bpCursor.current.team === team && s.bpCursor.current.slot === slot) {
         s.bpCursor.current = takeNextBpAction(s);
+        delete s.bpCursor.advancedFromResultId;
       }
       const suffix = text(p.reason) && p.reason.trim() ? `：${p.reason.trim()}` : '';
       return `${s.match.teams[team].name} 空 Ban（槽 ${slot + 1}）${suffix}`;
@@ -760,6 +805,7 @@ function applyCommand(s, command) {
       }
       s.winner = p.team;
       s.winnerConfirmed = true;
+      s.winnerForced = Boolean(force && side(p.team) && !canShowWinner(s, p.team));
       s.scene = 'victory';
       s.sceneOverride = null;
       if (draw) return '展示人工核对的表演赛平局';
@@ -921,6 +967,7 @@ function applyCommand(s, command) {
         sceneOverride: null,
         winner: null,
         winnerConfirmed: false,
+        winnerForced: false,
         skipNextAutoAward: false,
         history: [],
         undo: [],
@@ -1014,12 +1061,14 @@ export function observedTransition(state, operation, message, eventId, { undo = 
         );
         next.bans[action.team][action.slot] = entry.id;
         next.bpCursor.current = takeNextBpAction(next);
+        delete next.bpCursor.advancedFromResultId;
       } else {
         requireValue(!isTiebreakerScore(next), '已达决胜比分，停止普通 Pick 分配');
         const at = isoAt(next);
         next.picks[entry.id] = { team: action.team, at, source: 'room-map' };
         next.activePick = { entryId: entry.id, team: action.team, at, started: false };
         next.bpCursor.current = null;
+        delete next.bpCursor.advancedFromResultId;
       }
       followScene(next, 'mappool');
       break;
@@ -1087,11 +1136,11 @@ export function observedTransition(state, operation, message, eventId, { undo = 
     }
 
     case 'room-return': {
-      next.ex.team = null;
+      if (p.clearEx !== false) next.ex.team = null;
       next.skipNextAutoAward = false;
-      next.activePick = null;
+      if (p.clearActivePick !== false) next.activePick = null;
       if (!seriesComplete(next) && !next.winnerConfirmed) {
-        advanceCursorIfPending(next);
+        if (p.advanceCursor !== false) advanceCursorIfPending(next, next.mapResults.at(-1)?.id ?? null);
         if (!next.paused && !next.warmup) followScene(next, 'mappool');
       }
       break;

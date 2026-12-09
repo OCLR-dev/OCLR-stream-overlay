@@ -952,6 +952,39 @@ test('Winner markers follow committed manual and exhibition draw WinnerConfirmed
   assert.deepEqual(markers(draw.obs), [['00:00:30', '全场平局 2–2']]);
 });
 
+test('P1.11: OBS recording timeline distinguishes different slots sharing the same beatmapId', async t => {
+  const { obs, store, studio, act } = await setup(t);
+  await ready(obs);
+  const sharedPool = [
+    { id: 'nm1', label: 'NM1', mod: 'NM', beatmapId: 500, title: 'Shared Song' },
+    { id: 'hd1', label: 'HD1', mod: 'HD', beatmapId: 500, title: 'Shared Song' },
+  ];
+  await act('setup', {
+    title: 'Shared Beatmap', stage: 'group', mode: '4v4', source: '4x3',
+    teams: { a: { name: '红', roster: [] }, b: { name: '蓝', roster: [] } },
+    pool: sharedPool,
+  });
+  await act('record-map-result', { entryId: 'nm1', winner: 'a', finalScore: { a: 900, b: 800 } });
+  await act('apply-pool-action', { entryId: 'hd1', action: 'pick', team: 'b' });
+  studio.recording('STARTED', 15000);
+  let now = 1000;
+  const send = ipc => store.frame({
+    beatmap: { id: 500, title: 'Shared Song' },
+    tourney: { ipcState: ipc, teams: { left: '红', right: '蓝' }, totalScore: { left: 0, right: 0 }, players: [] },
+  }, now += 500);
+  await send(1);
+  await send(3);
+  await obs.recording.tail;
+  assert.deepEqual(markers(obs), [['00:00:15', 'HD1 开打']]);
+
+  // Second play of HD1 itself IS marked as replay
+  studio.recording('STARTED', 35000);
+  await send(1);
+  await send(3);
+  await obs.recording.tail;
+  assert.deepEqual(markers(obs), [['00:00:15', 'HD1 开打'], ['00:00:35', 'HD1 重赛开打']]);
+});
+
 test('a delayed time read never labels a later recording or prevents continuing the match', async t => {
   const { obs, store, studio, act } = await setup(t);
   await ready(obs);

@@ -9,14 +9,17 @@ export function playingLayout(mode, exTeam, tiebreaker) {
 /** @param {{activePick?: {entryId: string} | null, currentRoundId?: string | null, rounds?: {id: string, entryId: string}[], pool: {id: string, mod: string, beatmapId?: number}[]}} session
  * @param {number | null} [liveBeatmapId] */
 export function currentPoolEntry(session, liveBeatmapId = null) {
-  if (session.activePick) {
-    const entry = session.pool?.find(item => item.id === session.activePick.entryId);
-    if (entry) return entry;
-  }
-  if (Number.isSafeInteger(liveBeatmapId) && liveBeatmapId > 0) {
+  const hasLiveMap = Number.isSafeInteger(liveBeatmapId) && liveBeatmapId > 0;
+  const picked = session.activePick
+    ? session.pool?.find(item => item.id === session.activePick.entryId)
+    : undefined;
+  if (hasLiveMap) {
+    if (picked?.beatmapId === liveBeatmapId) return picked;
     const matches = (session.pool || []).filter(item => item.beatmapId === liveBeatmapId);
     if (matches.length === 1) return matches[0];
+    if (matches.length > 1) return undefined;
   }
+  if (picked) return picked;
   if (Array.isArray(session.rounds) && session.currentRoundId) {
     const round = session.rounds.find(item => item.id === session.currentRoundId);
     return round && session.pool?.find(entry => entry.id === round.entryId);

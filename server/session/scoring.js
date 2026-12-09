@@ -12,18 +12,18 @@ function easyMod(value) {
 
 const playerKey = player => `${player.side}:${player.osuId}`;
 
-function fmPlayingKey(state, frame, runId = null) {
+function fmPlayingKey(state, frame, runId = null, preferredEntryId = null) {
   const room = frame?.tourney;
   if (room?.ipcState !== 3 || !room.teams?.left || !room.teams?.right) return null;
-  const entry = poolEntryForFrame(state, frame);
+  const entry = poolEntryForFrame(state, frame, preferredEntryId);
   if (entry?.mod !== 'FM') return null;
   return JSON.stringify([state.id, state.warmup, runId || null, entry.id, entry.beatmapId, room.teams.left, room.teams.right]);
 }
 
 // A blank Mods field can outlive several Playing frames. Keep positively
 // identified EZ players for this attempt while their scores continue to move.
-export function observeFmPlayingMods(previous, state, frame, now, runId = null) {
-  const key = fmPlayingKey(state, frame, runId);
+export function observeFmPlayingMods(previous, state, frame, now, runId = null, preferredEntryId = null) {
+  const key = fmPlayingKey(state, frame, runId, preferredEntryId);
   if (!key) return null;
   const continuous = previous?.key === key && now >= previous.at && now - previous.at <= 5000;
   const ezPlayers = new Set(continuous ? previous.ezPlayers : []);
@@ -46,10 +46,10 @@ function adjustedScore(player, fm, playingEzPlayers) {
 
 // Playing can use observed EZ Mods with current scores. Ranking and result
 // recording always use the actual frame and validate complete FM input.
-export function competitionScore(state, frame, exEvidence, playingEzPlayers, runMode = null, runId = null) {
+export function competitionScore(state, frame, exEvidence, playingEzPlayers, runMode = null, runId = null, preferredEntryId = null) {
   const room = frame?.tourney;
   const rawTotalScore = Object.fromEntries(SIDES.map(side => [side, validScore(room?.totalScore?.[side]) ? room.totalScore[side] : null]));
-  const ex = activeExContext(state, frame, runMode);
+  const ex = activeExContext(state, frame, runMode, preferredEntryId);
   if (ex) {
     const fm = ex.entry?.mod === 'FM';
     const players = exPlayerScores(state, frame, ex, exEvidence, runId).map(player => ({
@@ -74,7 +74,7 @@ export function competitionScore(state, frame, exEvidence, playingEzPlayers, run
     return { rule: 'ex-slots', fm, entryId: ex.entry?.id ?? null, totalScore, rawTotalScore, players, reason };
   }
 
-  const entry = poolEntryForFrame(state, frame);
+  const entry = poolEntryForFrame(state, frame, preferredEntryId);
   if (!entry?.mod) {
     return {
       rule: 'unknown',
@@ -131,13 +131,13 @@ export function competitionScore(state, frame, exEvidence, playingEzPlayers, run
   };
 }
 
-export function scoringLive(state, live, exEvidence, fmPlayingMods, runMode = null, runId = null) {
+export function scoringLive(state, live, exEvidence, fmPlayingMods, runMode = null, runId = null, preferredEntryId = null) {
   const frame = live.tosu.data;
   if (!frame?.tourney) return live;
   const playingEzPlayers = frame.tourney.ipcState === 3
-    ? (fmPlayingMods?.key === fmPlayingKey(state, frame, runId) ? fmPlayingMods.ezPlayers : new Set())
+    ? (fmPlayingMods?.key === fmPlayingKey(state, frame, runId, preferredEntryId) ? fmPlayingMods.ezPlayers : new Set())
     : undefined;
-  const score = competitionScore(state, frame, exEvidence, playingEzPlayers, runMode, runId);
+  const score = competitionScore(state, frame, exEvidence, playingEzPlayers, runMode, runId, preferredEntryId);
   return {
     ...live,
     tosu: { ...live.tosu, data: { ...frame, tourney: { ...frame.tourney, competitionScore: score } } },

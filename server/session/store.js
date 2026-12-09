@@ -72,6 +72,7 @@ export class SessionStore extends SessionApplication {
         this.fmPlayingMods,
         this.automation.activeRun?.exMode ?? null,
         this.automation.activeRun?.id ?? null,
+        this.automation.activeRun?.entryId ?? null,
       ),
       persistence: this.persistence,
       catalog: this.catalog || null,

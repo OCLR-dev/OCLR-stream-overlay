@@ -20,6 +20,13 @@ function forkObserver(observer) {
   return next;
 }
 
+function sameBpAction(a, b) {
+  return a === b || (Boolean(a && b) &&
+    a.kind === b.kind && a.team === b.team &&
+    (a.slot ?? null) === (b.slot ?? null) &&
+    (a.ordinal ?? null) === (b.ordinal ?? null));
+}
+
 export class SessionApplication {
   constructor({ state = newSession() } = {}) {
     if (state.schema === 3) validateSessionV3(state);
@@ -122,9 +129,9 @@ export class SessionApplication {
       }
 
       if (!this.state.commandIds.includes(command.id) && command.type === 'set-ex' &&
-          ['a', 'b'].includes(command.payload?.team) && !this.state.activePick) {
+          ['a', 'b'].includes(command.payload?.team)) {
         const freshLive = this.live.tosu.status === 'live' && Date.now() - this.receivedAt < 5000;
-        if (freshLive && poolEntryForFrame(this.state, this.live.tosu.data)?.mod === 'TB') {
+        if (freshLive && poolEntryForFrame(this.state, this.live.tosu.data, this.automation.activeRun?.entryId ?? null)?.mod === 'TB') {
           throw new SessionRejection('TB 禁 EX');
         }
       }
@@ -162,25 +169,47 @@ export class SessionApplication {
             this.automation.reset();
           }
         } else {
-          if (next.auto.bp !== before.auto.bp || next.bpCursor?.current !== before.bpCursor?.current) {
+          if (next.auto.bp !== before.auto.bp ||
+              !sameBpAction(next.bpCursor?.current ?? null, before.bpCursor?.current ?? null) ||
+              (next.activePick?.entryId ?? null) !== (before.activePick?.entryId ?? null)) {
             this.automation.invalidate({ bp: true });
           }
-          if (next.auto.results !== before.auto.results || command.type === 'set-series') {
+
+          const inRanking = this.automation.baseline?.ipc === 4 || Boolean(this.automation.activeRun?.ranking);
+          if (command.type === 'record-map-result') {
+            const recorded = next.mapResults.find(r => !before.mapResults.some(old => old.id === r.id));
+            const matchesRun = Boolean(this.automation.activeRun && recorded && (
+              (recorded.entryId && recorded.entryId === this.automation.activeRun.entryId) ||
+              (recorded.beatmapId && recorded.beatmapId === this.automation.activeRun.mapId)
+            ));
+            if (inRanking || matchesRun) this.automation.markRunManuallyHandled();
+            else this.automation.invalidate({ result: true });
+          } else if (command.type === 'set-series') {
+            if (inRanking) this.automation.markRunManuallyHandled();
+            else this.automation.invalidate({ result: true });
+          } else if ((command.type === 'update-map-result' || command.type === 'delete-map-result') &&
+              command.payload?.id && command.payload.id === this.automation.activeRun?.awardedResultId) {
+            this.automation.markRunManuallyHandled();
+          } else if (next.auto.results !== before.auto.results) {
             this.automation.invalidate({ result: true });
           }
-          if (next.ex.team !== before.ex.team) {
-            if (next.ex.team && freshLive && [1, 2].includes(this.live.tosu.data?.tourney?.ipcState)) {
-              this.exScoreEvidence = observeExScores(
-                null,
-                next,
-                this.live.tosu.data,
-                Date.now(),
-                this.automation.activeRun?.id ?? null,
-                this.automation.activeRun?.exMode ?? null,
-              );
-            } else {
-              this.exScoreEvidence = null;
-            }
+
+          if (command.type === 'set-ex' && command.payload?.team !== undefined) {
+            this.automation.onManualExChange(next.ex.team);
+          } else if (next.ex.team === null && before.ex.team !== null) {
+            this.automation.onManualExChange(null);
+          }
+          if (next.ex.team && !this.exScoreEvidence && freshLive &&
+              [1, 2].includes(this.live.tosu.data?.tourney?.ipcState)) {
+            this.exScoreEvidence = observeExScores(
+              null,
+              next,
+              this.live.tosu.data,
+              Date.now(),
+              this.automation.activeRun?.id ?? null,
+              this.automation.activeRun?.exMode ?? null,
+              this.automation.activeRun?.entryId ?? null,
+            );
           }
         }
 
@@ -232,7 +261,8 @@ export class SessionApplication {
 
       const runIdBefore = automation.activeRun?.id ?? null;
       const runModeBefore = automation.activeRun?.exMode ?? null;
-      const exScoreEvidence = observeExScores(this.exScoreEvidence, this.state, frame, now, runIdBefore, runModeBefore);
+      const runEntryBefore = automation.activeRun?.entryId ?? null;
+      const exScoreEvidence = observeExScores(this.exScoreEvidence, this.state, frame, now, runIdBefore, runModeBefore, runEntryBefore);
       const result = automation.ingest(this.state, frame, now, exScoreEvidence);
 
       if (exScoreEvidence && !exScoreEvidence.runId && automation.activeRun?.id) {
@@ -246,8 +276,8 @@ export class SessionApplication {
       this.automation.restoreEvidence(automation.checkpoint());
       this.roomMap = roomMap;
       this.receivedAt = receivedAt;
-      this.exScoreEvidence = result.state.ex.team ? exScoreEvidence : null;
-      this.fmPlayingMods = observeFmPlayingMods(this.fmPlayingMods, result.state, frame, now, this.automation.activeRun?.id ?? null);
+      this.exScoreEvidence = exScoreEvidence;
+      this.fmPlayingMods = observeFmPlayingMods(this.fmPlayingMods, result.state, frame, now, this.automation.activeRun?.id ?? null, this.automation.activeRun?.entryId ?? null);
       this.live.tosu = { status: 'live', updatedAt: new Date(now).toISOString(), data: frame };
       this.live.chat = this.chatHistory.observe(frame);
       if (mapPushed) this.pickScene.observeRoomMap(this.state, mapId);

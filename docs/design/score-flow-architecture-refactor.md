@@ -50,6 +50,7 @@ interface SessionV3 {
   pauseTeam: 'a' | 'b' | null;
   winner: 'a' | 'b' | null;
   winnerConfirmed: boolean;
+  winnerForced?: boolean;
   skipNextAutoAward: boolean;
 
   // 通用播出与会话字段
@@ -183,7 +184,7 @@ interface BpAction {
 
 - **`migrateToV3(input)`**：幂等升级 `schema: 1 / 2` 会话（连同 `undo` 栈逐项升级）：
   - `series` ← 原 `recorded` rounds 胜场 + `seriesAdjustment`。
-  - `mapResults` ← 原 `recorded` rounds（`exDeducted: null`）。
+  - `mapResults` ← 原 `recorded` rounds（若 v2 `selections[selectionId].consumption` 的 `revision` 与 `exRevision[team]` 仍一致则保留 `exDeducted: team`，未知或已人工改过剩余次数则记为 `exDeducted: null`）。
   - `bans` / `emptyBans` / `picks` ← 合并原 `bans`、非 `void` rounds 与 `poolMarks` 最终可见状态；`activePick` 取原 `prepared/playing` 的 `currentRound`。
   - `bpCursor` ← 原 `action` / `queue` / `bpFlow`；`ex.remaining` 保留；`winner / winnerConfirmed` 保留已确认结果并丢弃 `winnerPending`；旧 `locked` 显式暂停与 `map-result` 场景自动升级；所有废弃字段移除。
 - **`validateSessionV3(session)`**：校验顶层与全部 `undo` 域结构，拒绝任何遗留废弃字段。
