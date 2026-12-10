@@ -178,7 +178,7 @@ test('desktop rendering preference persists offline and fits a shared 4K source 
 
   const browser = 'OCLR · 比赛画面';
   const setting = studio.inputs.get(browser).inputSettings;
-  assert.deepEqual([setting.width, setting.height], [3840, 2160]);
+  assert.deepEqual([setting.width, setting.height, setting.fps_custom, setting.fps], [3840, 2160, true, 60]);
   for (const scene of [regular, ex]) {
     const { transform } = studio.scenes.get(scene).find(item => item.sourceName === browser);
     assert.deepEqual([transform.positionX, transform.positionY, transform.boundsWidth, transform.boundsHeight], [0, 0, 1920, 1080]);

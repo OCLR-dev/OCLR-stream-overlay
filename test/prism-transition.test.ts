@@ -309,3 +309,17 @@ test('background dynamic layers keep continuous timelines and fade opacity acros
   assert.match(broadcastCss, /\.canvas-mood-layer--lead-left\s*\{[^}]*background:/);
   assert.match(broadcastCss, /\.canvas-mood-layer--lead-right\s*\{[^}]*background:/);
 });
+
+test('prism transition keeps per-frame animation compositor-only and avoids root CSS variable churn or SVG blur', () => {
+  const appVue = readFileSync(new URL('../ui/App.vue', import.meta.url), 'utf8');
+  const prismVue = readFileSync(new URL('../ui/components/PrismSceneTransition.vue', import.meta.url), 'utf8');
+  const prismCss = readFileSync(new URL('../ui/prism-transition.css', import.meta.url), 'utf8');
+
+  // Never mutate inherited --prism-* custom properties on .broadcast-canvas every frame.
+  assert.doesNotMatch(appVue, /--prism-/);
+  // Never rasterize feGaussianBlur filters on 1090x720 doors.
+  assert.doesNotMatch(prismVue, /<feGaussianBlur/);
+  // Never animate non-composited background/border color-mix or clip-path on footers.
+  assert.doesNotMatch(prismCss, /\.roster-footer[\s\S]*color-mix/);
+  assert.doesNotMatch(prismCss, /\.score-stage[\s\S]*clip-path/);
+});

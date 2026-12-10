@@ -21,6 +21,7 @@ const actualLead = computed(() => {
     :inert="displayedScene !== 'playing'" :aria-hidden="displayedScene !== 'playing'" data-scene-panel="playing" aria-label="Playing">
     <div class="scene-body playing-body"><PovGrid /></div>
     <footer class="scene-footer playing-footer">
+      <span class="playing-footer-rule" aria-hidden="true"></span>
       <div class="score-stage" id="scoreStage" :data-lead="view.shared ? actualLead : state.lead" role="group"
         :style="{ '--score-position': `${50 + scoreBar.scale * 50}%` }"
         :aria-label="`左队 RED ${view.names.a} ${view.scoreA}，右队 BLUE ${view.names.b} ${view.scoreB}`">
