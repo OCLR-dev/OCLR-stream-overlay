@@ -143,14 +143,13 @@ onUnmounted(() => { disposed = true; revision++; clearInterval(timer); });
 </script>
 
 <template>
-  <section class="showcase-website" aria-labelledby="showcase-website-heading">
-    <h3 id="showcase-website-heading">从 OCLR 网站导入</h3>
+  <section class="operator-import showcase-website" aria-labelledby="showcase-website-heading">
+    <div class="operator-section-head">
+      <h3 id="showcase-website-heading">从 OCLR 网站导入</h3>
+      <span v-if="access" class="pill live">{{ access.edition.toUpperCase() }} · 已连接</span>
+      <span v-else class="setup-badge">未连接</span>
+    </div>
     <template v-if="access">
-      <div class="showcase-website-actions">
-        <strong>{{ access.edition.toUpperCase() }} · 已连接</strong>
-        <button type="button" :disabled="!!loading || importing" @click="refresh">刷新图池</button>
-        <button type="button" :disabled="pending || importing" @click="changeConnection('disconnect')">断开连接</button>
-      </div>
       <label v-if="pools.length" class="showcase-website-field">获准演示的图池
         <select v-model="selected" :disabled="loading === 'list' || importing" @change="selectPool">
           <option value="">选择图池</option>
@@ -158,27 +157,39 @@ onUnmounted(() => { disposed = true; revision++; clearInterval(timer); });
         </select>
       </label>
       <div v-if="preview" class="showcase-website-preview">
-        <strong>{{ preview.name }}</strong>
-        <span>{{ preview.round.name }} · {{ preview.entryCount }} 张谱面</span>
-        <button type="button" class="showcase-website-import" :disabled="!canImport || importing || !!loading" @click="importSelected">
+        <div class="showcase-website-preview-meta">
+          <strong>{{ preview.name }}</strong>
+          <span>{{ preview.round.name }} · {{ preview.entryCount }} 张谱面</span>
+        </div>
+        <button type="button" class="btn-primary" :disabled="!canImport || importing || !!loading" @click="importSelected">
           {{ importing ? '正在核对并导入…' : '导入到 Showcase' }}
         </button>
       </div>
+      <div class="operator-inline">
+        <button type="button" class="btn-xs" :disabled="!!loading || importing" @click="refresh">刷新图池</button>
+        <button type="button" class="btn-xs" :disabled="pending || importing" @click="changeConnection('disconnect')">断开连接</button>
+      </div>
     </template>
     <template v-else>
-      <label class="showcase-website-field">授权赛季
-        <input v-model="edition" maxlength="80" autocomplete="off" :disabled="pending">
-      </label>
-      <button type="button" :disabled="pending || !validEdition" @click="login(edition)">{{ pending ? '正在连接…' : '登录 OCLR' }}</button>
+      <div class="setup-meta">
+        <label class="showcase-website-field">授权赛季
+          <input v-model="edition" maxlength="80" autocomplete="off" :disabled="pending">
+        </label>
+        <div class="showcase-website-login-wrap">
+          <button type="button" class="btn-primary" :disabled="pending || !validEdition" @click="login(edition)">{{ pending ? '正在连接…' : '登录 OCLR' }}</button>
+        </div>
+      </div>
       <details>
         <summary>手动复制授权（备用）</summary>
-        <a :href="`https://oclr.org/streaming/${validEdition ? edition : 's11'}`" data-desktop-link="streaming-page" :data-edition="validEdition ? edition : 's11'" target="_blank" rel="noopener noreferrer">打开直播授权页</a>
+        <p class="operator-hint"><a :href="`https://oclr.org/streaming/${validEdition ? edition : 's11'}`" data-desktop-link="streaming-page" :data-edition="validEdition ? edition : 's11'" target="_blank" rel="noopener noreferrer">打开直播授权页 ↗</a>，复制一次性授权凭证到下方。</p>
         <label class="showcase-website-field">一次性授权凭证
           <input ref="tokenInput" type="password" autocomplete="off" spellcheck="false" maxlength="100" :disabled="pending">
         </label>
-        <button type="button" :disabled="pending || !validEdition" @click="changeConnection('connect')">使用复制的授权连接</button>
+        <div class="operator-inline">
+          <button type="button" :disabled="pending || !validEdition" @click="changeConnection('connect')">使用复制的授权连接</button>
+        </div>
       </details>
     </template>
-    <p v-if="loading || status || message" class="showcase-help" role="status">{{ loading === 'list' ? '正在读取图池…' : loading === 'preview' ? '正在核对图池…' : status || message }}</p>
+    <p v-if="loading || status || message" class="operator-hint" role="status">{{ loading === 'list' ? '正在读取图池…' : loading === 'preview' ? '正在核对图池…' : status || message }}</p>
   </section>
 </template>
