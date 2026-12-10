@@ -119,8 +119,20 @@ export function usePrismSceneTransition(options: {
   const displayedScene = ref<Scene>(options.targetScene.value);
   const active = ref(false);
   const direction = ref<PrismDirection>('to-playing');
-  const frame = shallowRef<PrismFrame>(evaluatePrismFrame('to-playing', 0));
   const callout = shallowRef<PrismMapCallout>({ ...EMPTY_CALLOUT });
+
+  // Keep per-frame animation values outside Vue reactivity so rAF ticks never
+  // trigger root component re-renders or full-canvas style recalculations.
+  let currentFrame: PrismFrame = evaluatePrismFrame('to-playing', 0);
+  const frameListeners = new Set<(frame: PrismFrame) => void>();
+  const getFrame = () => currentFrame;
+  const subscribeFrame = (listener: (frame: PrismFrame) => void) => {
+    frameListeners.add(listener);
+    return () => { frameListeners.delete(listener); };
+  };
+  const notifyFrame = (next: PrismFrame) => {
+    for (const listener of frameListeners) listener(next);
+  };
 
   let rafId = 0;
   let startedAt = 0;
@@ -168,9 +180,10 @@ export function usePrismSceneTransition(options: {
     const phases = prismPhases(nextDirection);
     const startProgress = Math.max(0, Math.min(1, initialProgress));
     const initial = evaluatePrismFrame(nextDirection, startProgress);
-    frame.value = initial;
+    currentFrame = initial;
     displayedScene.value = initial.displayedScene;
     active.value = true;
+    notifyFrame(initial);
     const now0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     startedAt = now0 - startProgress * phases.totalMs;
 
@@ -179,8 +192,9 @@ export function usePrismSceneTransition(options: {
       const elapsed = Math.max(0, now - startedAt);
       const progress = Math.min(1, elapsed / phases.totalMs);
       const next = evaluatePrismFrame(nextDirection, progress);
-      frame.value = next;
+      currentFrame = next;
       if (displayedScene.value !== next.displayedScene) displayedScene.value = next.displayedScene;
+      notifyFrame(next);
 
       if (progress < 1) {
         rafId = requestAnimationFrame(tick);
@@ -208,7 +222,7 @@ export function usePrismSceneTransition(options: {
       targetScene,
       active: active.value,
       currentDirection: direction.value,
-      currentFrame: frame.value,
+      currentFrame,
       motionReady: options.motionReady.value,
       reducedMotion: reducedMotion(),
     });
@@ -219,8 +233,9 @@ export function usePrismSceneTransition(options: {
 
   onUnmounted(() => {
     cancel();
+    frameListeners.clear();
     media?.removeEventListener('change', onMediaChange);
   });
 
-  return { displayedScene, active, direction, frame, callout };
+  return { displayedScene, active, direction, callout, getFrame, subscribeFrame };
 }
