@@ -14,6 +14,7 @@ const overlayFit = {
   boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: 1920, boundsHeight: 1080,
   cropLeft: 0, cropTop: 0, cropRight: 0, cropBottom: 0,
 };
+const overlayFps = { fps_custom: true, fps: 60 };
 
 export function captureTransform(position, source, ex) {
   const n = Number(position[1]) - 1;
@@ -89,8 +90,9 @@ export async function applyOverlayRendering(call, preset, highResolution) {
       await call('SetSceneItemTransform', { ...target, sceneItemTransform: overlayFit });
     }
   }
-  if (inputSettings.width !== size.width || inputSettings.height !== size.height) {
-    await call('SetInputSettings', { ...input, inputSettings: size, overlay: true });
+  if (inputSettings.width !== size.width || inputSettings.height !== size.height ||
+      inputSettings.fps_custom !== overlayFps.fps_custom || inputSettings.fps !== overlayFps.fps) {
+    await call('SetInputSettings', { ...input, inputSettings: { ...size, ...overlayFps }, overlay: true });
   }
 }
 
@@ -177,7 +179,7 @@ export async function buildPreset(call, preset, overlayUrl, source, checkpoint) 
         await call('CreateSceneItem', { ...target, ...input, sceneItemEnabled: false });
       } else {
         const kind = overlay ? 'browser_source' : preset.kind;
-        const inputSettings = overlay ? { url: overlayUrl, width: 1920, height: 1080, shutdown: false, restart_when_active: false }
+        const inputSettings = overlay ? { url: overlayUrl, width: 1920, height: 1080, ...overlayFps, shutdown: false, restart_when_active: false }
           : { ...(kind === 'game_capture' ? { capture_mode: 'window' } : {}), window: '', priority: 1, capture_cursor: false, cursor: false, capture_audio: false };
         const result = await call('CreateInput', { ...target, inputName: name, inputKind: kind, inputSettings, sceneItemEnabled: false });
         inputIds[name] = result.inputUuid || null;
