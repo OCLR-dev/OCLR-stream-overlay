@@ -44,7 +44,7 @@ test('standalone Showcase creates a full browser and centered Stable capture, le
   assert.deepEqual([...studio.inputs.keys()], [showcaseBrowser, showcaseCapture, showcaseAudio]);
   const input = studio.inputs.get(showcaseBrowser);
   assert.equal(input.inputKind, 'browser_source');
-  assert.deepEqual(input.inputSettings, { url: 'http://127.0.0.1:3010/showcase?clean=1', width: 1920, height: 1080, shutdown: false, restart_when_active: false });
+  assert.deepEqual(input.inputSettings, { url: 'http://127.0.0.1:3010/showcase?clean=1', width: 1920, height: 1080, fps_custom: true, fps: 60, shutdown: false, restart_when_active: false });
   const [audio, item, capture] = studio.scenes.get(showcaseScene);
   assert.equal(item.sceneItemEnabled, true);
   assert.equal(item.sceneItemLocked, true);
@@ -292,7 +292,7 @@ test('Showcase uses an opaque OBS layer above the game and validates actual cove
   assert.equal(studio.scenes.get(showcaseScene).at(-1).sourceName, showcaseArtwork);
   assert.equal(studio.scenes.get(showcaseScene).at(-2), mask());
   assert.deepEqual(studio.inputs.get(showcaseArtwork).inputSettings, {
-    url: 'http://127.0.0.1:3010/showcase?clean=1&layer=cover', width: 1920, height: 1080, shutdown: false, restart_when_active: false,
+    url: 'http://127.0.0.1:3010/showcase?clean=1&layer=cover', width: 1920, height: 1080, fps_custom: true, fps: 60, shutdown: false, restart_when_active: false,
   });
   assert.equal(obs.snapshot().showcaseTransition.artwork, true);
   assert.equal(mask().sceneItemEnabled, true);

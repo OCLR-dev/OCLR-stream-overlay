@@ -651,7 +651,7 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
 /* Keep the zero point centred; the readout follows the lead fill's endpoint.
    The capture grid stays fixed. */
 .playing-footer, .pause-footer { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0; overflow: visible; border: 0; padding: 0 30px 14px; background: transparent; }
-.playing-footer::before { position: absolute; top: 14px; left: 30px; right: 30px; height: 2px; background: linear-gradient(90deg, var(--team-a) 0 50%, var(--team-b) 50% 100%); pointer-events: none; content: ''; }
+.pause-footer::before, .playing-footer-rule { position: absolute; top: 14px; left: 30px; right: 30px; height: 2px; background: linear-gradient(90deg, var(--team-a) 0 50%, var(--team-b) 50% 100%); pointer-events: none; content: ''; }
 .pause-footer::before { position: absolute; top: 14px; left: 30px; right: 30px; height: 2px; background: linear-gradient(90deg, #7c3aed66, #b794ff99 50%, #7c3aed66); pointer-events: none; content: ''; }
 /* Interpolate one signed endpoint so side changes pass through zero. */
 @property --score-position { syntax: '<percentage>'; inherits: true; initial-value: 50%; }

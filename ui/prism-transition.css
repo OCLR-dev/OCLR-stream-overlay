@@ -222,47 +222,38 @@
   z-index: 2;
   width: 96px;
   height: auto;
-  filter: drop-shadow(0 2px 12px rgba(183, 148, 255, 0.55));
 }
 
 /* ================= FOOTER & SUB-BANNER CHOREOGRAPHY ================= */
-/* Only active during a Playing <-> Mappool prism transition; zero rest impact. */
+/* Only active during a Playing <-> Mappool prism transition; zero rest impact.
+   Per-frame opacity/transform values are written directly to each target
+   element in App.vue so every animated property stays compositor-only and
+   never mutates inherited CSS variables on .broadcast-canvas. */
 .broadcast-canvas.is-prism-transition [data-scene-panel='mappool'] .roster-footer {
-  border-top-color: color-mix(in srgb, #7c3aed66 calc(var(--prism-roster, 1) * 100%), transparent);
-  background-color: color-mix(in srgb, #1c1034b8 calc(var(--prism-roster, 1) * 100%), transparent);
+  will-change: opacity;
 }
 .broadcast-canvas.is-prism-transition .roster-footer-grid {
   overflow: hidden;
 }
-.broadcast-canvas.is-prism-transition .roster-footer .roster-grid[data-roster='a'] {
-  opacity: var(--prism-roster, 1);
-  transform: translate3d(calc((1 - var(--prism-roster, 1)) * -58px), 0, 0);
-  will-change: transform, opacity;
-}
+.broadcast-canvas.is-prism-transition .roster-footer .roster-grid[data-roster='a'],
 .broadcast-canvas.is-prism-transition .roster-footer .roster-grid[data-roster='b'] {
-  opacity: var(--prism-roster, 1);
-  transform: translate3d(calc((1 - var(--prism-roster, 1)) * 58px), 0, 0);
-  will-change: transform, opacity;
+  will-change: transform;
 }
-.broadcast-canvas.is-prism-transition .playing-footer::before {
-  opacity: var(--prism-scorebar, 1);
-  transform: scaleX(var(--prism-scorebar, 1));
+.broadcast-canvas.is-prism-transition .playing-footer-rule {
   transform-origin: center center;
   will-change: transform, opacity;
 }
 .broadcast-canvas.is-prism-transition .playing-footer .map-row {
-  opacity: var(--prism-mapcard, 1);
-  transform: scale(calc(0.91 + 0.09 * var(--prism-mapcard, 1)));
   transform-origin: center center;
   will-change: transform, opacity;
 }
 .broadcast-canvas.is-prism-transition .playing-footer .score-stage {
-  opacity: var(--prism-scorebar, 1);
-  clip-path: inset(-12px calc((1 - var(--prism-scorebar, 1)) * 50%) -12px calc((1 - var(--prism-scorebar, 1)) * 50%) round 8px);
-  will-change: clip-path, opacity;
+  will-change: opacity;
+}
+.broadcast-canvas.is-prism-transition .playing-footer .score-track {
+  transform-origin: center center;
+  will-change: transform;
 }
 .broadcast-canvas.is-prism-transition .mappool-head {
-  opacity: var(--prism-mphead, 1);
-  transform: translate3d(0, calc((1 - var(--prism-mphead, 1)) * -8px), 0);
   will-change: transform, opacity;
 }

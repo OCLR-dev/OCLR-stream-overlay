@@ -182,7 +182,7 @@ export async function buildShowcase(call, previous, url, save) {
     const added = input
       ? await call('CreateSceneItem', { ...target, ...(input.inputUuid ? { sourceUuid: input.inputUuid } : { sourceName: showcaseBrowser }), sceneItemEnabled: false })
       : await call('CreateInput', { ...target, inputName: showcaseBrowser, inputKind: 'browser_source',
-        inputSettings: { url, width: 1920, height: 1080, shutdown: false, restart_when_active: false }, sceneItemEnabled: false });
+        inputSettings: { url, width: 1920, height: 1080, fps_custom: true, fps: 60, shutdown: false, restart_when_active: false }, sceneItemEnabled: false });
     itemId = added.sceneItemId;
     await checkpoint({ inputUuid: input?.inputUuid || added.inputUuid || null });
   }
@@ -272,7 +272,7 @@ export async function installShowcaseArtwork(call, showcase, url, save) {
   if (groups.includes(showcaseArtwork) || scenes.some(s => s.sceneName === showcaseArtwork) ||
       (input && (!previous || input.inputKind !== 'browser_source' || (previous.inputUuid && input.inputUuid !== previous.inputUuid))) ||
       (!input && previous?.inputUuid && inputs.some(value => value.inputUuid === previous.inputUuid))) throw coverError();
-  const inputSettings = { url, width: 1920, height: 1080, shutdown: false, restart_when_active: false };
+  const inputSettings = { url, width: 1920, height: 1080, fps_custom: true, fps: 60, shutdown: false, restart_when_active: false };
   if (input && !previous.inputUuid) {
     const { inputSettings: saved } = await call('GetInputSettings', { inputName: showcaseArtwork });
     if (saved.url !== previous.url || saved.width !== 1920 || saved.height !== 1080) throw coverError();
