@@ -80,10 +80,11 @@ export function validateStreaming(body) {
 
 export class StreamingSource {
   #token = ''; #timer; #controller; #generation = 0; #failures = 0; #authorization = null; #connection = '';
-  constructor({ backend, origin = null, key = '', fetchImpl, readJson, notify = () => {}, schedule = setTimeout, cancel = clearTimeout }) {
+  constructor({ backend, origin = null, key = '', fetchImpl, readJson, prepare = () => {}, notify = () => {}, schedule = setTimeout, cancel = clearTimeout }) {
     const url = new URL(backend);
     if (url.protocol !== 'https:' || url.href !== `${url.origin}/`) throw new Error('INVALID_BACKEND_ORIGIN');
     this.backend = url.origin; this.origin = origin; this.key = key; this.fetch = fetchImpl; this.readJson = readJson;
+    this.prepare = prepare;
     this.notify = notify; this.schedule = schedule; this.cancel = cancel;
     this.state = { status: 'disconnected', edition: null, afterFixtureId: null, updatedAt: null, error: null, data: null, tasks: [], hasMore: false };
   }
@@ -104,7 +105,15 @@ export class StreamingSource {
     const { status, edition, updatedAt } = this.state;
     return status === 'ready' && Date.now() - Date.parse(updatedAt) <= 30000 ? edition : null;
   }
-  publish(patch) { Object.assign(this.state, patch); this.notify(this.snapshot()); }
+  publish(patch) {
+    Object.assign(this.state, patch);
+    if (this.selectedFixture && this.state.status !== 'stale') {
+      const task = this.state.tasks.find(t => t.nextFixture.id === this.selectedFixture);
+      if (!task) this.selectedFixture = null;
+      this.prepare(task?.mappools[0]?.entries ?? []);
+    }
+    this.notify(this.snapshot());
+  }
   beginAuthorization(edition, origin) {
     if (!slug(edition)) throw new Error('INVALID_EDITION');
     const local = new URL(origin);
@@ -134,6 +143,7 @@ export class StreamingSource {
   select(fixtureId) {
     const task = this.state.tasks.find(t => t.nextFixture?.id === fixtureId);
     if (this.state.status !== 'ready' || !task) throw new Error('请等待任务读取完成后重新选择');
+    this.selectedFixture = fixtureId;
     this.publish({ data: task });
   }
   page(afterFixtureId) {

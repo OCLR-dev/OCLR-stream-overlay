@@ -85,3 +85,9 @@ The Windows portable package includes the locked Go module inventory in `license
 Source and releases: https://github.com/tosuapp/tosu
 
 The Windows package redistributes the unmodified official tosu Windows executable as a separate program. The bundled release and source commit are recorded in `tosu/bundled-release.json`. The corresponding upstream source archive and its license are included in `licenses/tosu/source.zip` and `licenses/tosu/LICENSE`, with the GNU GPL v3 text in `licenses/tosu/GPL-3.0.txt`. tosu currently uses the GNU Lesser General Public License v3; upstream copyright and dependency notices are retained in the source archive. OCLR supplies a default configuration when the release has none. tosu auto-update may subsequently replace the installed executable.
+
+## Stable beatmap parameters
+
+The Windows package uses [rosu-pp-js 4.0.1](https://github.com/MaxOhn/rosu-pp-js) under MIT for beatmap validation and attributes. See `licenses/rosu-pp-js-LICENSE`.
+
+Star ratings use the unmodified [lazer-calculator 0.6.1-20260729-main.0](https://github.com/tosuapp/lazer-calculator/tree/v0.6.1-20260729-main.0) by storycraft and contributors, distributed under LGPL-3.0-only. See `licenses/lazer-calculator-LICENSE`, `licenses/GPL-3.0.txt` and `licenses/lazer-calculator-source.zip`. The loader and native binding in `app/node_modules/@tosuapp/` can be replaced with compatible modified versions. Reverse engineering for debugging such modifications is permitted.

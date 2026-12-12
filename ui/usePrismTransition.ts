@@ -1,12 +1,12 @@
-import { onUnmounted, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue';
+import { computed, onUnmounted, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue';
 import type { Scene, Team } from './model.ts';
 import {
   decidePrismTransition, evaluatePrismFrame, prismPhases,
   type PrismDirection, type PrismFrame,
 } from './prismTransition.ts';
 import type { PrismMapCallout } from './components/PrismSceneTransition.vue';
-import { mapFileMetadata } from './mapMetadata.ts';
-import { mapParameterDisplay, testModForCategory, type ParameterMode, type TestMapMetadata } from './mapParameters.ts';
+import { poolMetadata } from './mapMetadata.ts';
+import { mapParameterDisplay, type ParameterMode, type TestMapMetadata } from './mapParameters.ts';
 import type { MapInfoSource } from './mapInfo.ts';
 import { starRatingDisplay } from './mapStats.ts';
 
@@ -119,7 +119,13 @@ export function usePrismSceneTransition(options: {
   const displayedScene = ref<Scene>(options.targetScene.value);
   const active = ref(false);
   const direction = ref<PrismDirection>('to-playing');
-  const callout = shallowRef<PrismMapCallout>({ ...EMPTY_CALLOUT });
+  const frozen = shallowRef<PrismCalloutSource | null>(null);
+  const callout = computed(() => {
+    const source = frozen.value;
+    if (!source) return EMPTY_CALLOUT;
+    return buildPrismCallout(source, source.currentMap && source.parameterMode === 'official'
+      ? poolMetadata(source.currentMap) : null);
+  });
 
   // Keep per-frame animation values outside Vue reactivity so rAF ticks never
   // trigger root component re-renders or full-canvas style recalculations.
@@ -164,18 +170,8 @@ export function usePrismSceneTransition(options: {
     const token = runToken;
     if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
 
-    const snapshot = options.calloutSource.value;
     direction.value = nextDirection;
-    callout.value = nextDirection === 'to-playing' ? buildPrismCallout(snapshot) : { ...EMPTY_CALLOUT };
-
-    const currentMap = snapshot.currentMap;
-    if (nextDirection === 'to-playing' && snapshot.shared && currentMap && currentMap.beatmapId > 0) {
-      const frozen = snapshot;
-      void mapFileMetadata(currentMap.beatmapId, testModForCategory(currentMap.mod)).then(metadata => {
-        if (token !== runToken || !active.value || !metadata) return;
-        callout.value = buildPrismCallout(frozen, metadata);
-      });
-    }
+    frozen.value = nextDirection === 'to-playing' ? options.calloutSource.value : null;
 
     const phases = prismPhases(nextDirection);
     const startProgress = Math.max(0, Math.min(1, initialProgress));

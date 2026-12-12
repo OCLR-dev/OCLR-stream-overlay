@@ -15,7 +15,7 @@ export function findPoolEntry(snapshot, selection, beatmapId) {
 }
 
 export class BroadcastData {
-  constructor({ oclr = new OclrClient(), tosuWsUrl, WebSocketImpl, pollMs = 60000, staleMs = 5000 }) {
+  constructor({ oclr = new OclrClient(), tosuWsUrl, WebSocketImpl, onFolders, pollMs = 60000, staleMs = 5000 }) {
     this.oclr = oclr;
     this.pollMs = Math.max(30000, pollMs);
     this.listeners = new Set();
@@ -24,7 +24,7 @@ export class BroadcastData {
       oclr: source(), tosu: source(), currentPoolEntry: null,
     };
     this.tosu = new TosuClient({
-      url: tosuWsUrl, WebSocketImpl, staleMs,
+      url: tosuWsUrl, WebSocketImpl, staleMs, onFolders,
       onStatus: status => {
         this.state.tosu.status = status;
         if (status !== 'live') this.state.currentPoolEntry = null;

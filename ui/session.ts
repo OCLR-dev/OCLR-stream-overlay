@@ -197,6 +197,7 @@ export interface Envelope {
   session: Session;
   persistence: string;
   live: {
+    beatmaps?: { files: Record<string, string>; ready: number; candidate: number; total: number };
     chat?: { sessionId: string; generation: number; lines: RoomChatLine[] };
     streaming?: {
       status: string;

@@ -1,69 +1,51 @@
-import type { TestMapMetadata } from './mapParameters';
+import { shallowReactive } from 'vue';
+import { testModForCategory, type TestMapMetadata } from './mapParameters.ts';
 
-// The server caches failed downloads/calculations for one minute.
-export const MAP_METADATA_RETRY_MS = 65000;
-// When a live local tosu read temporarily falls back to osu.ppy.sh, retry local
-// recovery quickly (remote stays cached 24h on the server so retries are cheap).
-export const LOCAL_METADATA_RETRY_MS = 5000;
-const MD5 = /^[0-9a-f]{32}$/;
-const cache = new Map<string, Promise<TestMapMetadata | null>>();
-const queue: Array<() => void> = [];
-let active = 0;
+export const MAP_METADATA_RETRY_MS = 5000;
+const results = shallowReactive(new Map<string, TestMapMetadata>());
+const requests = new Map<string, Promise<TestMapMetadata | null>>();
 
-type LocalMetadataListener = (beatmapId: number, mod: string, metadata: TestMapMetadata) => void;
-const localListeners = new Set<LocalMetadataListener>();
-
-export function onLocalMetadataUpdate(listener: LocalMetadataListener) {
-  localListeners.add(listener);
-  return () => { localListeners.delete(listener); };
-}
-
-function schedule<T>(task: () => Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const run = () => {
-      active += 1;
-      task().then(resolve, reject).finally(() => {
-        active -= 1;
-        queue.shift()?.();
-      });
-    };
-    if (active < 2) run();
-    else queue.push(run);
-  });
-}
-
-// Keep one request per beatmap/mod/verified-source for the overlay, and avoid
-// saturating browser connections while remote pool preloads are rate-limited.
-// Live-selected maps bypass the preload queue and only persist in the live
-// cache when the server actually served the matching local tosu MD5 file;
-// remote fallbacks and unversioned live reads are never cached permanently.
-export function mapFileMetadata(beatmapId: number, mod = '', sourceKey = 'remote'): Promise<TestMapMetadata | null> {
-  if (!Number.isSafeInteger(beatmapId) || beatmapId <= 0) return Promise.resolve(null);
-  const isLive = sourceKey.startsWith('live:');
-  const liveMd5 = isLive ? sourceKey.slice(5).trim().toLowerCase() : '';
-  const versionedLive = isLive && MD5.test(liveMd5);
-  const key = isLive
-    ? `${beatmapId}:${mod}:live:${versionedLive ? liveMd5 : 'unversioned'}`
-    : `${beatmapId}:${mod}:remote`;
-  const existing = cache.get(key);
-  if (existing) return existing;
-  const runFetch = () => fetch(`/api/beatmaps/${beatmapId}/metadata${mod ? `/${mod}` : ''}`, { cache: 'no-store' })
+export function mapFileMetadata(id: number, mod = '') {
+  const key = `${id}:${mod}`;
+  const pending = requests.get(key);
+  if (pending) return pending;
+  const request = fetch(`/api/beatmaps/${id}/metadata${mod ? '/' + mod : ''}`, { cache: 'no-store' })
     .then(async response => {
       if (!response.ok) return null;
       const value = await response.json() as TestMapMetadata;
-      return value?.beatmapId === beatmapId && value.source === 'osu-file' ? value : null;
+      return value?.beatmapId === id && value.source === 'osu-file' && (!mod || value.calculation?.mod === mod) ? value : null;
     })
-    .catch(() => null);
-  const request = (isLive ? runFetch() : schedule(runFetch)).then(value => {
-    const keepLive = versionedLive && value?.fileOrigin === 'tosu-local' &&
-      (!value.fileMd5 || value.fileMd5.toLowerCase() === liveMd5);
-    const keep = value && (!isLive || keepLive);
-    if (!keep && cache.get(key) === request) cache.delete(key);
-    if (value?.fileOrigin === 'tosu-local') {
-      for (const listener of localListeners) listener(beatmapId, mod, value);
-    }
-    return value;
-  });
-  cache.set(key, request);
+    .catch(() => null)
+    .finally(() => requests.delete(key));
+  requests.set(key, request);
   return request;
+}
+
+export function poolMetadata(entry: { beatmapId: number; mod: string }) {
+  return results.get(`${entry.beatmapId}:${testModForCategory(entry.mod)}`) ?? null;
+}
+
+// The server announces only verified file versions. All three views read
+// the same reactive value, including on the first frame of a transition.
+export function syncPoolMetadata(files: Record<string, string>) {
+  let active = true;
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  for (const key of results.keys()) if (!files[key]) results.delete(key);
+  for (const [key, version] of Object.entries(files)) {
+    const [id, mod] = key.split(':');
+    const matches = (value: TestMapMetadata | null | undefined) =>
+      value && value.fileMd5 + (value.calculation?.stars == null ? '-partial' : '') === version;
+    if (matches(results.get(key))) continue;
+    const load = async () => {
+      const value = await mapFileMetadata(Number(id), mod);
+      if (!active) return;
+      if (value && matches(value)) results.set(key, value);
+      else timers.set(key, setTimeout(load, MAP_METADATA_RETRY_MS));
+    };
+    void load();
+  }
+  return () => {
+    active = false;
+    for (const timer of timers.values()) clearTimeout(timer);
+  };
 }
