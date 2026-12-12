@@ -21,7 +21,7 @@
 | 图池 | 每行填写 `标签 谱面ID 标题`，标题可省略。支持 NM、HD、HR、DT、FM、CA 和 TB。 |
 | BP | 双方各 Ban 一次、随后交替 Pick 的赛事可选对应预设。其他赛制在「本场 BP 规则」逐行录入动作。 |
 
-在 Roll 分别确认先 Ban 和先 Pick 的队伍，按本场规则使用所需的先手。开始 BP 后，如要修正顺序，使用「纠错：修改后续 BP 顺序」。完整动作格式、TB 和重赛操作见 [自定义赛事配置](custom-match.md#bp-格式)。
+在「开场 / Roll」按本场规则确认先 Ban 和先 Pick。开始 BP 后可在「图池 BP」修正动作。要改文字规则，先撤销到 BP 开始前。详见 [BP 格式](custom-match.md#bp-格式)和[现场操作与重赛](main-operator-contract.md)。
 
 ## 3. 连接赛事客户端和 tosu
 

@@ -1,8 +1,10 @@
-# OCLR S11 直播设计
+# Custom-Match 直播设计
+
+导播在顶栏调整系列比分，在「图池 BP」「开场 / Roll」「逐图战报」之间切换工作区。工作区标签与观众画面独立，导播可以在播出 Playing 时核对图池和战报。热身期间保留实时显示，暂停自动 BP、切画面与计胜。比赛规则见[自定义赛事配置](docs/custom-match.md)，现场操作见[操作手册](docs/main-operator-contract.md)。
 
 Windows 启动器的确认框、错误提示和文件选择器在标题栏显示应用的 Liru 图标。控制台内的对话框也在标题旁使用同一图标。
 
-等待、Roll、图池与 Winner 逐队展示完整的本地名单，每队最多 20 人。该队名单为空时，按 IPC 顺序展示 tosu 当前在该侧观测到的选手，同侧相同 UID 只显示一次。连接中断、数据过期或该帧没有选手时，清除实时名单及在房高亮。导播在等待页单独确认队伍就绪。
+等待、Roll、图池与 Winner 逐队展示完整的本地名单，每队最多 20 人。该队名单为空时，按 IPC 顺序展示 tosu 当前在该侧观测到的选手，同侧相同 UID 只显示一次。连接中断、数据过期或该帧没有选手时，清除实时名单及在房高亮。导播在「开场 / Roll」单独确认队伍就绪。
 
 Roll 与图池底栏按每队人数分别排版。1–4 人使用居中排列的方形卡片，最大边长 128px，上下两行相隔 8px。5 人起使用紧凑横条。Captain 与 Tier 徽章沿用 OCLR 网站选秀的深色样式、色相和完整文字；未提供 Tier 不按名单顺序或槽位推断。Roll 与图池底栏首行显示头像及 Captain／Tier 徽章，次行以固定 12px 等宽字显示选手 ID，预留 15 个 osu! ID 字符的宽度。等待与结算页采用各布局既定字号。等待页所有名单密度的首行显示选手 ID，次行显示 Captain／Tier 与 UID。
 
@@ -24,9 +26,13 @@ Windows 常规和 EX 场景共用应用音频源，两个场景中的条目保�
 
 > 2026-12-06 谱面参数与本机元数据同步：匹配到图池的谱面在准备期、Playing 和 Ranking 全程统一使用服务端按槽位计算的参数（FM／CA／TB 按 NM 基准，与图池卡片一致）；本机 tosu 提供 Stable 和 Songs 路径，服务端通过 `osu!.db` 定位已安装的谱面，用 lazer-calculator 加 Classic 计算星数。图池、转场和当局图卡共用结果，缺图留空。未匹配图池的热身或临时谱面及 Showcase 使用 tosu 谱面参数。
 
+## 历史方案与验收记录
+
+以下记录保留当时的界面和规则。Schema v3 的状态与计分见[当前契约](docs/design/score-flow-architecture-refactor.md)。
+
 > 2026-11-14 平局操作修正：已结束且已知队分相同时，按逐图平局策略给出明确下一步。需重赛时指向「处理异常 → 裁判已要求重赛本图」，由裁判决定后建立重赛尝试；允许记录平局时指向「记录本图平局」。逐局纠错与 Playing 备用修正保持一致：平局显示为平局，双方胜方均可选，赛制允许时可改回平局。未改动自动计胜及赛制规则。见 [验证记录](docs/verification/operator-draw/README.md)。
 
-> 2026-11-09 自动化状态机重构：热身仅影响手动播出显示，不参与比赛核心守卫；再次换图不自动替换 Pick；正常赛果按 Pick 计算唯一 EX 消耗，同图重赛撤回对应贡献，改胜方保留消耗。人工补记旧图不改变新图画面或 BP；所有计胜路径均等待直播员主动展示 Winner。schema 2 保留旧 Round 引用及撤销域，首次写入前备份旧文件。实现与验证见 [重构记录](docs/verification/automation-state-machine-refactor/README.md)。
+> 2026-11-09 自动化状态机重构（已由 Schema v3 替代）：当时热身仅影响手动播出显示，不参与比赛核心守卫；再次换图不自动替换 Pick；正常赛果按 Pick 计算唯一 EX 消耗，同图重赛撤回对应贡献，改胜方保留消耗。人工补记旧图不改变新图画面或 BP；所有计胜路径均等待直播员主动展示 Winner。schema 2 保留旧 Round 引用及撤销域，首次写入前备份旧文件。实现与验证见 [重构记录](docs/verification/automation-state-machine-refactor/README.md)。
 
 > 2026-11-07 MP5 实录回放修复：FM 大星数块使用完整选手实际范围；系列校正分与本图判分入口明确区分，重赛准备清理旧尝试的结果保护。自定义版增加旧会话规则接续、CA 与 FM 同口径及 Pick 总停留 7 秒（用户后续已确认）。主版保留 OCLR 规则与既有 5 秒计时。证据、两分支范围和实机边界见 [MP5 本地修复验证](docs/verification/mp5-live-fixes/README.md)。
 
@@ -120,7 +126,7 @@ Windows 常规和 EX 场景共用应用音频源，两个场景中的条目保�
 
 聊天框标题栏统一由 41px 压缩为 21px，中文 12px／英文 10px，减弱背景和分隔线，正文内边距缩至 4px 10px；比赛消息按行纵向排列。Roll、Mappool、Playing 和单图结算复用同一聊天框，外框位置与大小保持不变；Control 已刷新，类型检查、构建及三个场景底部边界检查通过。[Roll](docs/verification/compact-chat/roll.jpg) · [Mappool](docs/verification/compact-chat/mappool.jpg) · [Playing](docs/verification/compact-chat/playing.jpg) · [尺寸记录](docs/verification/compact-chat/checks.json)。截图为独立演示页，不代表真实聊天接入验收。
 
-左侧跟随所选画面：Roll 点数 / 先手，图池 Ban / Pick，Playing / 单图结算的记胜与系列比分，Winner 的最终胜方与下一场。切到图池无需先计胜；前一局与下一张准备图独立保存。修正 Roll 不改当前开打，Playing 人工记胜不自动切回图池。证据见 [面板职责验收](docs/verification/scene-management/README.md)。
+当时左侧跟随所选画面：Roll 点数 / 先手，图池 Ban / Pick，Playing / 单图结算的记胜与系列比分，Winner 的最终胜方与下一场。切到图池无需先计胜；前一局与下一张准备图独立保存。修正 Roll 不改当前开打，Playing 人工记胜不自动切回图池。证据见 [面板职责验收](docs/verification/scene-management/README.md)。
 
 ## 克制动效（2026-10-29）
 
@@ -407,7 +413,7 @@ Mappool 红蓝双方的 Ban/Pick 确认均从左向右展开，队色、1600ms �
 
 ### Warm-up 热身开关（2026-11-06 历史设计）
 
-2026-11-09 已调整为仅影响播出显示，正式比赛观测与计胜继续。
+2026-11-09 曾改为仅影响播出显示。Schema v3 已恢复热身期间暂停自动 BP、切画面和计胜。
 
 控制台提供无倒计时的 Warm-up 开关，独立于正式流程。开启期间保留实时源数据，但不自动换场景、不跟随换图执行 BP、不创建正式局、不计胜、不推进任何正式进度；原有自动化意图及比赛记录保持。允许手动选择播出画面，开关本身不切场景。正式局进行或待核对时不能开启；热身结束且新鲜游戏信号已回到 Idle/Waiting 后关闭，消费当前基线而不重放热身地图或 Ranking。模式持久化，初始化会关闭。
 
