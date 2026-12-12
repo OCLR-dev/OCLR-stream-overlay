@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[2]
 NODE_VERSION = '22.23.4'
 NODE_SHA256 = 'cbc74b5e0982c9dbb41525fd8fb5dcd32fbee237863f7829072f4639a1ce5f20'
 NODE_URL = f'https://nodejs.org/dist/v{NODE_VERSION}/node-v{NODE_VERSION}-win-x64.zip'
+LAZER_VERSION = '0.6.1-20260729-main.0'
+LAZER_SHA256 = 'c26a3c2d1fa8854152ca69b239a7c8c29370f910e2a36e897e3958db2a2076ce'
 
 
 def sha(path):
@@ -78,6 +80,14 @@ def main():
     for folder in ['dist', 'server', 'src']:
         shutil.copytree(ROOT / folder, app / folder)
     shutil.copytree(ROOT / 'node_modules/rosu-pp-js', app / 'node_modules/rosu-pp-js')
+    for suffix in ('prebuilt', 'win32-x64'):
+        module = Path('node_modules/@tosuapp') / f'lazer-calculator-{suffix}'
+        manifest = json.loads((ROOT / module / 'package.json').read_text(encoding='utf-8'))
+        if manifest['version'] != LAZER_VERSION:
+            raise RuntimeError(f'Unexpected calculator version in {module}')
+        shutil.copytree(ROOT / module, app / module)
+    if not (app / 'node_modules/@tosuapp/lazer-calculator-win32-x64/binding.node').is_file():
+        raise RuntimeError('Missing Windows x64 lazer-calculator binding')
     (app / 'package.json').write_text('{"type":"module","private":true,"license":"MIT"}\n', encoding='utf-8')
     digest = hashlib.sha256()
     inputs = sorted(p for p in app.rglob('*') if p.is_file())
@@ -124,6 +134,13 @@ def main():
     shutil.copyfile(ROOT / 'node_modules/vue/LICENSE', license_dir / 'Vue-LICENSE')
     shutil.copyfile(ROOT / 'node_modules/@lucide/vue/LICENSE', license_dir / 'Lucide-LICENSE')
     shutil.copyfile(ROOT / 'node_modules/rosu-pp-js/LICENSE', license_dir / 'rosu-pp-js-LICENSE')
+    shutil.copyfile(app / 'node_modules/@tosuapp/lazer-calculator-prebuilt/LICENSE', license_dir / 'lazer-calculator-LICENSE')
+    source = out / f'lazer-calculator-{LAZER_VERSION}.zip'
+    if not source.exists() or sha(source) != LAZER_SHA256:
+        urllib.request.urlretrieve(f'https://codeload.github.com/tosuapp/lazer-calculator/zip/refs/tags/v{LAZER_VERSION}', source)
+    if sha(source) != LAZER_SHA256:
+        raise RuntimeError('lazer-calculator source SHA256 mismatch')
+    shutil.copyfile(source, license_dir / 'lazer-calculator-source.zip')
     # The Go runtime is statically linked; include its redistribution license.
     goroot = subprocess.check_output([args.go, 'env', 'GOROOT'], text=True).strip()
     shutil.copyfile(Path(goroot) / 'LICENSE', license_dir / 'Go-LICENSE')

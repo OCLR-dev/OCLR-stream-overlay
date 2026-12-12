@@ -43,8 +43,9 @@ try {
   session = await SessionStore.open(file);
   if (!await access(file).then(() => true, () => false)) await session.save(session.state);
   config.session = session;
+  server.beatmaps.attach(session);
   await attachObs(config, session);
-  const data = await createBroadcastData({ config: { tosuWsUrl: config.wsUrl },
+  const data = await createBroadcastData({ onFolders: server.beatmaps.setFolders, config: { tosuWsUrl: config.wsUrl },
     oclr: new OclrClient({ baseUrl: `http://127.0.0.1:${config.port}/api/oclr` }) });
   config.getTosuSource = () => data.state.tosu;
   stopData = attachBroadcast(session, data);

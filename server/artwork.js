@@ -10,21 +10,28 @@ function remember(cache, key, value, limit = 240) {
   cache.set(key, value);
 }
 
-// Public .osu metadata supplies the set ID without an OAuth key. Never use a
-// difficulty ID as a set ID, or guess artwork for an unavailable/deleted map.
-export function createSetIdResolver(fetchImpl = fetch, { gapMs = 1000, now = Date.now } = {}) {
-  const resolve = createBeatmapMetadataResolver(fetchImpl, { gapMs, now });
-  return async id => (await resolve(id))?.setId ?? null;
-}
-
 function matchingLive(snapshot, id) {
   const { live, tosu } = snapshot;
   const data = tosu.data;
   return live.sources?.tosu !== 'simulated' && tosu.status === 'live' && data?.beatmap.id === id ? data.beatmap : null;
 }
 
-export function createArtworkHandler(config, fetchImpl, store, showcase = null) {
-  const resolveMetadata = createBeatmapMetadataResolver(fetchImpl);
+export function createArtworkHandler(config, fetchImpl, store, showcase = null, beatmaps = null) {
+  const resolveLocal = createBeatmapMetadataResolver();
+  const metadataFor = async (id, entry, liveMap, mod = null) => {
+    const prepared = beatmaps?.get(id, mod || testModForCategory(entry?.mod));
+    if (mod || prepared) return prepared;
+    // Title/set ID for a live Showcase map with no prepared pool entry.
+    const checksum = liveMap?.checksum?.toLowerCase();
+    if (!/^[a-f0-9]{32}$/.test(checksum)) return null;
+    const url = tosuFileUrl(config.wsUrl, '/files/beatmap/file');
+    if (!url || !['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) return null;
+    return resolveLocal(id, null, { checksum, async read() {
+      const response = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(3000) });
+      if (!response.ok) throw new Error('LOCAL_BEATMAP_UNAVAILABLE');
+      return boundedBody(response, 2 * 1024 * 1024);
+    } });
+  };
   // Thumbnails need this match and telemetry, not a copy of the potentially
   // large historical catalogue for every image request.
   const snapshot = () => {
@@ -52,17 +59,7 @@ export function createArtworkHandler(config, fetchImpl, store, showcase = null) 
     if (localOnly ? !liveMap : !entry && !(liveBackground && liveMap)) return fail(404);
     if (match[3] && (match[2] !== 'metadata' || !current.session.pool.some(item => item.beatmapId === id && testModForCategory(item.mod) === match[3]))) return fail(404);
     if (match[2] === 'metadata') {
-      const wsUrl = config.wsUrl;
-      const localUrl = liveMap ? tosuFileUrl(wsUrl, '/files/beatmap/file') : null;
-      const localFile = localUrl ? {
-        url: localUrl,
-        checksum: liveMap.checksum || null,
-        stillCurrent: () => {
-          const latest = matchingLive(snapshot(), id);
-          return config.wsUrl === wsUrl && !!latest && (!liveMap.checksum || latest.checksum === liveMap.checksum);
-        },
-      } : null;
-      const metadata = await resolveMetadata(id, match[3] || null, localFile);
+      const metadata = await metadataFor(id, entry, liveMap, match[3]);
       if (!metadata || !snapshot().session.pool.some(item => item.beatmapId === id)) return fail(404);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       res.end(JSON.stringify(metadata)); return true;
@@ -100,7 +97,7 @@ export function createArtworkHandler(config, fetchImpl, store, showcase = null) 
       }
     }
     if (localOnly) return fail(404);
-    const setId = positiveId(entry?.setId) ? entry.setId : positiveId(liveMap?.setId) ? liveMap.setId : (await resolveMetadata(id))?.setId;
+    const setId = positiveId(entry?.setId) ? entry.setId : positiveId(liveMap?.setId) ? liveMap.setId : (await metadataFor(id, entry, liveMap))?.setId;
     const latest = snapshot();
     if (!setId || !(latest.session.pool.some(item => item.beatmapId === id) || match[2] === 'background' && matchingLive(latest, id))) return fail(404);
     const cover = match[2] === 'list' || match[2] === 'fullsize' ? match[2] : 'cover';

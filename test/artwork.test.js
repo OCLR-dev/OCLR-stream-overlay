@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createArtworkHandler, createSetIdResolver } from '../server/artwork.js';
+import { createArtworkHandler } from '../server/artwork.js';
 import { createOverlayServer } from '../server/app.js';
 import { SessionStore } from '../server/session/store.js';
+import { installPool } from './stable-fixture.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { calculationFixture } from './calculation-fixture.js';
-
-const osuFile = (id = 101, setId = 42) => `osu file format v14\r\n\r\n[Metadata]\r\nTitle:Artwork test\r\nBeatmapID:${id}\r\nBeatmapSetID:${setId}\r\n\r\n[Difficulty]\r\nApproachRate:9\r\n`;
 
 test('portable artwork uses the session attached after startup and follows initialization and undo', async () => {
   const config = {};
@@ -30,33 +32,6 @@ test('portable artwork uses the session attached after startup and follows initi
   store.close();
 });
 
-test('official artwork resolves verified set IDs, deduplicates requests and caches success and failure with bounded lifetimes', async () => {
-  let time = Date.now(); const calls = [];
-  const resolve = createSetIdResolver(async url => {
-    calls.push(url);
-    return new Response(url.endsWith('/101') ? osuFile() : '<html>not a beatmap</html>');
-  }, { gapMs: 0, now: () => time });
-  assert.deepEqual(await Promise.all([resolve(101), resolve(101)]), [42, 42]);
-  assert.equal(calls.length, 1);
-  assert.equal(await resolve(101), 42); assert.equal(calls.length, 1);
-  assert.equal(await resolve(102), null); assert.equal(await resolve(102), null); assert.equal(calls.length, 2);
-  time += 60001;
-  assert.equal(await resolve(102), null); assert.equal(calls.length, 3);
-  assert.equal(await resolve(101), 42); assert.equal(calls.length, 3);
-  for (const id of [0, -1, NaN, 1.2, Number.MAX_SAFE_INTEGER + 1]) assert.equal(await resolve(id), null);
-  assert.equal(calls.length, 3);
-});
-
-test('artwork never substitutes difficulty IDs or accepts mismatched, oversized, deleted or malformed metadata', async () => {
-  for (const response of [new Response(osuFile(102)), new Response(osuFile(101, -1)), new Response(osuFile(101, 0)),
-    new Response('<html>BeatmapSetID:42</html>'), new Response('', { status: 404 }),
-    new Response(osuFile(), { headers: { 'Content-Length': 3 * 1024 * 1024 } }),
-    new Response('x'.repeat(2 * 1024 * 1024 + 1))]) {
-    const resolve = createSetIdResolver(async () => response, { gapMs: 0 });
-    assert.equal(await resolve(101), null);
-  }
-});
-
 async function start(t, fetchImpl, { setId = 42, simulated = false } = {}) {
   const store = new SessionStore();
   await store.command({ id: 'setup', version: 0, type: 'setup', payload: {
@@ -74,7 +49,7 @@ async function start(t, fetchImpl, { setId = 42, simulated = false } = {}) {
   config.port = server.address().port;
   t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
   const base = `http://127.0.0.1:${config.port}`;
-  return { store, config, request: (path = '/api/beatmaps/101/cover', options = {}) => fetch(`${base}${path}`, { redirect: 'manual', ...options }) };
+  return { store, server, config, request: (path = '/api/beatmaps/101/cover', options = {}) => fetch(`${base}${path}`, { redirect: 'manual', ...options }) };
 }
 
 test('cover URLs use official set IDs; only this match pool can request artwork and no credentials or arbitrary URLs are forwarded', async t => {
@@ -152,27 +127,30 @@ test('a map change during background download and invalid image responses fall b
   assert.equal((await server.request('/api/beatmaps/101/background')).status, 302);
 });
 
-test('historical pools without set IDs resolve public metadata independently and keep the saved match unchanged', async t => {
+test('missing local files do not cause external requests for metadata or unknown set IDs', async t => {
   let calls = 0;
-  const { store, request } = await start(t, async url => {
-    calls++;
-    assert.equal(url, 'https://osu.ppy.sh/osu/101'); return new Response(osuFile());
-  }, { setId: null, simulated: true });
-  const before = structuredClone(store.state);
-  const metadata = await request('/api/beatmaps/101/metadata');
-  assert.equal(metadata.status, 200); assert.equal((await metadata.json()).stats.ar, 9);
-  const response = await request();
-  assert.equal(response.status, 302); assert.match(response.headers.get('location'), /\/42\/covers\/cover.jpg$/);
-  assert.equal(calls, 1, 'parameters and cover reuse the same verified file');
-  assert.deepEqual(store.state, before);
+  const { request } = await start(t, async () => { calls++; }, { setId: null, simulated: true });
+  for (const suffix of ['metadata', 'metadata/HR', 'cover']) {
+    assert.equal((await request('/api/beatmaps/101/' + suffix)).status, 404);
+  }
+  assert.equal(calls, 0);
 });
 
-test('mod-specific test parameter routes validate pool mods and return calculated HR attributes without changing the match', async t => {
-  const { store, request } = await start(t, async () => new Response(calculationFixture()));
+test('installed pool prepares before any HTTP request and serves multiple outputs without external requests', async t => {
+  let calls = 0;
+  const { store, server, request } = await start(t, async () => { calls++; }, { setId: null, simulated: true });
+  const dir = await mkdtemp(join(tmpdir(), 'pool '));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const folders = await installPool(dir, [{ id: 101, body: calculationFixture() }]);
+  server.beatmaps.setFolders('ws://127.0.0.1:24050/websocket/v2', folders);
+  await server.beatmaps.idle;
+  assert.equal(server.beatmaps.get(101, 'HR').calculation.mod, 'HR');
+  assert.equal((await request()).status, 302);
   const before = structuredClone(store.state);
   const response = await request('/api/beatmaps/101/metadata/HR');
   assert.equal(response.status, 200); const value = await response.json();
-  assert.equal(value.calculation.mod, 'HR'); assert.ok(value.calculation.stars > 0);
+  assert.equal(value.calculation.mod, 'HR'); assert.deepEqual(await (await request('/api/beatmaps/101/metadata/HR')).json(), value);
+  assert.equal(calls, 0);
   assert.ok(Math.abs(value.calculation.cs - 5.2) < .001); assert.equal(value.calculation.ar, 10);
   for (const path of ['/api/beatmaps/101/metadata/DT', '/api/beatmaps/101/metadata/HRDT', '/api/beatmaps/101/cover/HR']) assert.equal((await request(path)).status, 404);
   assert.deepEqual(store.state, before);

@@ -498,3 +498,74 @@ test('streaming imports published roles and manual lineup changes replace only t
   s.disconnect();
   store.close();
 });
+
+test('only explicit selection prepares a candidate offline, polling and import reuse it without OBS', async t => {
+  const { installPool } = await import('./stable-fixture.js');
+  const { calculationFixture } = await import('./calculation-fixture.js');
+  const store = new SessionStore();
+  const dir = await mkdtemp(join(tmpdir(), 'selected '));
+  const folders = await installPool(dir, [101, 102, 103].map(id => ({ id, body: calculationFixture(id) })));
+  const task = exhibitionFixture({ type: 'fixed_maps', count: 3, allowDraw: true });
+  const config = { port: 0, backend: 'https://oclr.org' };
+  const server = createOverlayServer(config, async url => response(new URL(url).search ? empty() : task), undefined, store);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  config.port = server.address().port;
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  });
+  const base = 'http://127.0.0.1:' + config.port;
+  const post = async body => {
+    const response = await fetch(base + '/api/streaming', { method: 'POST', headers: {
+      Origin: base, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(response.status, 200);
+  };
+  const service = server.beatmaps;
+  service.setFolders('ws://127.0.0.1:24050/websocket/v2', folders);
+  const gate = Promise.withResolvers();
+  const resolve = service.resolve;
+  let calls = 0;
+  service.resolve = async (...args) => { calls++; await gate.promise; return resolve(...args); };
+  await post({ action: 'connect', edition: 's11', token });
+  await service.idle;
+  assert.equal(calls, 0);
+  await post({ action: 'select', fixtureId: id(1) });
+  assert.equal(store.state.version, 0);
+  assert.equal(store.state.pool.length, 0);
+  gate.resolve();
+  await service.idle;
+  assert.equal(calls, 3);
+  assert.equal((await fetch(base + '/api/beatmaps/101/metadata/NM')).status, 404);
+  await post({ action: 'select', fixtureId: id(1) });
+  await post({ action: 'import', fixtureId: id(1), id: 'use', version: 0 });
+  await service.idle;
+  assert.equal(store.state.pool.length, 3);
+  assert.equal((await fetch(base + '/api/beatmaps/101/metadata/NM')).status, 200);
+  assert.strictEqual(service.get(101, 'NM'), await resolve(101, 'NM', {
+    checksum: service.get(101, 'NM').fileMd5, read: () => assert.fail('already cached'),
+  }));
+});
+
+test('polling refreshes only the explicitly selected candidate and disconnect releases it', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const task = exhibitionFixture({ type: 'fixed_maps', count: 3, allowDraw: true });
+  const { PoolPreparation } = await import('../server/pool-preparation.js');
+  const service = new PoolPreparation();
+  const scheduled = t.mock.method(service, 'schedule');
+  const s = new StreamingSource({ backend: 'https://oclr.org', readJson: readBoundedJson,
+    prepare: entries => service.select(entries),
+    fetchImpl: async url => response(new URL(url).search ? empty() : task) });
+  await s.connect({ edition: 's11', token });
+  assert.equal(scheduled.mock.callCount(), 0);
+  s.select(id(1));
+  s.select(id(1));
+  for (const next of [101, 104]) {
+    task.data.mappools[0].entries[0].beatmapId = next;
+    t.mock.timers.tick(15000);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(scheduled.mock.callCount(), next === 101 ? 1 : 2);
+    assert.equal(service.candidate[0].beatmapId, next);
+  }
+  s.disconnect();
+  assert.equal(service.candidate.length, 0);
+});

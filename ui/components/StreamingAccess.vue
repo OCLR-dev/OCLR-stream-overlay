@@ -100,7 +100,7 @@ async function confirmSwitch() {
       </ControlSelect></label>
       <div class="streaming-task-preview">
         <div class="streaming-task-teams"><strong>{{ source.data?.nextFixture?.home?.name || '左队待定' }}</strong><span>vs</span><strong>{{ source.data?.nextFixture?.away?.name || '右队待定' }}</strong></div>
-        <div class="streaming-task-facts"><span><CalendarDays :size="15" aria-hidden="true" />{{ localTime(source.data?.nextFixture?.scheduledAt, true) }}</span><span>{{ source.data?.mappools[0]?.name ? '图池 · ' + source.data.mappools[0].name : '图池待发布' }}</span></div>
+        <div class="streaming-task-facts"><span><CalendarDays :size="15" aria-hidden="true" />{{ localTime(source.data?.nextFixture?.scheduledAt, true) }}</span><span>{{ source.data?.mappools[0]?.name ? '图池 · ' + source.data.mappools[0].name : '图池待发布' }}</span><span v-if="snapshot.live.beatmaps?.total && !currentTask">谱面准备 {{ snapshot.live.beatmaps.candidate }}/{{ snapshot.live.beatmaps.total }}</span></div>
         <p v-if="source.data?.nextFixture?.exhibition">表演赛 · {{ exhibitionFormat(source.data?.stage?.scoringRules) }}<template v-if="source.data?.stage?.playersPerTeam"> · {{ source.data.stage.playersPerTeam }}v{{ source.data.stage.playersPerTeam }}</template></p>
         <p v-else>{{ source.data?.stage?.roundName || source.data?.nextFixture?.roundName || '阶段待核对' }}</p>
         <p v-if="!source.data?.stage?.scoringRules" class="operator-hint">{{ source.data?.nextFixture?.exhibition ? '赛制待核对，可播出并人工记分。' : '赛制待核对，载入后请检查阶段与人数。' }}</p>
