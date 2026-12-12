@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useShowcase } from '../showcase';
 import { useCanvasFit } from '../useOverlay';
 import { MAP_METADATA_RETRY_MS, mapFileMetadata } from '../mapMetadata';
-import { testModForCategory, type TestMapMetadata } from '../mapParameters';
+import type { TestMapMetadata } from '../mapParameters';
 import ShowcaseCover from './ShowcaseCover.vue';
 import '../showcase.css';
 
@@ -17,14 +17,14 @@ const nextMap = computed(() => {
   const s = snapshot.value;
   return connection.value === 'synced' && s?.matchedId && s.currentMap && String(s.currentMap.beatmapId) !== s.transition?.lastMap ? s.currentMap : null;
 });
-watch([() => nextMap.value?.beatmapId, () => nextMap.value?.mod, () => !!snapshot.value?.websitePool], ([id, mod, website], _, cleanup) => {
+watch([() => nextMap.value?.beatmapId, () => !!snapshot.value?.websitePool], ([id, website], _, cleanup) => {
   metadata.value = null;
   if (!id || website) return;
   let active = true;
   let retry: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => { active = false; clearTimeout(retry); });
   const load = async () => {
-    const value = await mapFileMetadata(id, testModForCategory(mod || null));
+    const value = await mapFileMetadata(id);
     if (!active) return;
     metadata.value = value;
     if (!value) retry = setTimeout(() => { void load(); }, MAP_METADATA_RETRY_MS);

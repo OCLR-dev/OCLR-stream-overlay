@@ -1,6 +1,11 @@
 name: Windows portable validation
 on:
   workflow_dispatch:
+    inputs:
+      build_custom:
+        description: Verify a Custom-Match ZIP on a working branch
+        type: boolean
+        default: false
   push:
     branches: [test/custom-match]
   pull_request:
@@ -24,7 +29,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     env:
-      OCLR_CUSTOM_BUILD: ${{ github.base_ref == 'test/custom-match' || github.ref_name == 'test/custom-match' }}
+      OCLR_CUSTOM_BUILD: ${{ inputs.build_custom || github.base_ref == 'test/custom-match' || github.ref_name == 'test/custom-match' }}
     outputs:
       artifact-id: ${{ steps.package.outputs.artifact-id }}
     steps:

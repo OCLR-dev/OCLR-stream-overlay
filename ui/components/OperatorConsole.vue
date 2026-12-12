@@ -1103,7 +1103,7 @@ onUnmounted(() => {
           <div class="summary-title">{{ s.match.title || '尚未设置标题' }}</div>
           <div class="summary-versus"><strong class="team-a">{{ names.a }}</strong><span>vs</span><strong class="team-b">{{ names.b }}</strong></div>
           <div class="muted-sub">{{ stageSummary }}</div>
-          <div class="summary-pills"><span class="pill">{{ s.match.mode }}</span><span class="pill">{{ s.match.source === '4x3' ? '4:3' : '16:9' }}</span><span class="pill">图池 {{ s.pool.length }} 张</span></div>
+          <div class="summary-pills"><span class="pill">{{ s.match.mode }}</span><span class="pill">{{ s.match.source === '4x3' ? '4:3' : '16:9' }}</span><span class="pill">图池 {{ s.pool.length }} 张</span><span v-if="s.pool.length && snapshot?.live.beatmaps" class="pill">谱面准备 {{ snapshot.live.beatmaps.ready }}/{{ s.pool.length }}</span></div>
           <div class="setup-preview-frame">
             <iframe v-if="page === 'setup'" ref="setupPreview" src="/overlay" title="比赛配置 Overlay 预览" @load="sharePreview"></iframe>
           </div>

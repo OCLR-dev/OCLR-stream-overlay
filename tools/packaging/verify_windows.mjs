@@ -1,4 +1,5 @@
 // Run using the *bundled* runtime on Windows. All data is isolated in TEMP.
+import { calculationFixture } from '../../test/calculation-fixture.js';
 import { spawn } from 'node:child_process';
 import { mkdtemp, cp, readFile, writeFile, mkdir, access, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -103,12 +104,21 @@ try {
     await mkdir(prefs, { recursive: true });
     await writeFile(join(prefs, 'service-port.txt'), String(appPort));
   }
-  await check('bundled WASM HR calculation works offline from a Unicode path', async () => {
+  await check('bundled Node and native Stable SR work offline from a Unicode path', async () => {
+    assert.equal(process.version, 'v22.23.4');
+    assert.equal(process.arch, 'x64');
+    const binding = await readFile(join(first, 'app/node_modules/@tosuapp/lazer-calculator-win32-x64/binding.node'));
+    assert.equal(binding.readUInt16LE(binding.readUInt32LE(60) + 4), 0x8664);
+    for (const name of ['lazer-calculator-LICENSE', 'GPL-3.0.txt', 'lazer-calculator-source.zip']) {
+      await access(join(first, 'licenses', name));
+    }
     const { calculateBeatmap } = await import(pathToFileURL(join(first, 'app/server/beatmap-calculation.js')));
-    const body = 'osu file format v14\n[General]\nMode:0\n[Difficulty]\nHPDrainRate:5\nCircleSize:4\nOverallDifficulty:9\nApproachRate:9\nSliderMultiplier:1.4\nSliderTickRate:1\n[TimingPoints]\n0,500,4,0,0,100,1,0\n[HitObjects]\n' +
-      Array.from({ length: 16 }, (_, i) => `${64 + i % 4 * 112},${64 + i % 3 * 112},${1000 + i * 125},1,0,0:0:0:0:`).join('\n');
-    const value = await calculateBeatmap(body, 'HR');
-    assert.ok(value.stars > 0); assert.ok(Math.abs(value.cs - 5.2) < .001); assert.equal(value.ar, 10);
+    for (const [mod, expected] of [['NM', 6.62757849], ['HD', 6.74851828], ['HR', 6.97419136], ['DT', 9.54775721]]) {
+      const value = await calculateBeatmap(calculationFixture(), mod);
+      assert.equal(value.engine, '@tosuapp/lazer-calculator-prebuilt@0.6.1-20260729-main.0');
+      assert.ok(Math.abs(value.stars - expected) < 0.0001, JSON.stringify(value));
+      if (mod === 'HR') assert.ok(Math.abs(value.cs - 5.2) < .001 && value.ar === 10);
+    }
   });
   await check('native x64 first start from Chinese/spaced path; ready before control/overlay', async () => {
     running = launch(first);

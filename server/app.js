@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { StreamingSource } from './streaming.js';
 import { streamingHttp } from './streaming-http.js';
 import { sessionHttp } from './session/http.js';
+import { PoolPreparation } from './pool-preparation.js';
 import { createArtworkHandler } from './artwork.js';
 import { createPlayerArtHandler } from './player-art.js';
 import { obsHttp } from './obs/http.js';
@@ -107,7 +108,9 @@ export async function readBoundedJson(response) {
 
 export function createOverlayServer(config, fetchImpl = fetch, uiRoot = UI_ROOT, session = null) {
   const showcase = new ShowcaseStore(config.session || session, { obs: () => config.obs, websiteEnabled: !config.customMatch });
-  const artwork = createArtworkHandler(config, fetchImpl, config.session || session, showcase);
+  const beatmaps = new PoolPreparation();
+  if (config.session || session) beatmaps.attach(config.session || session);
+  const artwork = createArtworkHandler(config, fetchImpl, config.session || session, showcase, beatmaps);
   const playerArt = createPlayerArtHandler(fetchImpl);
   const streaming = config.customMatch ? null : new StreamingSource({ backend: config.backend || 'https://oclr.org', fetchImpl, readJson: readBoundedJson, notify: value => {
     const store = config.session || session;
@@ -200,6 +203,7 @@ export function createOverlayServer(config, fetchImpl = fetch, uiRoot = UI_ROOT,
       clearTimeout(timeout);
     }
   };
-  server.on('close', () => { config.obs?.close(); replays.close(); streaming?.disconnect(); (config.session || session)?.close?.(); });
+  server.beatmaps = beatmaps;
+  server.on('close', () => { beatmaps.close(); config.obs?.close(); replays.close(); streaming?.disconnect(); (config.session || session)?.close?.(); });
   return server;
 }

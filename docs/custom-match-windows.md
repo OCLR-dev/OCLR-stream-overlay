@@ -2,6 +2,8 @@
 
 适用 Windows 10 / 11 x64。直播电脑需要 Microsoft Edge WebView2 Runtime、osu!stable 和 OBS Studio。便携包含启动器、服务和 tosu，可直接在 Windows 启动。
 
+开播前请把整套比赛图池导入本机 osu!stable，等客户端读图完成并连接本机 tosu。保存本场图池后会在后台准备谱面。可在控制台查看准备进度，无需先开 OBS。缺图时参数留空，请检查比赛客户端是否已读到该难度。重新读图并更新 `osu!.db` 后服务会自动重试。
+
 ## 1. 下载、解压与启动
 
 1. 从赛事组织者领取便携包，或在 [Custom-Match 的 GitHub Actions](https://github.com/OCLR-dev/OCLR-stream-overlay/actions/workflows/windows-portable.yml?query=branch%3Atest%2Fcustom-match+event%3Apush) 打开最新成功的 Windows 打包记录，下载 `OCLR-Custom-Match-Windows-x64` 产物。

@@ -11,7 +11,7 @@ export function mapParameterMode(simulated: boolean, category: string | null | u
 export interface TestMapMetadata {
   beatmapId: number;
   source: 'osu-file';
-  fileOrigin?: 'tosu-local' | 'osu-remote';
+  setId?: number | null;
   fileMd5?: string;
   title: string;
   titleUnicode: string;
@@ -22,7 +22,7 @@ export interface TestMapMetadata {
   length: number | null;
   objects: number;
   stats: { cs: number | null; hp: number | null; ar: number | null; od: number | null; bpm: { min: number | null; max: number | null } };
-  calculation?: { mod: string; stars: number; cs: number; hp: number; ar: number; od: number; clockRate: number;
+  calculation?: { mod: string; stars: number | null; cs: number; hp: number; ar: number; od: number; clockRate: number;
     bpm: { min: number | null; max: number | null } };
 }
 interface LiveMapParameters {
