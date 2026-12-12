@@ -44,6 +44,9 @@ const rows = computed(() => Math.max(1, groups.value.reduce((sum, group) => sum 
 const cardNumber = (entry: { label: string }, index: number) => entry.label.match(/(\d+)$/)?.[1] || String(index + 1);
 const trimmed = (value: string | null | undefined) => typeof value === 'string' ? value.trim() : '';
 const artistFor = (entry: PoolEntry) => trimmed(entry.artist);
+// A manually entered BID may have failed its first cover request before
+// the local file supplied a set ID. Retry only when that ID becomes known.
+const artworkKey = (entry: PoolEntry) => entry.setId ?? poolMetadata(entry)?.setId ?? undefined;
 const difficultyFor = (entry: PoolEntry) => trimmed(entry.difficulty) || poolMetadata(entry)?.difficulty || '';
 const metaText = (entry: PoolEntry) => {
   const difficulty = difficultyFor(entry) || '—';
@@ -143,8 +146,8 @@ onBeforeUnmount(() => {
           <svg v-if="chosen(entry)" class="map-turn-marquee" aria-hidden="true" focusable="false">
             <rect x="0" y="0" width="100%" height="100%" rx="4" pathLength="100" />
           </svg>
-          <MapArtwork class="map-base-artwork" :beatmap-id="entry.beatmapId" />
-          <span class="map-entry-media"><MapArtwork :beatmap-id="entry.beatmapId" :variant="fullsizeCards.has(entry.id) ? 'fullsize' : 'cover'" /></span>
+          <MapArtwork :key="artworkKey(entry)" class="map-base-artwork" :beatmap-id="entry.beatmapId" />
+          <span class="map-entry-media"><MapArtwork :key="artworkKey(entry)" :beatmap-id="entry.beatmapId" :variant="fullsizeCards.has(entry.id) ? 'fullsize' : 'cover'" /></span>
           <span v-if="entry.beatmapId > 0" class="map-stat map-star" :style="{ '--stat-color': starFor(entry).color || undefined, '--stat-ink': starFor(entry).ink }" :title="`星数 ${starFor(entry).value}`" :aria-label="`星数 ${starFor(entry).value}`"><span class="map-stat-label">★</span><span class="map-stat-value">{{ starFor(entry).value }}</span></span>
           <span class="map-copy">
             <span class="map-title" :title="entry.title || '标题未知'">{{ entry.title || '标题未知' }}</span>

@@ -11,6 +11,7 @@ export function mapParameterMode(simulated: boolean, category: string | null | u
 export interface TestMapMetadata {
   beatmapId: number;
   source: 'osu-file';
+  setId?: number | null;
   fileMd5?: string;
   title: string;
   titleUnicode: string;
