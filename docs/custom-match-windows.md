@@ -6,8 +6,8 @@
 
 ## 1. 下载、解压与启动
 
-1. 从赛事组织者领取便携包，或在 [Custom-Match 的 GitHub Actions](https://github.com/OCLR-dev/OCLR-stream-overlay/actions/workflows/windows-portable.yml?query=branch%3Atest%2Fcustom-match+event%3Apush) 打开最新成功的 Windows 打包记录，下载 `OCLR-Custom-Match-Windows-x64` 产物。
-2. 将产物内带版本号的 `OCLR-Custom-Match-Windows-x64-v<版本>.zip` 完整解压到一个文件夹，保留与 **OCLR-Custom-Match.exe** 同级的 `User.osk` 和随包的 `tosu/` 等目录，再双击启动器。如提示缺少 WebView2，安装 Microsoft Edge WebView2 Runtime 后重新打开。
+1. 从赛事组织者领取赛事定制包，或在[Custom-Match 通用版](https://github.com/OCLR-dev/OCLR-stream-overlay/releases/tag/rolling-custom-match)下载最新的 Windows x64 ZIP。
+2. 将 ZIP 完整解压到一个文件夹，保留与 **OCLR-Custom-Match.exe** 同级的 `User.osk` 和随包的 `tosu/` 等目录，再双击启动器。如提示缺少 WebView2，安装 Microsoft Edge WebView2 Runtime 后重新打开。
 3. 等「服务」页显示就绪，再切到比赛控制台。启动器可最小化，浏览器也可通过 `http://127.0.0.1:3011/control` 打开控制台。
 
 ## 2. 录入本场比赛和 BP
@@ -47,8 +47,10 @@
 
 - 直播结束先停止录制，再退出启动器。再次打开会恢复已保存的比赛。退出确认框标题栏显示启动器的 Liru 图标。
 - 启动器检测 Windows 的动画效果和透明效果。若有关闭的项目，直播控制台和 Showcase 会提示并提供前往 Windows 设置的按钮。启动器的「设置 → Windows 视觉效果」也可查看两个开关的实时状态。
-- 下播后打开「关于」，选择从本地 ZIP 安装更新。通用版从本页开头的 GitHub Actions 下载最新成功构建，解开 Actions 的外层压缩包，把发行 ZIP 和同名的 `.zip.sha256` 留在同一目录，再选择里面的发行 ZIP。赛事定制版请使用主办方提供的配套文件。启动器核对版本与赛事模板，确认后会保存比赛、关闭服务并重启。
-- 旧版启动器没有更新入口，首次升级请先退出，将新版解压到新目录。默认赛事数据在 `%LOCALAPPDATA%\OCLR\CustomMatchTest`，启动器设置在同级的 `CustomMatchTestLauncher`。备份时先退出，再复制这两个目录。
+- [Custom-Match 通用版](https://github.com/OCLR-dev/OCLR-stream-overlay/releases/tag/rolling-custom-match)下播后点击「关于 → 检查更新」。有新构建时，启动器会自动下载并核对 SHA-256、渠道、版本和构建编号。确认安装后才会保存比赛、停止服务并原地重启。
+- 旧版若只有「从本地 ZIP 更新」，请从[Custom-Match 通用版](https://github.com/OCLR-dev/OCLR-stream-overlay/releases/tag/rolling-custom-match)下载 ZIP 和同名 `.zip.sha256`，放在同一目录后选择 ZIP 升级一次。之后直接检查更新即可。
+- 赛事定制版仍从主办方获取本赛事的 ZIP 和校验文件，在「关于」选择「从本地 ZIP 更新」。
+- 如果启动器没有更新入口，首次升级请先退出，将新版解压到新目录。默认赛事数据在 `%LOCALAPPDATA%\OCLR\CustomMatchTest`，启动器设置在同级的 `CustomMatchTestLauncher`。备份时先退出，再复制这两个目录。
 - 可在桌面「设置 → 资料存储」启用完全便携模式。第一次复制现有资料后重新打开启动器。移动或更新时，连同程序旁的 `OCLR-portable` 和 `OCLR-data` 一起搬迁。启用后，程序目录中的工具路径使用相对地址。
 
 ## 常见问题
