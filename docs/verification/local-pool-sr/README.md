@@ -34,5 +34,6 @@ macOS ARM64 上通过 Docker 运行 Node 22.23.4（Debian Trixie，断网、只�
 
 - 在 macOS 上读取 [Rewind 的 20210820 Stable 测试库](https://github.com/abstrakt8/rewind/tree/HEAD/testdata/osu%21)，解析出 15,153 个不同的有效 BID。按 [Stable 格式](https://github.com/ppy/osu/wiki/Legacy-database-file-structure#osudb) 跳过旧版与 20250107 起的星数表。新版分支由构造样本覆盖。
 - MP5 录制确认 Stable v2 帧具有独立的游戏路径和 Songs 路径。Vue 组件测试使用 4603304 的 HD 值，覆盖图池、Pick、Ready、Prism、Playing、Ranking 与回池，检查管理器 NM 值不影响图卡。
+- 在 1920×1080 无头 Chrome 中注入上述 Linux 结果和模拟 SSE，外部图片使用占位图。省略手填图池的 setId，延迟 650 ms 提供计算结果，19 张封面均恢复。准备完成后采样 394 帧，其中 142 帧含 Prism，HD1 始终显示 6.39，整轮共读取 19 次参数。
 - Windows CI 用随包 Node 从中文和空格路径执行离线合成谱面，比较 NM、HD、HR、DT 的数值和引擎。运行结果见对应 PR 的 Actions。
 - Windows 直播机尚需用当前 Stable 数据库与完整图池，断外网联调 osu!tourney、tosu 和 OBS，核对 1920×1080 实际输出、重连与切场。

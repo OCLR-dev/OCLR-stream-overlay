@@ -70,7 +70,7 @@ const parameterRows = computed(() => parameters.value.rows.filter(row => row.lab
 
 <template>
   <div class="map-row" :data-mod="mapMod" :data-pick="view.pickTeam || 'none'" :style="modColorStyle(mapMod)">
-    <MapArtwork :beatmap-id="view.currentMap?.beatmapId" :source-url="view.artworkUrl" :live="!!view.mapParameters" />
+    <MapArtwork :key="view.currentMap?.setId ?? metadata?.setId ?? undefined" :beatmap-id="view.currentMap?.beatmapId" :source-url="view.artworkUrl" :live="!!view.mapParameters" />
     <div class="map-star-slot" :style="{ '--star-bg': star.color || undefined, '--star-ink': star.ink, '--slot-shadow': starShadow }" :title="`星数 ${star.value}`" :aria-label="`星数 ${star.value}`">
       <span class="map-star-caption" aria-hidden="true">星数 ★</span>
       <b>{{ star.value }}</b>
