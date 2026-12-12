@@ -31,6 +31,10 @@ function matchPoolEntry(session, mapId) {
   return matches.length === 1 ? matches[0] : null;
 }
 
+function mapKey(entryId, beatmapId) {
+  return entryId ? `entry:${entryId}` : `map:${beatmapId}`;
+}
+
 function timecode(duration) {
   const seconds = Math.floor(duration / 1000);
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
@@ -62,6 +66,7 @@ export class RecordingTimeline {
         version: session.version,
         groups: [],
         startedMaps: new Set(),
+        activeStart: null,
         results: new Set(),
         room: null,
         error: '',
@@ -87,22 +92,34 @@ export class RecordingTimeline {
       ? roomLabel
       : (activePickEntry ? (activePickEntry.label || activePickEntry.title) : roomLabel);
 
+    // Panic can pass through Ready again while the same game is still running.
+    // Keep the original OBS timestamp across loading, missing frames and reconnects.
+    if (room?.ipc === 4 && match.activeStart?.room === room.key) match.activeStart = null;
     if (room?.ipc === 3 && continuous && previous.ready) {
-      const mapKey = matchedEntry ? `entry:${matchedEntry.id}` : `map:${room.mapId}`;
-      const results = session.mapResults || [];
-      const hasPriorResult = matchedEntry
-        ? results.some(r => r.entryId === matchedEntry.id || (r.entryId === null && r.beatmapId === room.mapId))
-        : results.some(r => r.beatmapId === room.mapId);
-      const isReplay = match.startedMaps.has(mapKey) || hasPriorResult;
-      match.startedMaps.add(mapKey);
-      const id = `start:${room.mapId}:${room.at}:${crypto.randomUUID()}`;
-      this.auto(match, id, `${roomLabel} ${isReplay ? '重赛开打' : '开打'}`);
+      const key = mapKey(matchedEntry?.id, room.mapId);
+      const result = session.mapResults.findLast(r => matchedEntry && r.entryId
+        ? r.entryId === matchedEntry.id : r.beatmapId === room.mapId);
+      const active = match.activeStart;
+      if (active?.room !== room.key || active.key !== key || (result && result.id !== active.resultId)) {
+        const isReplay = match.startedMaps.has(key) || !!result;
+        match.startedMaps.add(key);
+        match.activeStart = { room: room.key, key, resultId: result?.id };
+        const id = `start:${room.mapId}:${room.at}:${crypto.randomUUID()}`;
+        this.auto(match, id, `${roomLabel} ${isReplay ? '重赛开打' : '开打'}`);
+      }
     }
 
     if (session.version !== match.version) {
       match.version = session.version;
       const event = session.history.at(-1);
-      if (event?.version === session.version && event.changes?.some(change => change.type === 'WinnerConfirmed')) {
+      if (event?.version !== session.version) return;
+      const replay = event.changes?.find(change => change.type === 'MapReplayRequested');
+      if (replay) {
+        const key = mapKey(replay.entryId, replay.beatmapId);
+        match.startedMaps.add(key);
+        if (match.activeStart?.key === key) match.activeStart = null;
+      }
+      if (event.changes?.some(change => change.type === 'WinnerConfirmed')) {
         const { a, b } = session.series;
         const key = `winner:${session.winner}:${a}:${b}`;
         if (match.results.has(key)) return;
