@@ -175,7 +175,7 @@ interface BpAction {
 
 - **`server/session/ex-scoring.js`**：按 `mode === '4v4' && state.ex.team && entry?.mod !== 'TB'` 与当前内存 `activeRun` 观测开打清零（Client 0–2 / 4–6）与 Ranking 全员 `judgements === objectCount`，允许 ScoreV2 精度回落并拦截判定回退与清零残帧。房间切换至其他非 `activePick` `beatmapId`、TB 或离开 Ranking 时自动关闭 `ex.team = null`。
 - **`server/session/scoring.js`**：按图池匹配（`activePick` 消歧）独立核算 FM EZ × 1.5（按人四舍五入），并与 EX 6 路计分叠加。
-- **`server/obs/recording-timeline.js`**：按 `Ready(1/2) → Playing(3)`（允许中间经过 `Loading(0)`）结合图池匹配写入「`<标签> 开打`」；本场已开打或 `mapResults` 已有记录的同图自动标为「`<标签> 重赛开打`」；按 `WinnerConfirmed` 写入「`Winner · <队名> a–b`」或「`全场平局 a–b`」。
+- **`server/obs/recording-timeline.js`**：按 `Ready(1/2) → Playing(3)`（允许中间经过 `Loading(0)`）结合图池匹配写入「`<标签> 开打`」；同房间同槽位在 Panic 后恢复时沿用首次打点。进入 Ranking、产生新的本图赛果或收到 `MapReplayRequested` 后，同图再次实际开打才标「`<标签> 重赛开打`」；按 `WinnerConfirmed` 写入「`Winner · <队名> a–b`」或「`全场平局 a–b`」。
 - **`server/obs/controller.js` & `src/playing-layout.js`**：`currentPoolEntry(session, liveBeatmapId)` 优先读取 `activePick`，其次按实时 `beatmapId` 匹配图池，自动在 TB 时切回常规 8 路布局。
 
 ---
