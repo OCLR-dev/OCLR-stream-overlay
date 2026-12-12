@@ -21,7 +21,7 @@ try {
   });
   let stopData;
   server.listen(config.port, '127.0.0.1', async () => {
-    const data = await createBroadcastData({ config: { tosuWsUrl: config.wsUrl },
+    const data = await createBroadcastData({ onFolders: server.beatmaps.setFolders, config: { tosuWsUrl: config.wsUrl },
       oclr: new OclrClient({ baseUrl: `http://127.0.0.1:${config.port}/api/oclr` }) });
     stopData = attachBroadcast(session, data);
     console.log(`OCLR control: http://localhost:${config.port}/control | output: /overlay (${config.mode})`);

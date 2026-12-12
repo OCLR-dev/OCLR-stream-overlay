@@ -116,8 +116,8 @@ export function normalizeTosuV2(raw) {
 }
 
 export class TosuClient {
-  constructor({ url, onFrame, onStatus, WebSocketImpl = globalThis.WebSocket, staleMs = 5000, reconnectMs = 1000, normalize = normalizeTosuV2 }) {
-    Object.assign(this, { url, onFrame, onStatus, WebSocketImpl, staleMs, reconnectMs, normalize });
+  constructor({ url, onFrame, onStatus, onFolders, WebSocketImpl = globalThis.WebSocket, staleMs = 5000, reconnectMs = 1000, normalize = normalizeTosuV2 }) {
+    Object.assign(this, { url, onFrame, onStatus, onFolders, WebSocketImpl, staleMs, reconnectMs, normalize });
     this.running = false;
     this.socket = null;
   }
@@ -140,9 +140,13 @@ export class TosuClient {
     socket.onopen = () => { if (active()) this.watchForStale(); };
     socket.onmessage = event => {
       if (!active()) return;
-      let frame;
-      try { frame = this.normalize(JSON.parse(event.data)); }
-      catch { this.onStatus('invalid-data'); return; }
+      let frame, raw;
+      try {
+        raw = JSON.parse(event.data);
+        frame = this.normalize(raw);
+      } catch { this.onStatus('invalid-data'); return; }
+      // Local filesystem paths never enter normalized snapshots or SSE.
+      if (raw.client === 'stable' && raw.folders) this.onFolders?.(this.url, raw.folders);
       this.watchForStale();
       this.onStatus('live');
       this.onFrame(frame);

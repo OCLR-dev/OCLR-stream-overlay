@@ -145,11 +145,7 @@ test('bottom map card uses concise EX team labels and static non-clipping title 
   assert.match(card, /:title="view\.exTitle \|\| view\.exLabel"/);
   assert.match(card, /:aria-label="view\.exTitle \|\| view\.exLabel"/);
   assert.doesNotMatch(card, /data-map-rule|mapRule/);
-  assert.match(card, /if \(!sameFile\) metadata\.value = null;/);
-  assert.match(card, /LOCAL_METADATA_RETRY_MS/);
-  assert.match(card, /onLocalMetadataUpdate/);
-
+  assert.match(card, /poolMetadata/);
   const columns = readFileSync(new URL('../ui/components/MapColumns.vue', import.meta.url), 'utf8');
-  assert.match(columns, /onLocalMetadataUpdate/);
-  assert.match(columns, /view\.value\.liveBeatmap/);
+  assert.match(columns, /poolMetadata/);
 });

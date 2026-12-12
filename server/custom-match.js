@@ -25,6 +25,7 @@ export async function startCustomMatch({ port = 3011, sessionFile = fileURLToPat
     onStage('保存比赛记录');
     await store.save(store.state);
     config.session = store;
+    server.beatmaps.attach(store);
     if (simulatorPort !== null) {
       const { TosuSimulator } = await import('../tools/tosu-simulator/server.js');
       simulator = new TosuSimulator({ port: simulatorPort, getPool: () => store.state.pool });
@@ -46,7 +47,7 @@ export async function startCustomMatch({ port = 3011, sessionFile = fileURLToPat
       const status = value => { void store.sourceStatus(value, token).catch(() => { store.live.note = '游戏连接状态未保存，请检查本机存储'; store.emit(); }); };
       status('idle');
       if (!url) return;
-      client = new TosuClient({ url,
+      client = new TosuClient({ url, onFolders: server.beatmaps.setFolders,
         onStatus: status,
         onFrame: frame => { void store.frame(frame, Date.now(), token).catch(() => { store.live.note = '会话自动更新未保存，请检查本机存储'; store.emit(); }); },
       });

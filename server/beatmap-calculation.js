@@ -1,28 +1,38 @@
-import { Worker } from 'node:worker_threads';
+import { fork } from 'node:child_process';
 
 export const TEST_MODS = ['NM', 'HD', 'HR', 'DT'];
 export const testModForCategory = mod => TEST_MODS.includes(mod) ? mod : 'NM';
-let queue = Promise.resolve();
+export const STAR_ENGINE = '@tosuapp/lazer-calculator-prebuilt@0.6.1-20260729-main.0';
 
-// Keep WASM work off the score/SSE thread and allow only one calculation at a
-// time. A pathological map cannot leave the broadcast process blocked.
-export function calculateBeatmap(body, mod) {
+// The pool queue starts the next job only after this process has closed.
+export function calculateBeatmap(body, mod, {
+  worker = new URL('./beatmap-calculation-worker.js', import.meta.url), timeout = 5000,
+} = {}) {
   if (!TEST_MODS.includes(mod)) return Promise.reject(new Error('INVALID_CALCULATION_MOD'));
-  const task = queue.then(() => new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./beatmap-calculation-worker.js', import.meta.url), {
-      workerData: { body, mod }, resourceLimits: { maxOldGenerationSizeMb: 128 },
+  return new Promise((resolve, reject) => {
+    const child = fork(worker, {
+      windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      execArgv: ['--max-old-space-size=128'],
     });
-    let settled = false;
-    const finish = (error, value) => {
-      if (settled) return;
-      settled = true; clearTimeout(timer); void worker.terminate();
-      if (error) reject(error); else resolve(value);
+    let base, stars, failure;
+    const stop = reason => {
+      failure = reason;
+      child.kill('SIGKILL');
     };
-    const timer = setTimeout(() => finish(new Error('CALCULATION_TIMEOUT')), 5000);
-    worker.once('message', value => finish(value.error ? new Error(value.error) : null, value.calculation));
-    worker.once('error', error => finish(error));
-    worker.once('exit', () => { if (!settled) finish(new Error('CALCULATION_EXITED')); });
-  }));
-  queue = task.catch(() => {});
-  return task;
+    const timer = setTimeout(() => stop('CALCULATION_TIMEOUT'), timeout);
+    child.on('message', message => {
+      if (message.base) base = message.base;
+      else if (message.error) failure = message.error;
+      else stars = message.stars;
+    });
+    child.on('error', error => { failure ??= error.code; });
+    child.once('close', (code, signal) => {
+      clearTimeout(timer);
+      if (code !== 0 || stars === undefined) failure ??= signal || 'CALCULATION_EXITED';
+      if (!base) return reject(new Error(failure));
+      resolve({ mod, ...base, ruleset: 'stable', engine: STAR_ENGINE, stars: failure ? null : stars,
+        ...(failure && { error: failure }) });
+    });
+    child.send({ body, mod });
+  });
 }

@@ -8,6 +8,7 @@ import { retainRankingScores, type RankingScoreHold } from './rankingScoreHold';
 import { matchFormat } from './matchFormat';
 import { formatTeamScore } from './scoreFormat';
 import { presentMatchChat } from './matchChat';
+import { syncPoolMetadata } from './mapMetadata';
 import { mapParameterMode } from './mapParameters';
 import { buildDemoRecapRounds, buildRecapRounds, isChampionshipRound } from './victoryDisplay';
 import { currentPoolEntry } from '../src/playing-layout.js';
@@ -17,6 +18,9 @@ import { usePrismSceneTransition } from './usePrismTransition';
 export function createOverlay(shared = false) {
   const state = reactive(parseLocation(shared ? '' : location.search, shared ? '' : location.hash));
   const sessionClient = shared ? useSession() : null;
+  if (sessionClient) watch(() => JSON.stringify(sessionClient.snapshot.value?.live.beatmaps?.files), (_, __, cleanup) => {
+    cleanup(syncPoolMetadata(sessionClient.snapshot.value?.live.beatmaps?.files ?? {}));
+  }, { immediate: true });
   const session = computed(() => sessionClient?.snapshot.value?.session || null);
   const liveBeatmapId = computed(() => {
     const map = liveBeatmap(sessionClient?.snapshot.value, sessionClient?.connection.value);
