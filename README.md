@@ -26,7 +26,7 @@ Windows 便携包内含比赛皮肤 `User.osk`。在「服务 → 比赛工具 �
 
 ## 比赛与图池演示
 
-- **正赛**：支持从到场、Roll 和 BP 完整跟进，也支持中途接入正在 Playing 的房间。图池管理 Ban/Pick 与 TB，Playing 管理当局成绩与系列比分，Ranking 沿用 Playing 捕获布局；暂停、撤销与比赛纠错均在控制台完成。[BP 格式与规则](docs/custom-match.md#bp-格式) · [自由操作与中途加入](docs/main-operator-contract.md)
+- **正赛**：支持从到场、Roll 和 BP 完整跟进，也支持中途接入正在 Playing 的房间。导播在顶栏校正系列比分，在「图池 BP」管理禁选，在「逐图战报」修正赛果。切换工作区标签不改变观众画面。Playing 与 Ranking 共用捕获布局。[BP 格式与规则](docs/custom-match.md#bp-格式) · [自由操作与中途加入](docs/main-operator-contract.md)
 - **Showcase**：在「服务 → 比赛工具 → osu!Stable」选择独立安装的普通客户端，用于播放回放（`.osr`）。创建 OBS Showcase 场景时会建立居中并锁定的游戏捕获，以及预设启用的 osu!Stable 应用程序音频。图池可手动录入或复制控制台已加载图池，拖入本地 `.osr` 文件后核对回放清单；开启自动过场后，待状态显示「遮挡已确认」再点「播放下一张」。[Showcase 回放清单](docs/custom-match.md#showcase-回放清单)
 
 ## 本地开发
@@ -53,7 +53,7 @@ Windows 便携包内含比赛皮肤 `User.osk`。在「服务 → 比赛工具 �
 | 修改项目时遵循的约定 | [AGENTS.md](AGENTS.md) |
 | 播出视觉、捕获尺寸与各页职责 | [当前设计](DESIGN.md) |
 | 自定义赛事配置、BP 与 OBS 打点 | [自定义赛事说明](docs/custom-match.md) · [Windows 使用说明](docs/custom-match-windows.md) |
-| 本场状态、异常与赛果纠错 | [自由操作约定](docs/main-operator-contract.md) · [异常处理](docs/design/match-incidents.md) |
+| 本场状态、异常与赛果纠错 | [自由操作约定](docs/main-operator-contract.md) · [计分与自动化](docs/design/score-flow-architecture-refactor.md) |
 | 待办功能、已完成事项与旧方案 | [项目待办与设计索引](docs/design/backlog.md) |
 | 测试、截图与实机记录 | [自定义版验收记录](docs/verification/custom-match/README.md) · [分项验收目录](docs/verification/) |
 
