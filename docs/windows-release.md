@@ -1,13 +1,13 @@
-# Windows 发布分支
+# Windows 发布渠道
 
-日常开发和合并使用 `main`。需要 Windows 包时，将确认要发布的提交推进到 `release/windows`，该次推送才会自动验证、打包并发布正式 Release。
-
-| 操作 | Windows 行为 |
+| 触发操作 | Windows 行为 |
 | --- | --- |
-| 推送 `main` 或普通功能分支 | 不自动打包发布 |
-| 提交面向 `main` 的 PR | 保留 Windows 验证与构建产物，不发布 Release |
-| 推送 `release/windows` | 仅打包该次推送的最新提交，验证成功后发布正式 Release |
-| 手动运行 Windows portable validation | 仅验证并提供构建产物，不发布 Release |
+| 推送 `main` | 验证并打包主版，更新 [rolling-preview](https://github.com/OCLR-dev/OCLR-stream-overlay/releases/tag/rolling-preview) |
+| 推送 `test/custom-match` | 验证并打包自定义版，更新 [rolling-custom-match](https://github.com/OCLR-dev/OCLR-stream-overlay/releases/tag/rolling-custom-match) |
+| 推送 `release/windows` | 仅打包该次推送的最新提交，验证成功后发布主版正式 Release |
+| 向开发分支提 PR 或手动运行 Windows portable validation | 运行验证，不发布 Release |
+
+[Windows 工作流](../.github/workflows/windows-portable.yml)按所在分支执行。[滚动发布脚本](../.github/scripts/publish-windows-rolling.sh)只更新仍是对应分支最新提交的构建，保留正式版的 Latest 标记。
 
 ## 发布已确认的 main 版本
 
