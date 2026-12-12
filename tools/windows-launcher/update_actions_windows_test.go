@@ -64,8 +64,8 @@ func TestLauncherUpdateEligibility(t *testing.T) {
 		online, local bool
 	}{
 		{"stable", true, false},
-		{"preview", false, true},
-		{"custom-match", false, true},
+		{"preview", true, true},
+		{"custom-match", true, true},
 		{"custom-event", false, true},
 		{"", false, false},
 	} {
