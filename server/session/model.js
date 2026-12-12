@@ -1014,6 +1014,7 @@ export function transition(state, command, { now = Date.now(), newId: makeId = r
   next.version++;
   next.commandIds.push(command.id);
   next.commandIds = next.commandIds.slice(-1000);
+  const replay = command.type === 'replay-last-map' ? state.mapResults.at(-1) : null;
   next.history.push({
     id: command.id,
     at: isoAt(next),
@@ -1021,6 +1022,7 @@ export function transition(state, command, { now = Date.now(), newId: makeId = r
     message,
     source: 'manual',
     ...(command.type === 'winner' ? { changes: [{ type: 'WinnerConfirmed' }] } : {}),
+    ...(replay ? { changes: [{ type: 'MapReplayRequested', entryId: replay.entryId, beatmapId: replay.beatmapId }] } : {}),
   });
   next.history = next.history.slice(-300);
   return next;

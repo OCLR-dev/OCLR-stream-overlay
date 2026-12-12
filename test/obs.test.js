@@ -830,6 +830,49 @@ const practiceFrame = (store, ipcState) => store.frame({ beatmap: { id: 102 }, t
   players: [{ side: 'left', osuId: 1, score: 0 }, { side: 'right', osuId: 2, score: 0 }],
 } });
 
+test('Panic reloads during the same play keep the first start, including during a replay', async t => {
+  const { obs, store, studio, act } = await setup(t);
+  await practiceSetup(act);
+  await prepare(act);
+  await ready(obs);
+  studio.recording('STARTED', 10000);
+  const frames = async (...states) => {
+    for (const ipc of states) await practiceFrame(store, ipc);
+    await obs.recording.tail;
+  };
+  await frames(1, 3);
+  studio.record.outputDuration = 13000;
+  await frames(0, 3, 2, 0, 3);
+  await store.sourceStatus('disconnected');
+  await frames(1, 2, 3);
+  assert.deepEqual(markers(obs), [['00:00:10', 'HD2 开打']]);
+  assert.deepEqual(store.state.mapResults, []);
+
+  await act('record-map-result', { entryId: 'hd2', winner: 'a' });
+  await act('replay-last-map');
+  await frames(1);
+  assert.equal(markers(obs).length, 1);
+  studio.record.outputDuration = 60000;
+  await frames(3, 1, 3);
+  assert.deepEqual(markers(obs), [['00:00:10', 'HD2 开打'], ['00:01:00', 'HD2 重赛开打']]);
+});
+
+test('a prior result without a Pick labels the replay once, then a new result allows another start', async t => {
+  const { obs, store, studio, act } = await setup(t);
+  await practiceSetup(act);
+  await act('record-map-result', { entryId: 'hd2', winner: 'a' });
+  await ready(obs);
+  studio.recording('STARTED', 10000);
+  for (const ipc of [1, 3, 0, 2, 3]) await practiceFrame(store, ipc);
+  await obs.recording.tail;
+  assert.deepEqual(markers(obs), [['00:00:10', 'HD2 重赛开打']]);
+  await act('record-map-result', { entryId: 'hd2', winner: 'b' });
+  studio.record.outputDuration = 80000;
+  for (const ipc of [1, 3, 2, 3]) await practiceFrame(store, ipc);
+  await obs.recording.tail;
+  assert.deepEqual(markers(obs), [['00:00:10', 'HD2 重赛开打'], ['00:01:20', 'HD2 重赛开打']]);
+});
+
 test('recording uses OBS time for actual starts, replay and confirmation with the console closed', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'oclr-obs-timeline-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -853,7 +896,7 @@ test('recording uses OBS time for actual starts, replay and confirmation with th
   studio.record.outputDuration = 342300;
   await obs.command({ action: 'mark-recording', matchId });
 
-  // Same map returns to Ready and starts again -> automatically labeled 重赛开打!
+  await practiceFrame(store, 4);
   await practiceFrame(store, 1);
   studio.record.outputDuration = 426897;
   await practiceFrame(store, 3);
@@ -977,7 +1020,10 @@ test('P1.11: OBS recording timeline distinguishes different slots sharing the sa
   await obs.recording.tail;
   assert.deepEqual(markers(obs), [['00:00:15', 'HD1 开打']]);
 
-  // Second play of HD1 itself IS marked as replay
+  // Explicit replay restores the HD slot even after Ranking clears the Pick.
+  await send(4);
+  await act('record-map-result', { entryId: 'hd1', winner: 'b' });
+  await act('replay-last-map');
   studio.recording('STARTED', 35000);
   await send(1);
   await send(3);
@@ -1029,6 +1075,7 @@ test('a tosu replay earns one start marker, even when saving the timeline fails'
   assert.match(obs.snapshot().recordingError.message, /未保存/);
   await rm(directory);
   studio.record.outputDuration = 9750;
+  await frame(4);
   await frame(1);
   await frame(3);
   await frame(3);
