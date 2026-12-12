@@ -14,6 +14,10 @@ import (
 	"time"
 )
 
+func updateAssetURL(version string) string {
+	return updateAssetBase + "v" + version + "/" + updateZIPName(version)
+}
+
 type updateTransport map[string]string
 
 func (files updateTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -71,12 +75,12 @@ func TestDownloadOfficialUpdateVerifiesDigestAndSize(t *testing.T) {
 			}
 			files[updateReleaseAPI] = string(b)
 			client := &http.Client{Transport: files}
-			candidate, err := queryWindowsRelease(t.Context(), client, "0.4.8")
+			candidate, err := queryWindowsRelease(t.Context(), client, updateTarget{Channel: "stable", Version: "0.4.8"})
 			if err != nil || candidate == nil || candidate.Version != version || candidate.SHA256 != digest {
 				t.Fatalf("check = %+v, %v", candidate, err)
 			}
 			for _, installed := range []string{version, "1.0.0"} {
-				if got, err := queryWindowsRelease(t.Context(), client, installed); got != nil || err != nil {
+				if got, err := queryWindowsRelease(t.Context(), client, updateTarget{Channel: "stable", Version: installed}); got != nil || err != nil {
 					t.Fatalf("offered update for %s: %+v, %v", installed, got, err)
 				}
 			}
@@ -157,7 +161,7 @@ func TestOfficialUpdateRequiresStableAssetAndValidDigest(t *testing.T) {
 				t.Fatal(err)
 			}
 			files := updateTransport{updateReleaseAPI: string(b), updateAssetURL("0.5.0") + ".sha256": tc.sidecar}
-			got, err := queryWindowsRelease(t.Context(), &http.Client{Transport: files}, "0.4.8")
+			got, err := queryWindowsRelease(t.Context(), &http.Client{Transport: files}, updateTarget{Channel: "stable", Version: "0.4.8"})
 			if got != nil || err == nil {
 				t.Fatalf("accepted invalid release: %+v", got)
 			}
@@ -185,5 +189,60 @@ func TestUpdateRedirectsStayOnGitHubReleaseHosts(t *testing.T) {
 	}
 	if err := updateHTTPClient.CheckRedirect(target, []*http.Request{request(updateReleaseAPI)}); err == nil {
 		t.Error("accepted redirected release metadata")
+	}
+}
+
+func TestRollingUpdateUsesOnlyItsOwnChannelAndNewerBuild(t *testing.T) {
+	for _, tc := range []struct{ channel, pkg string }{
+		{"preview", "OCLR-Windows-x64"}, {"custom-match", "OCLR-Custom-Match-Windows-x64"},
+	} {
+		t.Run(tc.channel, func(t *testing.T) {
+			current := updateTarget{Channel: tc.channel, Package: tc.pkg, Version: "0.6.1", BuildNumber: 232}
+			tag := "rolling-" + tc.channel
+			name := tc.pkg + "-v0.6.1-build.234.zip"
+			address := updateAssetBase + tag + "/" + name
+			const contents = "portable update"
+			sum := sha256.Sum256([]byte(contents))
+			asset := windowsReleaseAsset{Name: name, Size: int64(len(contents)), Digest: "sha256:" + hex.EncodeToString(sum[:])}
+			release := windowsRelease{Tag: tag, Prerelease: true, Assets: []windowsReleaseAsset{
+				asset, {Name: tc.pkg + "-v0.6.1-build.233.zip"}, {Name: "Other-v9.9.9-build.999.zip"},
+				{Name: tc.pkg + "-v0.6.1-build.235.zip.sha256"},
+			}}
+			files := updateTransport{address: contents}
+			client := &http.Client{Transport: files}
+			query := func(r windowsRelease) (*officialUpdate, error) {
+				raw, err := json.Marshal(r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				files[updateReleases+"tags/"+tag] = string(raw)
+				return queryWindowsRelease(t.Context(), client, current)
+			}
+			candidate, err := query(release)
+			if err != nil || candidate == nil || candidate.BuildNumber != 234 || candidate.Version != "0.6.1" || candidate.URL != address {
+				t.Fatalf("unexpected candidate: %+v, %v", candidate, err)
+			}
+			if _, err := fetchWindowsUpdate(t.Context(), client, candidate, t.TempDir(), nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, installed := range []int64{234, 235} {
+				current.BuildNumber = installed
+				if got, err := query(release); got != nil || err != nil {
+					t.Fatalf("offered old build: %+v, %v", got, err)
+				}
+			}
+			current.BuildNumber = 232
+			for _, invalid := range []windowsRelease{
+				{Tag: "rolling-other", Prerelease: true, Assets: release.Assets},
+				{Tag: tag, Prerelease: true, Draft: true, Assets: release.Assets},
+				{Tag: tag, Assets: release.Assets},
+				{Tag: tag, Prerelease: true, Assets: []windowsReleaseAsset{{Name: "Other-v0.6.1-build.999.zip"}}},
+				{Tag: tag, Prerelease: true, Assets: []windowsReleaseAsset{{Name: name, Size: 1, Digest: "sha256:bad"}}},
+			} {
+				if got, err := query(invalid); got != nil || err == nil {
+					t.Fatalf("accepted invalid release: %+v", invalid)
+				}
+			}
+		})
 	}
 }

@@ -123,6 +123,10 @@ async function update(action: 'check' | 'install' | 'local') {
         updateChecked.value = false;
         updateInfo.value = await launcher().CheckForUpdate();
         updateChecked.value = true;
+        if (updateInfo.value.latestVersion && updateInfo.value.channel !== 'stable') {
+          updateActivity.value = 'install';
+          await launcher().InstallUpdate();
+        }
       } else if (action === 'install') {
         await launcher().InstallUpdate();
       } else {
@@ -265,7 +269,8 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
           <article class="card" aria-labelledby="update-heading">
             <h2 id="update-heading">软件更新</h2>
             <p v-if="updateInfo">当前版本 <strong>{{ updateInfo.installedVersion || '开发版本' }}</strong><span v-if="channelNames[updateInfo.channel]"> · {{ channelNames[updateInfo.channel] }}</span><span v-if="updateInfo.buildNumber"> · 构建 {{ updateInfo.buildNumber }}</span></p>
-            <p v-if="updateInfo?.local"><template v-if="updateInfo.channel === 'custom-event'">请向赛事主办方获取本赛事的更新包。</template><template v-else-if="updateInfo.channel === 'custom-match' || updateInfo.channel === 'preview'">从 GitHub Actions 下载构建产物，解开外层压缩包。</template>选择本地发行 ZIP 前，请将配套的 <code>.zip.sha256</code> 校验文件放在同一文件夹。</p>
+            <p v-if="updateInfo?.channel === 'custom-event'">请向赛事主办方获取更新包，将 ZIP 和配套的 .zip.sha256 放在同一文件夹。</p>
+            <p v-else-if="updateInfo?.online && updateInfo.local">检查更新会自动下载本渠道的新构建。确认安装后才会保存比赛并重启，建议在下播后更新。</p>
             <p v-if="updateInfo && !updateInfo.online && !updateInfo.local">此构建未启用程序内更新。</p>
             <div role="status" aria-live="polite">
               <p v-if="updateActivity === 'info'">正在读取版本信息…</p>
@@ -285,8 +290,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
             <div class="actions">
               <button v-if="!updateInfo && updateError" :disabled="locked || !!updateActivity" @click="readUpdateInfo">重新读取版本信息</button>
               <button v-if="updateInfo?.online" :disabled="locked || !!updateActivity" @click="update('check')"><RefreshCw :size="16" />检查更新</button>
-              <button v-if="updateChecked && updateInfo?.latestVersion" class="primary" :disabled="locked || !!updateActivity" @click="update('install')">下载并安装 {{ updateInfo.latestVersion }}</button>
-              <button v-if="updateInfo?.local && (updateInfo.channel === 'custom-match' || updateInfo.channel === 'preview')" :disabled="locked || !!updateActivity" @click="act(() => launcher().OpenUpdateSource())"><ExternalLink :size="16" />打开 GitHub Actions</button>
+              <button v-if="updateChecked && updateInfo?.latestVersion && updateInfo.channel === 'stable'" class="primary" :disabled="locked || !!updateActivity" @click="update('install')">下载并安装 {{ updateInfo.latestVersion }}</button>
               <button v-if="updateInfo?.local" :disabled="locked || !!updateActivity" @click="update('local')"><FolderOpen :size="16" />从本地 ZIP 更新</button>
             </div>
           </article>

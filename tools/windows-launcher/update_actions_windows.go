@@ -77,23 +77,16 @@ func (a *Launcher) GetUpdateInfo() launcherUpdateInfo {
 		BuildNumber:      t.BuildNumber,
 		DownloadedBytes:  a.downloadedBytes,
 		TotalBytes:       a.downloadTotal,
-		Online:           t.Channel == "stable",
-		Local:            t.Channel == "preview" || t.Channel == "custom-match" || t.Channel == "custom-event",
+		Online:           t.Channel == "stable" || rollingTag(t.Channel) != "",
+		Local:            rollingTag(t.Channel) != "" || t.Channel == "custom-event",
 	}
 	if a.updateCandidate != nil {
 		info.LatestVersion = a.updateCandidate.Version
+		if a.updateCandidate.BuildNumber > 0 {
+			info.LatestVersion += fmt.Sprintf("（构建 %d）", a.updateCandidate.BuildNumber)
+		}
 	}
 	return info
-}
-
-func (a *Launcher) OpenUpdateSource() {
-	const workflow = "https://github.com/OCLR-dev/OCLR-stream-overlay/actions/workflows/windows-portable.yml"
-	switch a.installedUpdate.Channel {
-	case "preview":
-		open(workflow)
-	case "custom-match":
-		open(workflow + "?query=branch%3Atest%2Fcustom-match")
-	}
 }
 
 func (a *Launcher) CheckForUpdate() (launcherUpdateInfo, error) {
@@ -107,7 +100,7 @@ func (a *Launcher) CheckForUpdate() (launcherUpdateInfo, error) {
 	var candidate *officialUpdate
 	err := a.withUpdateRequest(func(ctx context.Context) error {
 		var err error
-		candidate, err = checkOfficialUpdate(ctx, a.installedUpdate.Version)
+		candidate, err = queryWindowsRelease(ctx, updateHTTPClient, a.installedUpdate)
 		return err
 	})
 	a.mu.Lock()
@@ -143,7 +136,7 @@ func (a *Launcher) InstallUpdate() error {
 	if err != nil {
 		return err
 	}
-	return a.installUpdateArchive(archive, candidate.SHA256, candidate.Version)
+	return a.installUpdateArchive(archive, candidate.SHA256, candidate)
 }
 
 func (a *Launcher) InstallLocalUpdate() error {
@@ -168,7 +161,7 @@ func (a *Launcher) InstallLocalUpdate() error {
 	if err != nil {
 		return err
 	}
-	return a.installUpdateArchive(archive, digest, "")
+	return a.installUpdateArchive(archive, digest, nil)
 }
 
 // The packager writes a single sha256sum record for the ZIP. Bind the digest
@@ -198,24 +191,23 @@ func checkUpdateCompatibility(current, next updateTarget) error {
 		current.Executable != next.Executable || current.TemplateHash != next.TemplateHash {
 		return errors.New("更新包与当前版本的发行渠道、包名或比赛模板不符。")
 	}
-	order, err := compareStableVersions(next.Version, current.Version)
+	newer, err := newerUpdate(current, next.Version, next.BuildNumber)
 	if err != nil {
 		return fmt.Errorf("无法比较更新版本：%w", err)
 	}
-	if order > 0 || (order == 0 && current.Channel != "stable" &&
-		current.BuildNumber > 0 && next.BuildNumber > current.BuildNumber) {
+	if newer {
 		return nil
 	}
 	return errors.New("请选择版本号更高的更新包；同版本的 CI 包需要更新的构建编号。")
 }
 
-func (a *Launcher) installUpdateArchive(archive, digest, releaseVersion string) error {
+func (a *Launcher) installUpdateArchive(archive, digest string, candidate *officialUpdate) error {
 	target, err := readPortableUpdateTarget(archive)
 	if err != nil {
 		return err
 	}
-	if releaseVersion != "" && target.Version != releaseVersion {
-		return errors.New("更新包中的版本与 GitHub Release 不一致。")
+	if candidate != nil && (target.Version != candidate.Version || (candidate.BuildNumber > 0 && target.BuildNumber != candidate.BuildNumber)) {
+		return errors.New("更新包的版本或构建编号与发布信息不一致。")
 	}
 	if err := checkUpdateCompatibility(a.installedUpdate, target); err != nil {
 		return err
@@ -235,7 +227,7 @@ func (a *Launcher) installUpdateArchive(archive, digest, releaseVersion string) 
 		version += fmt.Sprintf("（构建 %d）", target.BuildNumber)
 	}
 	body := "安装 " + version + " 时将保存比赛、暂时中断 OBS 输出并重新启动 OCLR。"
-	if releaseVersion == "" {
+	if candidate == nil {
 		body += "\n\n选中的文件：" + filepath.Base(archive) + "。请确认此更新包来自可信的发布者。"
 	}
 	if !a.confirm("安装 OCLR 更新", body+"\n\n现在安装？") {

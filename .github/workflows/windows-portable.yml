@@ -144,6 +144,31 @@ jobs:
           path: release/windows-native.json
           overwrite: true
 
+  rolling:
+    needs: windows
+    if: github.event_name == 'push' && github.ref == 'refs/heads/test/custom-match'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: windows-rolling-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          artifact-ids: ${{ needs.windows.outputs.artifact-id }}
+          path: bundle
+          merge-multiple: true
+      - name: Publish verified Windows rolling update
+        working-directory: bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash ../.github/scripts/publish-windows-rolling.sh
+
   publish:
     needs: windows
     if: github.event_name == 'push' && github.ref == 'refs/heads/release/windows' && inputs.commit != ''
