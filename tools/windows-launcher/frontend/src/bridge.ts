@@ -27,7 +27,6 @@ interface Launcher {
   CheckForUpdate(): Promise<UpdateInfo>;
   InstallUpdate(): Promise<void>;
   InstallLocalUpdate(): Promise<void>;
-  OpenUpdateSource(): Promise<void>;
   Snapshot(): Promise<LauncherState>;
   GetWindowsVisualEffects(): Promise<WindowsVisualEffects>;
   OpenWindowsVisualEffects(): Promise<void>;

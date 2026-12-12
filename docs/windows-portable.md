@@ -207,9 +207,11 @@
 
 #### 如何更新 OCLR 版本
 
-下播后，在桌面启动器的「关于」点击「检查更新」。发现新版时，可在窗口内下载 GitHub Releases 的正式 Windows 包。启动器会核对 SHA-256，再请你确认保存比赛、停止服务并重启。更新在原目录完成，便携模式的 `OCLR-data` 和 `OCLR-portable` 会继续使用。
+正式版用户下播后，在桌面启动器的「关于」点击「检查更新」。发现新版时，可在窗口内下载 GitHub Releases 的正式 Windows 包。启动器会核对 SHA-256，再请你确认保存比赛、停止服务并重启。更新在原目录完成，便携模式的 `OCLR-data` 和 `OCLR-portable` 会继续使用。
 
-如果「关于」显示「预览版」，请下载更新的预览构建，解开 GitHub Actions 的外层压缩包，将里面的 ZIP 和同名 `.zip.sha256` 放在一起，然后选择「从本地 ZIP 更新」。
+[主版预览版](https://github.com/OCLR-dev/OCLR-stream-overlay/releases/tag/rolling-preview)下播后点击「关于 → 检查更新」。有新构建时，启动器会自动下载并核对 SHA-256、渠道、版本和构建编号。确认安装后才会保存比赛、停止服务并原地重启。
+
+旧版若只有「从本地 ZIP 更新」，请从[主版预览版](https://github.com/OCLR-dev/OCLR-stream-overlay/releases/tag/rolling-preview)下载 ZIP 和同名 `.zip.sha256`，放在同一目录后选择 ZIP 升级一次。之后直接检查更新即可。
 
 从 v0.4.8 或更早版本首次升级，或需要手动迁移到新目录时，请按以下步骤操作。
 

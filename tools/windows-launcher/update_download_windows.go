@@ -17,7 +17,8 @@ import (
 )
 
 const (
-	updateReleaseAPI = "https://api.github.com/repos/OCLR-dev/OCLR-stream-overlay/releases/latest"
+	updateReleases   = "https://api.github.com/repos/OCLR-dev/OCLR-stream-overlay/releases/"
+	updateReleaseAPI = updateReleases + "latest"
 	updateAssetBase  = "https://github.com/OCLR-dev/OCLR-stream-overlay/releases/download/"
 	maxUpdateZIPSize = 1024 * 1024 * 1024
 )
@@ -25,9 +26,11 @@ const (
 // Only the native launcher constructs and retains candidates. The WebView
 // receives display information and cannot supply a URL or expected checksum.
 type officialUpdate struct {
-	Version string
-	Size    int64
-	SHA256  string
+	BuildNumber int64
+	URL         string
+	Version     string
+	Size        int64
+	SHA256      string
 }
 
 var updateHTTPClient = &http.Client{
@@ -98,30 +101,96 @@ func compareStableVersions(a, b string) (int, error) {
 	return 0, nil
 }
 
-func checkOfficialUpdate(ctx context.Context, currentVersion string) (*officialUpdate, error) {
-	return queryWindowsRelease(ctx, updateHTTPClient, currentVersion)
+func rollingTag(channel string) string {
+	switch channel {
+	case "preview", "custom-match":
+		return "rolling-" + channel
+	}
+	return ""
 }
 
-func queryWindowsRelease(ctx context.Context, client *http.Client, currentVersion string) (*officialUpdate, error) {
+// Uploads use unique names. During publication the new and previous ZIP can coexist.
+func rollingAsset(release windowsRelease, pkg string) (string, int64, string, error) {
+	var version, filename string
+	var build int64
+	for _, asset := range release.Assets {
+		name, ok := strings.CutPrefix(asset.Name, pkg+"-v")
+		if !ok {
+			continue
+		}
+		name, ok = strings.CutSuffix(name, ".zip")
+		if !ok {
+			continue
+		}
+		v, serial, ok := strings.Cut(name, "-build.")
+		if !ok {
+			continue
+		}
+		n, err := strconv.ParseInt(serial, 10, 64)
+		if err != nil || n <= build || strconv.FormatInt(n, 10) != serial {
+			continue
+		}
+		if _, err := parseStableVersion(v); err != nil {
+			continue
+		}
+		version, build, filename = v, n, asset.Name
+	}
+	if build == 0 {
+		return "", 0, "", errors.New("此滚动渠道还没有可用的 Windows 更新包")
+	}
+	return version, build, filename, nil
+}
+
+func newerUpdate(current updateTarget, version string, build int64) (bool, error) {
+	order, err := compareStableVersions(version, current.Version)
+	if err != nil {
+		return false, err
+	}
+	return order > 0 || (order == 0 && current.Channel != "stable" &&
+		current.BuildNumber > 0 && build > current.BuildNumber), nil
+}
+
+func queryWindowsRelease(ctx context.Context, client *http.Client, current updateTarget) (*officialUpdate, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	body, err := readUpdateResource(ctx, client, updateReleaseAPI, 1<<20)
+	tag := rollingTag(current.Channel)
+	endpoint := updateReleaseAPI
+	if tag != "" {
+		endpoint = updateReleases + "tags/" + tag
+	} else if current.Channel != "stable" {
+		return nil, errors.New("此版本没有在线更新渠道。")
+	}
+	body, err := readUpdateResource(ctx, client, endpoint, 1<<20)
 	if err != nil {
 		return nil, err
 	}
 	var release windowsRelease
-	if err := json.Unmarshal(body, &release); err != nil {
+	if err := json.Unmarshal(body, &release); err != nil || release.Draft {
 		return nil, errors.New("GitHub 返回的版本信息无效")
 	}
-	version, tagged := strings.CutPrefix(release.Tag, "v")
-	if !tagged || release.Draft || release.Prerelease {
-		return nil, errors.New("GitHub 返回的版本不是正式版")
+	var version, filename string
+	var build int64
+	if tag != "" {
+		if !release.Prerelease || release.Tag != tag {
+			return nil, errors.New("GitHub 返回的滚动渠道不匹配")
+		}
+		version, build, filename, err = rollingAsset(release, current.Package)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		var tagged bool
+		version, tagged = strings.CutPrefix(release.Tag, "v")
+		if !tagged || release.Prerelease {
+			return nil, errors.New("GitHub 返回的版本不是正式版")
+		}
+		filename = updateZIPName(version)
 	}
-	cmp, err := compareStableVersions(version, currentVersion)
-	if err != nil || cmp <= 0 {
+	newer, err := newerUpdate(current, version, build)
+	if err != nil || !newer {
 		return nil, err
 	}
-	filename := updateZIPName(version)
+	address := updateAssetBase + release.Tag + "/" + filename
 	var zipAsset, checksumAsset *windowsReleaseAsset
 	for i := range release.Assets {
 		asset := &release.Assets[i]
@@ -146,7 +215,7 @@ func queryWindowsRelease(ctx context.Context, client *http.Client, currentVersio
 		if checksumAsset == nil || checksumAsset.Size <= 0 || checksumAsset.Size > 1024 {
 			return nil, errors.New("更新包缺少 SHA-256 校验信息")
 		}
-		sidecar, err := readUpdateResource(ctx, client, updateAssetURL(version)+".sha256", 1024)
+		sidecar, err := readUpdateResource(ctx, client, address+".sha256", 1024)
 		if err != nil {
 			return nil, err
 		}
@@ -160,15 +229,11 @@ func queryWindowsRelease(ctx context.Context, client *http.Client, currentVersio
 	if err != nil || len(raw) != sha256.Size {
 		return nil, errors.New("更新包的 SHA-256 值无效")
 	}
-	return &officialUpdate{Version: version, Size: zipAsset.Size, SHA256: strings.ToLower(digest)}, nil
+	return &officialUpdate{Version: version, BuildNumber: build, URL: address, Size: zipAsset.Size, SHA256: strings.ToLower(digest)}, nil
 }
 
 func updateZIPName(version string) string {
 	return "OCLR-Windows-x64-v" + version + ".zip"
-}
-
-func updateAssetURL(version string) string {
-	return updateAssetBase + "v" + version + "/" + updateZIPName(version)
 }
 
 func openUpdateResource(ctx context.Context, client *http.Client, address string) (*http.Response, error) {
@@ -177,7 +242,7 @@ func openUpdateResource(ctx context.Context, client *http.Client, address string
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "OCLR-stream-overlay-updater")
-	if address == updateReleaseAPI {
+	if strings.HasPrefix(address, updateReleases) {
 		req.Header.Set("Accept", "application/vnd.github+json")
 	}
 	resp, err := client.Do(req)
@@ -230,7 +295,7 @@ func downloadOfficialUpdate(ctx context.Context, update *officialUpdate, directo
 }
 
 func fetchWindowsUpdate(ctx context.Context, client *http.Client, update *officialUpdate, directory string, progress func(received, total int64)) (string, error) {
-	resp, err := openUpdateResource(ctx, client, updateAssetURL(update.Version))
+	resp, err := openUpdateResource(ctx, client, update.URL)
 	if err != nil {
 		return "", err
 	}

@@ -10,7 +10,7 @@ Windows 便携包内含比赛皮肤 `User.osk`。在「服务 → 比赛工具 �
 
 ## 开播
 
-1. 从 [GitHub Releases](https://github.com/OCLR-dev/OCLR-stream-overlay/releases) 下载 `OCLR-Windows-x64-v<版本>.zip`，完整解压后双击 `OCLR Stream.exe` 启动桌面控制台。安装、接线与更新见 [Windows 直播员手册](docs/windows-portable.md)。
+1. 从 [GitHub Releases](https://github.com/OCLR-dev/OCLR-stream-overlay/releases) 下载 `OCLR-Windows-x64-v<版本>.zip`，完整解压后双击 `OCLR Stream.exe` 启动桌面控制台。安装、接线与更新见 [Windows 直播员手册](docs/windows-portable.md)。 需要跟随主线构建可选择[主版预览版](https://github.com/OCLR-dev/OCLR-stream-overlay/releases/tag/rolling-preview)，之后在「关于」点击「检查更新」。
 2. 在「比赛配置 → 本场资料」登录 OCLR，预览指派场次并点击「使用所选直播任务」，核对对阵双方、赛制、图池与完整队伍名单。任务会自动导入队伍标识、可用队旗及公开注册名单。等待页、Roll 与图池展示全部成员；Playing 保留游戏捕获、比分和谱面卡片，不额外显示玩家信息。队旗在正方形框内按原比例完整展示。见 [直播任务与表演赛](docs/streaming-api.md)。
 3. 在「游戏数据」确认 tosu 与房间连接，在「OBS」配置比赛场景与弹幕源，并在 OBS 节目画面（Program）与混音器中核对游戏捕获、弹幕和声音。Windows 比赛预设默认启用应用音频源，匹配到唯一的 osu!tourney Client 0 后自动收音。连接 OBS 后，控制台右侧实时显示节目画面、推流与录制状态，并在切至休息场景时提供返场按钮；未连接时显示「Overlay 预览」。
 
