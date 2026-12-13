@@ -67,6 +67,20 @@ export class RoomAutomation {
     }
   }
 
+  scoringContext(state, frame) {
+    const run = this.activeRun;
+    if (!run?.awardedResultId || frame?.tourney?.ipcState !== 4 || frame.beatmap?.id !== run.mapId) return { state };
+    const awarded = state.mapResults.find(result => result.id === run.awardedResultId);
+    if (awarded?.source !== 'tosu') return { state };
+
+    // During Ranking the operator can already prepare the next Pick and EX.
+    // Let poolEntryForFrame resolve the run's entryId even for a shared beatmap.
+    return {
+      state: { ...state, activePick: null, ex: { ...state.ex, team: run.fixedEx ? awarded.exTeam : null } },
+      awarded,
+    };
+  }
+
   onManualExChange(nextExTeam) {
     if (nextExTeam === null) {
       this.preserveExOnRoomReturn = false;
@@ -375,18 +389,18 @@ export class RoomAutomation {
 
     // Pipeline 4: Auto Result Awarding & post-award late score-change auto-retraction.
     if (ipc === 4 && this.activeRun && this.activeRun.mapId === mapId) {
-      const calculation = competitionScore(state, frame, exScoreEvidence, undefined, this.activeRun.exMode, this.activeRun.id, this.activeRun.entryId);
+      const { state: scoringState, awarded } = this.scoringContext(state, frame);
+      const calculation = competitionScore(scoringState, frame, exScoreEvidence, undefined, this.activeRun.exMode, this.activeRun.id, this.activeRun.entryId);
       const fixedEx = calculation.rule === 'ex-slots';
       const totals = calculation.totalScore;
       const clients = (room.players || []).filter(p => p.osuId > 0);
 
       if (this.activeRun.awardedResultId) {
-        const awarded = state.mapResults.find(r => r.id === this.activeRun.awardedResultId);
-        if (awarded && awarded.source === 'tosu') {
+        if (awarded && fixedEx === this.activeRun.fixedEx) {
           const confirmed = this.activeRun.confirmedPlayers;
           const activePlayers = this.activeRun.fixedEx ? calculation.players : clients;
           const sameClients = Boolean(confirmed?.scores &&
-            activePlayers.length === confirmed.scores.size &&
+            activePlayers?.length === confirmed.scores.size &&
             activePlayers.every(p => confirmed.scores.has(`${p.side}:${p.osuId}`)));
           const scoreOf = p => (this.activeRun.fixedEx ? p.rawScore : p.score);
           const changedClientScore = sameClients && activePlayers.some(p =>
