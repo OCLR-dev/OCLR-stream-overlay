@@ -13,7 +13,9 @@ function remember(cache, key, value, limit = 240) {
 function matchingLive(snapshot, id) {
   const { live, tosu } = snapshot;
   const data = tosu.data;
-  return live.sources?.tosu !== 'simulated' && tosu.status === 'live' && data?.beatmap.id === id ? data.beatmap : null;
+  return live.sources?.tosu !== 'simulated' && tosu.status === 'live' && (typeof id === 'string'
+    ? !(data?.beatmap.id > 0) && data?.beatmap.checksum?.toLowerCase() === id
+    : data?.beatmap.id === id) ? data.beatmap : null;
 }
 
 export function createArtworkHandler(config, fetchImpl, store, showcase = null, beatmaps = null) {
@@ -43,13 +45,15 @@ export function createArtworkHandler(config, fetchImpl, store, showcase = null, 
   const backgrounds = new Map(); const pending = new Map();
   return async (req, res, url) => {
     if (!url.pathname.startsWith('/api/beatmaps/')) return false;
-    const match = url.pathname.match(/^\/api\/beatmaps\/([1-9]\d*)\/(cover|list|fullsize|background|local-background|metadata)(?:\/(NM|HD|HR|DT))?$/);
-    const id = Number(match?.[1]);
+    const match = url.pathname.match(/^\/api\/beatmaps\/([1-9]\d*|local-[a-f0-9]{32})\/(cover|list|fullsize|background|local-background|metadata)(?:\/(NM|HD|HR|DT))?$/);
+    const checksum = match?.[1].startsWith('local-') ? match[1].slice(6) : null;
+    const id = checksum || Number(match?.[1]);
     const current = snapshot();
     const entry = current?.session.pool.find(item => item.beatmapId === id);
     const fail = status => { res.writeHead(status, { 'Cache-Control': 'no-store' }); res.end(); return true; };
     if (req.method !== 'GET') return fail(405);
-    if (!match || url.search || !positiveId(id)) return fail(404);
+    if (!match || url.search || (!checksum && !positiveId(id))) return fail(404);
+    if (checksum && (match[2] !== 'local-background' || showcase?.snapshot().currentMap?.checksum !== checksum)) return fail(404);
     if (!current) return fail(404);
     const liveMap = matchingLive(current, id);
     const localOnly = match[2] === 'local-background';
@@ -66,6 +70,7 @@ export function createArtworkHandler(config, fetchImpl, store, showcase = null, 
     }
     const wsUrl = config.wsUrl;
     const tosuUrl = liveBackground && liveMap ? tosuFileUrl(wsUrl, '/files/beatmap/background') : null;
+    if (checksum && tosuUrl && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(tosuUrl).hostname)) return fail(404);
     if (tosuUrl) {
       const backgroundKey = map => JSON.stringify([tosuUrl, id, map.checksum, map.setId]);
       const key = backgroundKey(liveMap);

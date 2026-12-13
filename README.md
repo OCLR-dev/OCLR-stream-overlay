@@ -43,7 +43,7 @@ Player Name,67890,t2
 ## 比赛与图池演示
 
 - **正赛**：支持从到场、Roll 和 BP 完整跟进，也支持中途接入正在 Playing 的房间。导播在顶栏校正系列比分，在「图池 BP」管理禁选，在「逐图战报」修正赛果。切换工作区标签不改变观众画面。Playing 与 Ranking 共用捕获布局。[现场操作与中途加入](docs/main-operator-contract.md)
-- **Showcase**：在「服务 → 比赛工具 → osu!Stable」选择独立安装的普通客户端，用于播放回放（`.osr`）。创建 OBS Showcase 场景时会建立居中并锁定的游戏捕获，以及预设启用的 osu!Stable 应用程序音频。图池可手动录入、复制控制台已加载图池，或从网站授权导入；导入时用图池标题填写「当前 Stage」。在演示图池核对回放清单；开启自动过场后，待状态显示「遮挡已确认」再点「播放下一张」。[授权导入](docs/streaming-api.md#从网站导入-showcase-图池) · [OBS 过场操作](docs/windows-portable.md#showcase-回放过场)
+- **Showcase**：在「服务 → 比赛工具 → osu!Stable」选择独立安装的普通客户端，用于播放回放（`.osr`）。无 BID 的谱面可在「演示现场 → 添加本地谱面」选择 `.osu` 和 `.osr`，按指定位置插入清单，重启后保留。创建 OBS Showcase 场景时会建立居中并锁定的游戏捕获，以及预设启用的 osu!Stable 应用程序音频。图池可手动录入、复制控制台已加载图池，或从网站授权导入；导入时用图池标题填写「当前 Stage」。在演示图池核对回放清单；开启自动过场后，待状态显示「遮挡已确认」再点「播放下一张」。[授权导入](docs/streaming-api.md#从网站导入-showcase-图池) · [OBS 过场操作](docs/windows-portable.md#showcase-回放过场)
 
 ## 本地开发
 

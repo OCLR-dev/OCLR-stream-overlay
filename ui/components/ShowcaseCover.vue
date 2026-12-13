@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import type { PoolEntry } from '../session';
+import type { DisplayMap } from '../mapInfo';
 import { modColorStyle } from '../modColors';
 import {
   COVER_BAND_COUNT, COVER_BAND_FIRST, COVER_BAND_PITCH, COVER_BAND_WIDTH, COVER_TIMING,
@@ -17,10 +17,10 @@ const props = withDefaults(defineProps<{
   covered: boolean;
   // Hard cut: the next rep may already be on screen, so no entry animation.
   instant?: boolean;
-  next: PoolEntry | null;
+  next: DisplayMap | null;
   currentId?: string | null;
   artworkUrl?: string | null;
-  pool: PoolEntry[];
+  pool: DisplayMap[];
   shown: readonly string[];
   stageLabel?: string;
   reduced?: boolean;

@@ -45,6 +45,47 @@ const slotLabel = (id: string | null | undefined) => props.snapshot?.pool.find(s
 const slotEntry = (id: string | null | undefined) => props.snapshot?.pool.find(slot => slot.id === id) || null;
 
 const pool = computed(() => props.snapshot?.pool || []);
+const localDialog = ref<HTMLDialogElement>();
+const localLabel = ref('');
+const localPosition = ref(0);
+const hasLocal = computed(() => replays.value?.rows.some(row => row.options.some(option => option.local)));
+
+const removeDialog = ref<HTMLDialogElement>();
+const removing = ref('');
+function removeLocal(slotId: string) {
+  removing.value = slotId;
+  removeDialog.value?.showModal();
+}
+
+function openLocal() {
+  localDialog.value?.querySelectorAll<HTMLInputElement>('input[type=file]').forEach(field => { field.value = ''; });
+  localLabel.value = '';
+  localPosition.value = pool.value.length;
+  replayError.value = '';
+  localDialog.value?.showModal();
+}
+
+async function addLocal(event: Event) {
+  const form = event.currentTarget as HTMLFormElement;
+  const data = new FormData(form);
+  data.set('label', localLabel.value.trim().toUpperCase());
+  await replayCommand('add-map', {}, data);
+  if (replayError.value) return;
+  localDialog.value?.close();
+  queueTab.value = 'all';
+  modFilter.value = 'ALL';
+  showToast('已添加本地谱面和回放');
+}
+
+let checkedToken: string | undefined;
+watch([replays, replayLocked], ([state, locked]) => {
+  if (!state || locked || !hasLocal.value || checkedToken === state.poolToken) return;
+  checkedToken = state.poolToken;
+  if (state.rows.some(row => row.localIssue === undefined && row.options.some(option => option.local))) {
+    void replayCommand('check-local');
+  }
+});
+
 const shownSet = computed(() => new Set(props.snapshot?.transition?.shown || []));
 const shownCount = computed(() => pool.value.filter(map => shownSet.value.has(map.id)).length);
 const missingCount = computed(() => pool.value.filter(map => !rows.value.get(map.id)?.options.length).length);
@@ -488,6 +529,7 @@ onUnmounted(() => {
                 placeholder="NM1 谱面ID&#10;HD1 https://osu.ppy.sh/beatmaps/具体难度ID"
                 aria-describedby="showcase-pool-feedback" :aria-invalid="dirty && !!error" @input="editPool" @blur="syncPool"></textarea>
             </label>
+            <p class="operator-hint">添加无 BID 的谱面，请到「演示现场」点「＋ 添加本地谱面」。</p>
             <p id="showcase-pool-feedback" class="operator-hint" role="status">
               {{ busy && dirty ? '正在同步图池…' : error && dirty ? '列表未应用，请修改上方提示的行' : poolFeedback || (pool.length ? `已录入 ${pool.length} 张谱面` : '列表自动同步，无需逐张切换 Slot') }}
             </p>
@@ -583,7 +625,10 @@ onUnmounted(() => {
                   缺回放 <span class="ws-tab-count">{{ missingCount }}</span>
                 </button>
               </div>
-              <span class="ws-tab-note">核对每个 Slot 的回放，缺件可直接拖入 .osr</span>
+              <div class="operator-inline">
+                <button v-if="hasLocal" type="button" class="btn-xs" :disabled="replayLocked" @click="replayCommand('check-local')">检查本地文件</button>
+                <button type="button" class="btn-xs" :disabled="replayLocked" @click="openLocal">＋ 添加本地谱面</button>
+              </div>
             </div>
 
             <div class="ws-body">
@@ -618,6 +663,10 @@ onUnmounted(() => {
                       <small class="slot-diff">{{ map.difficulty || `#${map.beatmapId}` }}</small>
                     </div>
                     <div class="slot-badges">
+                      <span v-if="map.checksum" class="mini-tag" :class="rows.get(map.id)?.localIssue === '' ? 'shown' : 'cached'">
+                        {{ rows.get(map.id)?.localIssue === '' ? '本地 · 已就绪' : '本地谱面' }}
+                      </span>
+                      <span v-if="rows.get(map.id)?.localIssue" class="mini-tag cache-err local-issue">{{ rows.get(map.id)?.localIssue }}</span>
                       <span v-if="replays?.playback.slotId === map.id && ['loading', 'waiting', 'playing'].includes(replays.playback.phase)" class="mini-tag playing">
                         {{ replays.playback.phase === 'playing' ? '播出中' : '准备中' }}
                       </span>
@@ -647,6 +696,8 @@ onUnmounted(() => {
                       :aria-label="`将 ${map.label} 设为下一张`" @click="setNextSlot(map.id, map.label)">设为下一张</button>
                     <button type="button" class="btn-xs" :disabled="replayLocked" :aria-label="`为 ${map.label} 选择本地回放`" @click="chooseFile">选文件</button>
                     <input type="file" accept=".osr" hidden @change="inputReplay($event, map.id)">
+                    <button v-if="map.checksum" type="button" class="btn-xs" :disabled="replayLocked" :aria-label="`移除 ${map.label}`"
+                      @click="removeLocal(map.id)">移除</button>
                   </div>
                 </li>
                 <li v-if="!filteredPool.length" class="showcase-queue-empty">当前筛选条件下没有谱面。</li>
@@ -659,6 +710,7 @@ onUnmounted(() => {
             <p class="muted-text">从 OCLR 网站导入、复制控制台已加载图池，或手工粘贴每行「Slot 谱面ID」即可开始演示。</p>
             <div class="operator-inline">
               <button type="button" class="btn-primary" @click="openSetup('pool')">前往配置图池 →</button>
+              <button type="button" :disabled="replayLocked" @click="openLocal">＋ 添加本地谱面</button>
               <button v-if="snapshot?.loadedPoolCount" type="button" :disabled="busy || connection !== 'synced'" @click="copyLoadedPool">
                 复制控制台已加载图池（{{ snapshot.loadedPoolCount }} 张）
               </button>
@@ -751,6 +803,39 @@ onUnmounted(() => {
         </section>
       </aside>
     </div>
+
+    <dialog ref="removeDialog" class="operator-initialize-dialog" aria-labelledby="remove-heading">
+      <form method="dialog">
+        <h2 id="remove-heading">移除本地谱面 {{ removing }}</h2>
+        <p>从播放列表移除该谱面并删除回放副本，原文件会保留。</p>
+        <div class="operator-inline">
+          <button autofocus>取消</button>
+          <button :disabled="replayLocked" @click="replayCommand('remove-map', { slotId: removing })">确认移除</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog ref="localDialog" class="operator-initialize-dialog showcase-local-dialog" aria-labelledby="local-heading">
+      <form @submit.prevent="addLocal">
+        <h2 id="local-heading">添加本地谱面</h2>
+        <p>先将谱面安装到普通 osu!Stable。选择同一难度的谱面和回放，保存前会核对 MD5。</p>
+        <div class="local-placement">
+          <label>Slot<input v-model="localLabel" required maxlength="24" placeholder="例如 TB" autofocus></label>
+          <label>播放位置<select v-model="localPosition" name="position">
+            <option v-for="(map, index) in pool" :key="map.id" :value="index">在 {{ map.label }} 之前</option>
+            <option :value="pool.length">列表末尾</option>
+          </select></label>
+        </div>
+        <label>谱面文件 · .osu<input name="map" type="file" accept=".osu" required></label>
+        <label>对应回放 · .osr<input name="replay" type="file" accept=".osr" required></label>
+        <p v-if="replayError" class="local-error" role="alert">{{ replayError }}</p>
+        <p v-else>{{ snapshot?.persistence === 'ready' ? '清单和回放副本仅保存在本机，重启后可以继续使用。' : '当前为临时会话，退出服务后清单不会保留。' }}</p>
+        <div class="operator-inline">
+          <button type="button" @click="localDialog?.close()">取消</button>
+          <button type="submit" class="btn-primary" :disabled="replayLocked">{{ replayBusy ? '正在核对…' : '加入播放列表' }}</button>
+        </div>
+      </form>
+    </dialog>
 
     <!-- Zoom Preview Dialog -->
     <dialog ref="zoomDialog" class="preview-zoom-dialog" aria-label="Showcase 画面放大预览" @close="zoomOpen = false">

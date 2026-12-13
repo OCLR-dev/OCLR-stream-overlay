@@ -18,7 +18,8 @@ const source = computed<MapInfoSource>(() => {
     emptyTitle: '等待客户端谱面',
     currentMap,
     metadataEnabled: !!state?.matchedId && !state.websitePool,
-    artworkUrl: websiteArtwork !== undefined && currentMap ? `/api/beatmaps/${currentMap.beatmapId}/local-background` : websiteArtwork,
+    artworkUrl: currentMap?.checksum ? `/api/beatmaps/local-${currentMap.checksum}/local-background`
+      : websiteArtwork !== undefined && currentMap ? `/api/beatmaps/${currentMap.beatmapId}/local-background` : websiteArtwork,
     artworkFallbackUrl: websiteArtwork,
     parameterMode: 'tosu',
     mapParameters: state?.mapParameters || null,

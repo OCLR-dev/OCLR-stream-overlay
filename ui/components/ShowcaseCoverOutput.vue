@@ -15,7 +15,7 @@ const covered = computed(() => connection.value !== 'synced' || snapshot.value?.
 const metadata = ref<TestMapMetadata | null>(null);
 const nextMap = computed(() => {
   const s = snapshot.value;
-  return connection.value === 'synced' && s?.matchedId && s.currentMap && String(s.currentMap.beatmapId) !== s.transition?.lastMap ? s.currentMap : null;
+  return connection.value === 'synced' && s?.matchedId && s.currentMap && (s.currentMap.checksum || String(s.currentMap.beatmapId)) !== s.transition?.lastMap ? s.currentMap : null;
 });
 watch([() => nextMap.value?.beatmapId, () => !!snapshot.value?.websitePool], ([id, website], _, cleanup) => {
   metadata.value = null;
@@ -35,7 +35,8 @@ const next = computed(() => nextMap.value ? { ...nextMap.value,
   title: nextMap.value.title || metadata.value?.title || '',
   artist: nextMap.value.artist || metadata.value?.artist || '',
   difficulty: nextMap.value.difficulty || metadata.value?.difficulty || '' } : null);
-const artwork = computed(() => !next.value ? null : snapshot.value?.websiteArtwork !== undefined
+const artwork = computed(() => !next.value ? null : next.value.checksum
+  ? `/api/beatmaps/local-${next.value.checksum}/local-background` : snapshot.value?.websiteArtwork !== undefined
   ? snapshot.value.websiteArtwork : `/api/beatmaps/${next.value.beatmapId}/background`);
 onMounted(() => { document.title = 'OCLR · Showcase 过场'; document.body.classList.add('is-showcase-cover'); });
 onUnmounted(() => document.body.classList.remove('is-showcase-cover'));
