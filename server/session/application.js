@@ -268,7 +268,8 @@ export class SessionApplication {
       const runIdBefore = automation.activeRun?.id ?? null;
       const runModeBefore = automation.activeRun?.exMode ?? null;
       const runEntryBefore = automation.activeRun?.entryId ?? null;
-      const exScoreEvidence = observeExScores(this.exScoreEvidence, this.state, frame, now, runIdBefore, runModeBefore, runEntryBefore);
+      const { state: scoringState } = automation.scoringContext(this.state, frame);
+      const exScoreEvidence = observeExScores(this.exScoreEvidence, scoringState, frame, now, runIdBefore, runModeBefore, runEntryBefore);
       const result = automation.ingest(this.state, frame, now, exScoreEvidence);
 
       if (exScoreEvidence && !exScoreEvidence.runId && automation.activeRun?.id) {

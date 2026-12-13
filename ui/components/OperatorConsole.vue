@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { matchFormat } from '../matchFormat';
-import { useSession, type PoolEntry } from '../session';
+import { useSession, type MapResult, type PoolEntry } from '../session';
 import { exhibitionFormat, sceneLabels, normalizeScene, stages, type Scene, type Team } from '../model';
 import { formatScoreMargin, resolveSceneDisplayCommand } from '../victoryDisplay';
 import { inDesktopLauncher } from '../desktopHost';
@@ -332,13 +332,18 @@ function isRoomOrActiveCard(m: PoolEntry) {
   return currentMapEntry.value?.id === m.id || s.value?.activePick?.entryId === m.id;
 }
 
-async function clearCardCompletely(entryId: string) {
+async function clearCardCompletely(entryId: string, confirmed = false) {
   const state = s.value;
   if (!state || disabled.value) return;
   const hasMark = (['a', 'b'] as const).some(t => state.bans[t].includes(entryId)) ||
     Object.hasOwn(state.picks, entryId) ||
     state.activePick?.entryId === entryId;
   const result = [...state.mapResults].reverse().find(r => r.entryId === entryId);
+  if (result && !confirmed) {
+    requestConfirmation('清除全部状态', `将清除「${resultSummaryLabel(result)}」的禁选和战报，退回已计入的比分和 EX。`,
+      () => clearCardCompletely(entryId, true));
+    return;
+  }
   if (hasMark) {
     const ok = await run('apply-pool-action', { entryId, action: 'clear' });
     if (!ok) return;
@@ -399,10 +404,20 @@ async function toggleBanSlot(team: Team, slot: 0 | 1) {
 }
 
 // Quick record win (from live bar or card popover)
-async function quickRecordWin(winner: Team | null, explicitEntryId?: string) {
+function quickRecordWin(winner: Team | null, explicitEntryId?: string) {
   if (disabled.value || !s.value) return;
   cardPopover.value = null;
   const chosen = explicitEntryId ? entry(explicitEntryId) || null : liveDisplayEntry.value;
+  if (liveIpc.value === 3) {
+    const result = winner ? `${names.value[winner]} 获胜` : '平局';
+    requestConfirmation('提前记录赛果', `当前房间仍在 Playing 进行中，确定提前记录「${chosen?.label || liveLabel.value}」${result}吗？`,
+      () => recordWin(winner, chosen));
+    return;
+  }
+  return recordWin(winner, chosen);
+}
+
+async function recordWin(winner: Team | null, chosen: PoolEntry | null) {
   const scores = roomScores.value;
   const completeLiveScores = scores &&
     Number.isSafeInteger(scores.left) && scores.left! >= 0 &&
@@ -756,6 +771,41 @@ async function drainSettings() {
 }
 watch([busy, connection], () => { void drainSettings(); });
 
+const actionDialog = ref<HTMLDialogElement>();
+const pendingAction = ref<{ label: string; message: string; execute: () => Promise<unknown> }>();
+
+async function requestConfirmation(label: string, message: string, execute: () => Promise<unknown>) {
+  pendingAction.value = { label, message, execute };
+  await nextTick();
+  if (pendingAction.value) actionDialog.value?.showModal();
+}
+
+function confirmAction() {
+  const action = pendingAction.value;
+  dismissAction();
+  if (action && !disabled.value) void action.execute();
+}
+
+function dismissAction() {
+  actionDialog.value?.close();
+  pendingAction.value = undefined;
+}
+
+// A new automatic result can change the target of replay-last-map while the dialog is open.
+watch([page, diagnostics, () => s.value?.id, () => s.value?.version, liveIpc, () => liveMap.value?.id], dismissAction);
+
+function forceWinner(team: Team) {
+  requestConfirmation('直接判胜', `将直接判「${names.value[team]}」获胜，并立即将观众画面切换到 Winner。误操作可撤销。`,
+    () => run('winner', { team, force: true }));
+}
+
+function removeResult(result: MapResult, replay = false) {
+  const label = replay ? '重赛本图' : '删除战报';
+  const effect = replay ? '撤回战报并恢复本图准备状态' : '删除该局战报';
+  requestConfirmation(label, `「${resultSummaryLabel(result)}」将${effect}，退回已计入的比分和 EX。`,
+    () => replay ? run('replay-last-map') : run('delete-map-result', { id: result.id }));
+}
+
 // Dialogs (startup, initialize, clear records)
 const startupDialog = ref<HTMLDialogElement>();
 const startupChoice = computed(() => snapshot.value?.startupChoice);
@@ -865,6 +915,7 @@ const onKey = (event: KeyboardEvent) => {
     pausePicker.value = null;
     return;
   }
+  if (page.value !== 'live' || diagnostics.value || cardPopover.value || pausePicker.value || event.shiftKey || event.repeat) return;
   if (event.isComposing || document.querySelector('dialog[open], [role="listbox"]') || event.ctrlKey || event.metaKey || !event.altKey || event.defaultPrevented || disabled.value) return;
   const element = event.target as HTMLElement;
   if (element?.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(element?.tagName || '')) return;
@@ -1183,9 +1234,9 @@ onUnmounted(() => {
                   <button type="button" class="btn-xs" :disabled="disabled" @click="run('update-map-result', { id: latestResult.id, winner: 'b' })">改蓝胜</button>
                 </template>
                 <button v-if="latestResult.winner && drawAllowed" type="button" class="btn-xs" :disabled="disabled" @click="run('update-map-result', { id: latestResult.id, winner: null })">改平局</button>
-                <button type="button" class="btn-xs btn-replay" :disabled="disabled" @click="run('replay-last-map')">重赛本图</button>
+                <button type="button" class="btn-xs btn-replay" :disabled="disabled" @click="removeResult(latestResult, true)">重赛本图</button>
                 <span class="action-divider" aria-hidden="true"></span>
-                <button type="button" class="btn-xs btn-danger-ghost" :disabled="disabled" title="删除本局战报并退回对应 1 分与 EX" @click="run('delete-map-result', { id: latestResult.id })">删除本局战报</button>
+                <button type="button" class="btn-xs btn-danger-ghost" :disabled="disabled" title="删除本局战报并退回对应 1 分与 EX" @click="removeResult(latestResult)">删除本局战报</button>
               </div>
             </div>
           </section>
@@ -1292,12 +1343,12 @@ onUnmounted(() => {
                         cardStatus(m.id).kind === 'banned' ? `banned banned-${cardStatus(m.id).team}` : '',
                         cardStatus(m.id).kind === 'won' ? `won ${cardStatus(m.id).team ? `won-${cardStatus(m.id).team}` : ''}` : '',
                         isRoomOrActiveCard(m) ? 'active-room' : '',
-                      ]" role="button" tabindex="0" :aria-label="`${m.label} ${m.title || ''}${cardStatus(m.id).kind === 'banned' ? (cardStatus(m.id).team === 'a' ? '，红队已 Ban' : '，蓝队已 Ban') : ''}`" :title="`${m.label} · ${m.title}${m.difficulty ? ` [${m.difficulty}]` : ''}${cardStatus(m.id).kind === 'banned' ? (cardStatus(m.id).team === 'a' ? '（红队 Ban）' : '（蓝队 Ban）') : ''}`" @click="clickPoolCard(m)" @keydown.enter.prevent="clickPoolCard(m)" @contextmenu="openCardMenu($event, m.id)">
+                      ]" role="button" tabindex="0" :aria-label="`${m.label} ${m.title || ''}${cardStatus(m.id).kind === 'banned' ? (cardStatus(m.id).team === 'a' ? '，红队已 Ban' : '，蓝队已 Ban') : ''}`" :title="`${m.label} · ${m.title}${m.difficulty ? ` [${m.difficulty}]` : ''}${cardStatus(m.id).kind === 'banned' ? (cardStatus(m.id).team === 'a' ? '（红队 Ban）' : '（蓝队 Ban）') : ''}`" @click="clickPoolCard(m)" :aria-disabled="disabled || undefined" @keydown.self.enter.prevent="clickPoolCard(m)" @keydown.self.space.prevent="clickPoolCard(m)" @contextmenu="openCardMenu($event, m.id)">
                         <span class="slot" :style="modColorStyle(m.mod)">{{ m.label }}</span>
                         <span class="title">{{ m.title || `谱面 ${m.beatmapId}` }}</span>
                         <div class="card-right">
                           <span v-if="cardStatus(m.id).chip" class="state-chip">{{ cardStatus(m.id).chip }}</span>
-                          <button type="button" class="card-more" :aria-label="`${m.label} 更多操作`" title="更多操作" @click="openCardMenu($event, m.id)">···</button>
+                          <button type="button" class="card-more" :aria-label="`${m.label} 更多操作`" title="更多操作" :disabled="disabled" @click.stop="openCardMenu($event, m.id)" @keydown.enter.stop @keydown.space.stop>···</button>
                         </div>
                       </div>
                     </div>
@@ -1396,7 +1447,7 @@ onUnmounted(() => {
                         <button type="button" :class="{ 'on-b': r.winner === 'b' }" :disabled="disabled" @click="run('update-map-result', { id: r.id, winner: 'b' })">蓝胜</button>
                         <button v-if="drawAllowed" type="button" :class="{ 'on-draw': r.winner === null }" :disabled="disabled" @click="run('update-map-result', { id: r.id, winner: null })">平局</button>
                       </div>
-                      <button type="button" class="btn-xs btn-danger-ghost" :disabled="disabled" title="删除战报并退回对应 1 分与 EX" @click="run('delete-map-result', { id: r.id })">删除本局战报</button>
+                      <button type="button" class="btn-xs btn-danger-ghost" :disabled="disabled" title="删除战报并退回对应 1 分与 EX" @click="removeResult(r)">删除本局战报</button>
                     </div>
                   </template>
                   <div v-else class="recap-empty">尚无逐图战报，打完一图后自动记录，或点上方「记红胜 / 记蓝胜」。</div>
@@ -1405,8 +1456,8 @@ onUnmounted(() => {
                 <div class="recap-footer">
                   <span class="muted-sub">弃赛 / 特殊情况提前结束：</span>
                   <div class="context-group">
-                    <button type="button" class="btn-xs" :disabled="disabled" @click="run('winner', { team: 'a', force: true })">直接判红方 Winner</button>
-                    <button type="button" class="btn-xs" :disabled="disabled" @click="run('winner', { team: 'b', force: true })">直接判蓝方 Winner</button>
+                    <button type="button" class="btn-xs" :disabled="disabled" @click="forceWinner('a')">直接判红方 Winner</button>
+                    <button type="button" class="btn-xs" :disabled="disabled" @click="forceWinner('b')">直接判蓝方 Winner</button>
                   </div>
                 </div>
 
@@ -1554,6 +1605,17 @@ onUnmounted(() => {
     <div class="toast" :class="{ show: feedbackVisible && !!feedback, undo: feedbackKind === 'undo' }" role="status" aria-live="polite">{{ feedback }}</div>
 
     <!-- Dialogs -->
+    <dialog ref="actionDialog" class="operator-initialize-dialog" aria-labelledby="action-title" aria-describedby="action-description" @cancel.prevent="dismissAction">
+      <form v-if="pendingAction" @submit.prevent="confirmAction">
+        <h2 id="action-title">确认{{ pendingAction.label }}？</h2>
+        <p id="action-description">{{ pendingAction.message }}</p>
+        <div class="operator-initialize-actions">
+          <button type="button" autofocus @click="dismissAction">取消</button>
+          <button type="submit" class="operator-reset" :disabled="disabled">确认{{ pendingAction.label }}</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog ref="startupDialog" class="operator-initialize-dialog desk-startup" aria-labelledby="startup-title" @cancel.prevent>
       <h2 id="startup-title">继续上次的比赛？</h2>
       <p>上次保存的对阵</p>

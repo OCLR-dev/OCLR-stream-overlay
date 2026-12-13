@@ -68,7 +68,7 @@ export class SessionStore extends SessionApplication {
         canUndo: undo.length > 0,
       },
       live: scoringLive(
-        this.state,
+        this.automation.scoringContext(this.state, this.live.tosu.data).state,
         this.live,
         this.exScoreEvidence,
         this.fmPlayingMods,
