@@ -417,3 +417,15 @@ body.is-showcase { background: transparent; }
   .slot-actions { justify-content: flex-end; }
   .showcase-setup-tabs { grid-template-columns: 1fr; }
 }
+
+.showcase-local-dialog label { display: grid; gap: 6px; min-width: 0; font-size: 13px; }
+.showcase-local-dialog input, .showcase-local-dialog select { width: 100%; min-width: 0; }
+.showcase-local-dialog .local-placement { display: grid; grid-template-columns: 1fr 1.5fr; gap: 12px; }
+.showcase-local-dialog .operator-inline { justify-content: flex-end; }
+.showcase-local-dialog .local-error { color: #ffb3c4; }
+.slot-badges .local-issue { white-space: normal; }
+
+@media (max-width: 650px) {
+  .showcase-console .ws-tabs { flex-direction: column-reverse; gap: 5px; }
+  .showcase-console .ws-tab-list button { padding-inline: 9px; }
+}

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { parentPort } from 'node:worker_threads';
 
 // https://github.com/ppy/osu/wiki/Legacy-database-file-structure#osudb
-// Parse in a worker. Only the requested BIDs cross back to the score service.
+// Parse in a worker. Only the requested IDs or checksums cross back to the score service.
 export function indexStableDatabase(bytes) {
   let offset = 0;
   const int = () => {
@@ -55,10 +55,11 @@ export function indexStableDatabase(bytes) {
     offset += 10;
     const folder = string(true);
     offset += 8 + 5 + 4 + 1;
-    if (id <= 0 || !/^[a-f0-9]{32}$/.test(checksum)) continue;
-    const entries = index.get(id) ?? [];
+    if (!/^[a-f0-9]{32}$/.test(checksum)) continue;
+    const key = id > 0 ? id : checksum;
+    const entries = index.get(key) ?? [];
     entries.push({ checksum, folder, filename });
-    index.set(id, entries);
+    index.set(key, entries);
   }
   if (offset + 4 !== bytes.length) throw new Error('INVALID_DB_LENGTH');
   return index;

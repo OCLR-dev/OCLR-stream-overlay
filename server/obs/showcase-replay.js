@@ -1,6 +1,6 @@
 import { hasTourneyClient } from '../../src/tosu.js';
 
-const mapKey = (id, checksum) => Number.isSafeInteger(id) && id > 0 ? String(id) :
+export const mapKey = (id, checksum) => Number.isSafeInteger(id) && id > 0 ? String(id) :
   typeof checksum === 'string' && /^[a-f0-9]{32}$/i.test(checksum) ? checksum.toLowerCase() : null;
 
 export function showcaseTokensUrl(value) {

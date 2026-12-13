@@ -3,6 +3,8 @@ import { dirname, join } from 'node:path';
 import { boundedBody } from './beatmap-metadata.js';
 import { replayLimit } from './showcase-website.js';
 import { cachedReplay, localReplayMetadata, prepareStableReplay, saveCachedReplay, stageReplayFile } from './showcase-replay-files.js';
+import { checkInstallation, checkReplay, localOrder, mapLimit, playlist, readLocalMap, removeReplay,
+  replayPath, saveReplay, verifyReplay } from './showcase-local.js';
 
 const activePhases = ['loading', 'waiting', 'playing'];
 const poolChanged = 'Showcase 图池已更新，请核对当前列表后重试。';
@@ -10,10 +12,12 @@ const websiteChanged = '网站回放清单已变化，请刷新后重试。';
 const invalidatesReplays = error => [401, 403, 404, 409].includes(error.status);
 
 export class ShowcaseReplayList {
-  constructor(store, streaming, prepareReplay = prepareStableReplay) {
+  constructor(store, streaming, prepareReplay = prepareStableReplay, folders = () => null) {
     this.store = store;
     this.streaming = streaming;
     this.prepareReplay = prepareReplay;
+    this.folders = folders;
+    this.issues = new Map();
     this.local = new Map();
     this.remote = new Map();
     this.selected = new Map();
@@ -33,17 +37,34 @@ export class ShowcaseReplayList {
     const source = this.store.state.website;
     const auth = this.streaming.showcaseConnection();
     if (this.token !== token) {
+      const base = JSON.stringify([this.store.state.pool, source]);
+      if (this.base !== base) {
+        this.base = base;
+        for (const replay of this.local.values()) void replay.file.dispose?.();
+        this.local.clear();
+        this.selected.clear();
+        this.clearRemote();
+        this.refreshing = null;
+        this.status = source ? 'unread' : 'local';
+        this.message = '';
+      }
       this.token = token;
-      for (const replay of this.local.values()) void replay.file.dispose();
-      this.local.clear();
-      this.selected.clear();
-      this.clearRemote();
-      this.refreshing = null;
-      this.status = source ? 'unread' : 'local';
-      this.message = '';
+      const pool = playlist(this.store.state);
+      for (const [id, replay] of this.local) {
+        if (pool.some(map => map.id === id)) continue;
+        this.local.delete(id);
+        this.selected.delete(id);
+        void replay.file.dispose?.();
+      }
+      for (const id of this.issues.keys()) if (!this.local.has(id)) this.issues.delete(id);
       this.cursor = this.next = null;
       this.playback = { phase: 'idle', slotId: null, message: '' };
       this.store.obs()?.cancelShowcaseAttempt?.(poolChanged);
+    }
+    for (const { slotId, beatmapId, ...option } of this.store.state.replays || []) {
+      if (this.local.get(slotId)?.option.id === option.id) continue;
+      this.local.set(slotId, { option, file: { path: replayPath(this.store.file, option.id) } });
+      this.selected.set(slotId, option.id);
     }
     if (this.connection !== auth.connection) {
       this.connection = auth.connection;
@@ -82,7 +103,7 @@ export class ShowcaseReplayList {
   }
 
   nextSlot() {
-    const pool = this.store.state.pool;
+    const pool = playlist(this.store.state);
     if (this.next) return this.next;
     if (this.playback.phase === 'failed') return this.playback.slotId;
     return pool[pool.findIndex(slot => slot.id === this.cursor) + 1]?.id ?? null;
@@ -90,12 +111,12 @@ export class ShowcaseReplayList {
 
   snapshot() {
     const source = this.sync();
-    const rows = this.store.state.pool.map(slot => {
+    const rows = playlist(this.store.state).map(slot => {
       const options = this.replayOptions(slot.id);
       const selectedId = this.selectedId(slot.id, options);
       const cached = this.cached.has(selectedId);
       const cacheError = this.cacheFailures.get(selectedId);
-      return { slotId: slot.id, options, selectedId,
+      return { slotId: slot.id, localIssue: this.issues.get(slot.id), options, selectedId,
         ...(cached ? { cached } : cacheError ? { cacheError } : {}) };
     });
     const selectedWebsite = rows.filter(row => this.remote.get(row.slotId)?.some(option => option.id === row.selectedId));
@@ -253,24 +274,64 @@ export class ShowcaseReplayList {
     }
   }
 
-  async attach(input, bytes) {
+  async attach(input, bytes, map, adding = false) {
     const option = { id: randomUUID(), local: true, ...localReplayMetadata(input.filename, bytes) };
-    const file = await stageReplayFile(bytes);
+    verifyReplay(map, option);
+    const file = this.store.file ? await saveReplay(this.store.file, option.id, bytes) : await stageReplayFile(bytes);
     try {
+      if (adding || this.store.file) {
+        await this.store.command({ poolToken: input.poolToken }, null, state => {
+          if (this.closed) throw new Error(poolChanged);
+          const next = { ...state };
+          if (adding) {
+            const pool = [...playlist(state)];
+            if (!Number.isInteger(input.position) || input.position < 0 || input.position > pool.length) throw new Error('请选择播放位置。');
+            pool.splice(input.position, 0, map);
+            next.localMaps = localOrder(pool);
+          }
+          if (this.store.file) {
+            next.replays = (state.replays || []).filter(item => item.slotId !== map.id);
+            next.replays.push({ ...option, slotId: map.id, beatmapId: map.beatmapId });
+          }
+          return next;
+        });
+      }
       this.sync();
-      if (this.closed || input.poolToken !== this.token) throw new Error(poolChanged);
-      if (this.refreshing || activePhases.includes(this.playback.phase)) throw new Error('请等当前回放操作结束后再补文件。');
-      const previous = this.local.get(input.slotId);
-      this.local.set(input.slotId, { option, file });
-      this.selected.set(input.slotId, option.id);
-      if (previous) void previous.file.dispose();
-    } catch (error) { await file.dispose(); throw error; }
+      if (!this.store.file) {
+        if (this.closed || (!adding && input.poolToken !== this.token)) throw new Error(poolChanged);
+        const previous = this.local.get(map.id);
+        this.local.set(map.id, { option, file });
+        this.selected.set(map.id, option.id);
+        if (previous) void previous.file.dispose();
+      }
+    } catch (error) {
+      if (this.store.file) await removeReplay(this.store.file, option.id);
+      else await file.dispose();
+      throw error;
+    }
+    if (map.checksum) {
+      const checked = await checkInstallation([map], this.folders());
+      if (this.local.get(map.id)?.option.id === option.id) this.issues.set(map.id, checked.get(map.id));
+    } else this.issues.set(map.id, '');
+  }
+
+  async checkLocal() {
+    const token = this.token;
+    const maps = playlist(this.store.state).filter(map => map.checksum);
+    const issues = maps.length ? await checkInstallation(maps, this.folders()) : new Map();
+    for (const [slotId, replay] of this.local) {
+      try {
+        await checkReplay(replay);
+        if (!issues.has(slotId)) issues.set(slotId, '');
+      } catch (error) { issues.set(slotId, error.message); }
+    }
+    if (this.token === token) this.issues = issues;
   }
 
   async play(input, source) {
     const slotId = input.action === 'repeat' ? this.playback.slotId : this.nextSlot();
     if (!slotId) throw new Error('已到清单末尾，请点选一行或重播本张。');
-    const slot = this.store.state.pool.find(entry => entry.id === slotId);
+    const slot = playlist(this.store.state).find(entry => entry.id === slotId);
     const id = this.selectedId(slotId);
     if (!id) {
       const reason = this.replayOptions(slotId).length ? '请选择一份回放' : '尚未上传，请补文件或点选其他已就绪的行';
@@ -330,26 +391,46 @@ export class ShowcaseReplayList {
         }
         validate();
       }
+      if (local?.option.id === id) await checkReplay(local);
       const launch = await this.prepareReplay(file.path);
-      await obs.launchShowcaseReplay({ map: String(slot.beatmapId), slotId, programRevision, launch, validate, notify });
+      await obs.launchShowcaseReplay({ map: slot.checksum || String(slot.beatmapId), slotId, programRevision, launch, validate, notify });
     } catch (error) {
       if (this.playback === playback && playback.phase === 'loading') notify('failed', this.status === 'stale' ? this.message : error.message);
     }
   }
 
-  async command(input, bytes) {
+  async command(input, bytes, mapBytes) {
     const source = this.sync();
     if (this.closed || input?.poolToken !== this.token) throw new Error(poolChanged);
     if (this.refreshing && input.action === 'refresh') return this.snapshot();
     if (this.refreshing || activePhases.includes(this.playback.phase)) throw new Error('正在处理回放，请等当前操作结束。');
-    if (input.action === 'refresh') await this.refresh(source);
+    if (this.editing) throw new Error('正在保存本地清单，请稍候。');
+    if (['add-map', 'remove-map', 'attach', 'check-local'].includes(input.action)) {
+      this.editing = true;
+      try {
+        if (input.action === 'add-map' && mapBytes) {
+          await this.attach(input, bytes, readLocalMap(input.label, mapBytes), true);
+        } else if (input.action === 'check-local') await this.checkLocal();
+        else {
+          const map = playlist(this.store.state).find(entry => entry.id === input.slotId);
+          if (!map) throw new Error('请从当前图池选择 Slot。');
+          if (input.action === 'attach') await this.attach(input, bytes, map);
+          else if (input.action === 'remove-map' && map.checksum) {
+            await this.store.command({ poolToken: input.poolToken }, null, state => ({
+              ...state, localMaps: localOrder(playlist(state).filter(item => item.id !== map.id)),
+              replays: state.replays?.filter(item => item.slotId !== map.id),
+            }));
+            this.sync();
+          } else throw new Error('请选择本地谱面。');
+        }
+      } finally { this.editing = false; }
+    } else if (input.action === 'refresh') await this.refresh(source);
     else if (input.action === 'cache') void this.cacheSelected(source);
     else if (input.action === 'play' || input.action === 'repeat') await this.play(input, source);
     else {
-      const slot = this.store.state.pool.find(entry => entry.id === input.slotId);
+      const slot = playlist(this.store.state).find(entry => entry.id === input.slotId);
       if (!slot) throw new Error('请从当前图池选择 Slot。');
-      if (input.action === 'attach') await this.attach(input, bytes);
-      else if (input.action === 'select') {
+      if (input.action === 'select') {
         if (!this.replayOptions(slot.id).some(option => option.id === input.replayId)) throw new Error('该回放已不可用，请刷新清单。');
         this.selected.set(slot.id, input.replayId);
       } else if (input.action === 'next') {
@@ -364,16 +445,17 @@ export class ShowcaseReplayList {
   close() {
     this.closed = true;
     this.clearRemote();
-    for (const replay of this.local.values()) void replay.file.dispose();
+    for (const replay of this.local.values()) void replay.file.dispose?.();
   }
 }
 
 export async function replayHttp(req, res, url, list, stream, send) {
   const root = '/api/showcase/replays';
+  const adding = url.pathname === root + '/map';
   const file = url.pathname === root + '/file';
   const events = url.pathname === root + '/events';
   if (!file && url.search) return send(400, { error: { code: 'INVALID_QUERY' } });
-  if (req.method === 'GET' && !file) {
+  if (req.method === 'GET' && !file && !adding) {
     if (!events) return send(200, list.snapshot());
     const subscribe = listener => {
       const receive = () => listener(list.snapshot());
@@ -387,16 +469,26 @@ export async function replayHttp(req, res, url, list, stream, send) {
   }
   if (req.method !== 'POST' || events) return send(405, { error: { code: 'METHOD_NOT_ALLOWED' } });
   const type = req.headers['content-type']?.split(';')[0].trim();
-  if (req.headers.origin !== `http://${req.headers.host}` || type !== (file ? 'application/octet-stream' : 'application/json')) {
+  if (req.headers.origin !== `http://${req.headers.host}` || type !== (adding ? 'multipart/form-data' : file ? 'application/octet-stream' : 'application/json')) {
     return send(403, { error: { code: 'SAME_ORIGIN_REQUIRED' } });
   }
   let body;
   try {
-    body = await boundedBody({ headers: new Headers(req.headers), body: req.iterator({ destroyOnReturn: false }) }, file ? replayLimit : 4096);
-  } catch { return send(413, { error: { message: file ? '回放文件最大 8 MiB。' : '回放操作请求过长。' } }); }
+    body = await boundedBody({ headers: new Headers(req.headers), body: req.iterator({ destroyOnReturn: false }) }, adding ? mapLimit + replayLimit + 16384 : file ? replayLimit : 4096);
+  } catch { return send(413, { error: { message: adding ? '谱面最大 2 MiB，回放最大 8 MiB。' : file ? '回放文件最大 8 MiB。' : '回放操作请求过长。' } }); }
   try {
+    if (adding) {
+      const form = await new Response(body, { headers: { 'Content-Type': req.headers['content-type'] } }).formData();
+      const map = form.get('map');
+      const replay = form.get('replay');
+      if (!(map instanceof File) || !/\.osu$/i.test(map.name) || map.size > mapLimit ||
+          !(replay instanceof File) || replay.size > replayLimit) throw new Error('请选择 .osu（最大 2 MiB）和 .osr（最大 8 MiB）。');
+      const input = { action: 'add-map', poolToken: form.get('poolToken'), label: form.get('label'),
+        position: Number(form.get('position') || NaN), filename: replay.name };
+      return send(200, await list.command(input, Buffer.from(await replay.arrayBuffer()), Buffer.from(await map.arrayBuffer())));
+    }
     const input = file ? { ...Object.fromEntries(url.searchParams), action: 'attach' } : JSON.parse(body.toString('utf8'));
-    if (!file && input?.action === 'attach') return send(400, { error: { message: '请选择 .osr 文件。' } });
+    if (!file && ['attach', 'add-map'].includes(input?.action)) return send(400, { error: { message: '请选择 .osr 文件。' } });
     return send(200, await list.command(input, body));
   } catch (error) {
     return send(409, { error: { message: error.message }, snapshot: list.snapshot() });

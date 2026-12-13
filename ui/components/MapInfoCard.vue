@@ -14,7 +14,7 @@ const mapMod = computed(() => view.value.shared ? view.value.currentMap?.mod : v
 const showcaseMetadata = ref<TestMapMetadata | null>(null);
 const metadata = computed(() => {
   const map = view.value.currentMap;
-  if (!map) return null;
+  if (!map || map.beatmapId === null) return null;
   if (view.value.parameterMode === 'official') return poolMetadata(map);
   return showcaseMetadata.value?.beatmapId === map.beatmapId ? showcaseMetadata.value : null;
 });
@@ -50,7 +50,7 @@ watch(() => view.value.metadataEnabled && view.value.currentMap?.beatmapId, (id,
   };
   void load();
 }, { immediate: true });
-const parameters = computed(() => mapParameterDisplay(view.value.currentMap?.beatmapId ?? null, view.value.parameterMode, view.value.mapParameters, metadata.value, view.value.currentMap?.mod || null));
+const parameters = computed(() => mapParameterDisplay(view.value.currentMap?.beatmapId ?? null, view.value.parameterMode, view.value.mapParameters, metadata.value, view.value.currentMap?.mod || null, view.value.currentMap?.checksum));
 const star = computed(() => starRatingDisplay(parameters.value.stars));
 // Black ink needs no shadow: it would only muddy the text. The star and the
 // pool-position block both inherit their ink from the middleware colours.

@@ -64,3 +64,11 @@ test('FM and TB use the NM calculation baseline consistently with mappool cards'
     assert.equal(values(display)['★'], '5.4');
   }
 });
+
+test('Showcase only displays local stats for the same checksum', () => {
+  const checksum = 'a'.repeat(32);
+  const local = { ...live, id: null, checksum };
+  assert.equal(mapParameterDisplay(null, 'tosu', local, null, 'TB', checksum).stars, 6.2);
+  assert.equal(mapParameterDisplay(null, 'tosu', local, null, 'TB', 'b'.repeat(32)).source, 'none');
+  assert.equal(mapParameterDisplay(null, 'tosu', local, null, 'TB').source, 'none');
+});
