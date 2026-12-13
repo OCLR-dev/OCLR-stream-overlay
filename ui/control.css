@@ -671,7 +671,7 @@
 .operator-initialize-dialog form, .desk-startup[open] { display: grid; gap: 12px; }
 .operator-initialize-dialog h2 { display: flex; align-items: center; gap: 8px; font-size: 18px; }
 .operator-initialize-dialog h2::before { content: ''; flex: 0 0 24px; height: 24px; background: url('../tools/windows-launcher/assets/oclr-stream.ico') center / contain no-repeat; }
-.operator-initialize-dialog p { color: var(--muted); font-size: 13px; }
+.operator-initialize-dialog p { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .desk-startup button { display: grid; gap: 2px; text-align: left; padding: 11px 14px; }
 .desk-startup small { font-weight: 400; font-size: 12px; color: var(--muted); }
 .desk-startup .operator-primary small { color: #e8daff; }
