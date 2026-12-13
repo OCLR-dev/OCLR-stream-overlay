@@ -1,6 +1,5 @@
 import { onMounted, onUnmounted, ref, shallowRef } from 'vue';
-import type { PoolEntry } from './session';
-import type { MapInfoSource } from './mapInfo';
+import type { DisplayMap, MapInfoSource } from './mapInfo';
 
 export interface WebsitePool {
   id: string;
@@ -19,8 +18,9 @@ export interface WebsitePoolSelection {
 
 export interface ShowcaseSnapshot {
   revision: number;
+  persistence: 'memory' | 'ready';
   poolToken: string;
-  pool: PoolEntry[];
+  pool: DisplayMap[];
   poolText: string;
   websiteEnabled?: false;
   websitePool: (WebsitePool & { edition: string }) | null;
@@ -29,7 +29,7 @@ export interface ShowcaseSnapshot {
   loadedPoolCount: number;
   loadedPoolToken: string;
   matchedId: string | null;
-  currentMap: PoolEntry | null;
+  currentMap: DisplayMap | null;
   mapParameters: MapInfoSource['mapParameters'];
   sourceStatus: 'unavailable' | 'tourney' | 'no-map' | 'no-pool' | 'ambiguous' | 'matched' | 'unmatched';
   error: string;

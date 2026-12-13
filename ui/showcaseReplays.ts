@@ -17,7 +17,7 @@ interface ReplayList {
   status: 'local' | 'unread' | 'refreshing' | 'ready' | 'stale' | 'error';
   message: string;
   playback: { phase: 'idle' | 'loading' | 'waiting' | 'playing' | 'completed' | 'failed'; slotId: string | null; message: string };
-  rows: { slotId: string; options: ReplayOption[]; selectedId: string | null }[];
+  rows: { slotId: string; localIssue?: string; options: ReplayOption[]; selectedId: string | null }[];
 }
 
 const mods = ['NF', 'EZ', 'TD', 'HD', 'HR', 'SD', 'DT', 'RX', 'HT', 'NC', 'FL', 'AT', 'SO', 'AP', 'PF',
@@ -48,16 +48,18 @@ export function useShowcaseReplays(enabled: boolean) {
     events.onerror = () => { online.value = false; };
   });
   onUnmounted(() => events?.close());
-  async function replayCommand(action: string, fields: Record<string, string | number | null> = {}, file?: File) {
+  async function replayCommand(action: string, fields: Record<string, string | number | null> = {}, file?: File | FormData) {
     const poolToken = list.value?.poolToken;
     if (!poolToken || !online.value || busy.value) return;
     busy.value = true;
     error.value = '';
     try {
-      const url = file ? root + '/file?' + new URLSearchParams({ poolToken, slotId: String(fields.slotId), filename: file.name }) : root;
+      const adding = file instanceof FormData;
+      if (adding) file.set('poolToken', poolToken);
+      const url = adding ? root + '/map' : file ? root + '/file?' + new URLSearchParams({ poolToken, slotId: String(fields.slotId), filename: file.name }) : root;
       const response = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
+        headers: adding ? undefined : { 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
         body: file || JSON.stringify({ poolToken, action, ...fields }),
         signal: AbortSignal.timeout(20000),
       });

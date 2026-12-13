@@ -1,6 +1,6 @@
 import { comparePoolSlots, normalizePool } from './session/model.js';
 
-const slotPattern = /^(NM|HD|HR|DT|FM|CA|TB)(?:[1-9]\d*)?$/;
+export const slotPattern = /^(NM|HD|HR|DT|FM|CA|TB)(?:[1-9]\d*)?$/;
 
 export function showcasePool(entries) {
   const pool = normalizePool(entries);

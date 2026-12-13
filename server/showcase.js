@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path';
 import { hasTourneyClient } from '../src/tosu.js';
 import { parseShowcasePool, showcasePool, showcasePoolText } from './showcase-pool.js';
 import { restoredWebsitePool } from './showcase-website.js';
+import { mapKey } from './obs/showcase-replay.js';
+import { playlist, restoreLocal, removeReplay } from './showcase-local.js';
 import { replayHttp } from './showcase-replay-list.js';
 
 const poolToken = pool => createHash('sha256').update(JSON.stringify(pool)).digest('hex');
@@ -41,7 +43,7 @@ export class ShowcaseStore {
       if (value.schema === 2) {
         const pool = showcasePool(value.pool);
         const website = value.website ? restoredWebsitePool(value.website, pool) : null;
-        this.state = { schema: 2, pool, stageLabel: stageLabel(value.stageLabel ?? ''), ...(website ? { website } : {}) };
+        this.state = { schema: 2, pool, ...restoreLocal(value, pool), stageLabel: stageLabel(value.stageLabel ?? ''), ...(website ? { website } : {}) };
       }
       else if (typeof value.poolToken === 'string' && typeof value.useTosu === 'boolean' && (value.selectedId === null || typeof value.selectedId === 'string')) {
         // Replace the earlier manual-selection contract with an independent pool.
@@ -53,25 +55,29 @@ export class ShowcaseStore {
   }
 
   currentPoolToken() {
-    const { pool, website } = this.state;
+    const { website } = this.state;
+    const pool = playlist(this.state);
     return poolToken(website ? [pool, website] : pool);
   }
 
   snapshot(envelope = this.session?.snapshot()) {
-    const pool = this.state.pool.map(entry => ({ ...entry }));
+    const pool = playlist(this.state).map(entry => ({ ...entry }));
     const loadedPool = envelope?.session?.pool || [];
     const source = envelope?.live?.tosu;
     const data = source?.data;
     const age = Date.now() - Date.parse(source?.updatedAt);
     const fresh = source?.status === 'live' && age >= 0 && age < 5000;
     const tourneyEvidence = hasTourneyClient(data);
-    const map = fresh && data && !tourneyEvidence && Number.isSafeInteger(data.beatmap?.id) && data.beatmap.id > 0 ? data.beatmap : null;
-    const candidates = map ? pool.filter(entry => entry.beatmapId === map.id) : [];
+    const live = fresh && !tourneyEvidence ? data?.beatmap : null;
+    const key = mapKey(live?.id, live?.checksum);
+    const candidates = key ? pool.filter(entry => (entry.checksum || String(entry.beatmapId)) === key) : [];
+    const map = key && (live.id > 0 || candidates.length) ? live : null;
     const matched = candidates.length === 1 ? candidates[0] : null;
     const website = this.state.website;
     const cover = website?.covers.find(entry => entry.slot === matched?.label);
     const currentMap = map ? {
-      id: matched?.id || `live:${map.id}`, beatmapId: map.id, setId: matched?.setId || map.setId,
+      id: matched?.id || `live:${map.id}`,
+      ...(matched?.checksum ? { checksum: key, beatmapId: null } : { beatmapId: map.id, setId: matched?.setId || map.setId }),
       label: matched?.label || '—', mod: matched?.mod || '',
       title: matched?.title || map.title || '', artist: matched?.artist || map.artist || '', difficulty: matched?.difficulty || map.difficulty || '',
     } : null;
@@ -79,11 +85,11 @@ export class ShowcaseStore {
       poolToken: this.currentPoolToken(), pool,
       ...(!this.websiteEnabled && { websiteEnabled: false }),
       websitePool: website ? { ...website.pool, edition: website.edition } : null,
-      ...(website && matched ? { websiteArtwork: cover ? `/api/showcase/cover/${website.pool.id}/${website.pool.version}/${cover.entryId}` : null } : {}),
-      poolText: showcasePoolText(pool), stageLabel: this.state.stageLabel,
+      ...(website && matched && !matched.checksum ? { websiteArtwork: cover ? `/api/showcase/cover/${website.pool.id}/${website.pool.version}/${cover.entryId}` : null } : {}),
+      poolText: showcasePoolText(this.state.pool), stageLabel: this.state.stageLabel,
       loadedPoolCount: loadedPool.length, loadedPoolToken: poolToken(loadedPool),
       matchedId: matched?.id || null, currentMap,
-      mapParameters: map ? { id: map.id, stats: map.stats, time: map.time } : null,
+      mapParameters: map ? { id: currentMap.beatmapId, ...(matched?.checksum && { checksum: key }), stats: map.stats, time: map.time } : null,
       sourceStatus: !fresh ? 'unavailable' : tourneyEvidence ? 'tourney' : !map ? 'no-map' : !pool.length ? 'no-pool' : candidates.length > 1 ? 'ambiguous' : matched ? 'matched' : 'unmatched',
       error: this.storageError || '', persistence: this.file ? 'ready' : 'memory',
     };
@@ -99,13 +105,13 @@ export class ShowcaseStore {
       if (serial && serial !== this.completedSerial) {
         this.completedSerial = serial;
         this.lastMap = transition.completed.map;
-        const completed = pool.filter(entry => String(entry.beatmapId) === this.lastMap &&
+        const completed = pool.filter(entry => (entry.checksum || String(entry.beatmapId)) === this.lastMap &&
           (!transition.completed.slotId || transition.completed.slotId === entry.id));
         if (completed.length === 1) this.shown.add(completed[0].id);
       }
       // The first observed selection is a baseline, not evidence that the
       // client has moved to a next replay (it may already show old results).
-      if (this.lastMap === null && currentMap) this.lastMap = String(currentMap.beatmapId);
+      if (this.lastMap === null && currentMap) this.lastMap = key;
       snapshot.transition = { covered: transition.covered, instant: transition.instant, shown: [...this.shown], lastMap: this.lastMap };
     }
     const rendered = JSON.stringify(snapshot);
@@ -127,15 +133,15 @@ export class ShowcaseStore {
       website.covers.some(entry => entry.entryId === entryId) ? website : null;
   }
 
-  command(input, websiteImport = null) {
+  command(input, websiteImport = null, editLocal = null) {
     const task = this.tail.then(async () => {
       await this.ready;
       if (this.storageError) throw new Error(this.storageError);
-      const current = this.snapshot();
       let next;
+      if (input.type !== 'stage-label' && input.poolToken !== this.currentPoolToken()) throw new Error('Showcase 图池已更新，请核对当前列表后重试。');
       if (input.type === 'stage-label') next = { ...this.state, stageLabel: stageLabel(input.value) };
+      else if (editLocal) next = editLocal(this.state);
       else {
-        if (input.poolToken !== current.poolToken) throw new Error('Showcase 图池已更新，请核对当前列表后重试。');
         let pool;
         let website;
         if (input.type === 'pool-text') {
@@ -152,6 +158,10 @@ export class ShowcaseStore {
           ({ entries: pool, source: website } = websiteImport.data);
         } else throw new Error('Showcase 已改为自动跟随客户端，请刷新页面后录入图池。');
         next = { schema: 2, stageLabel: this.state.stageLabel, pool, ...(website ? { website } : {}) };
+        const samePool = website && this.state.website
+          ? website.edition === this.state.website.edition && website.pool.id === this.state.website.pool.id
+          : !website && !this.state.website && input.type === 'pool-text';
+        if (samePool) Object.assign(next, restoreLocal(this.state, pool));
       }
       if (this.file) {
         try {
@@ -164,6 +174,9 @@ export class ShowcaseStore {
           if (websiteImport && !websiteImport.isCurrent()) throw new Error('OCLR 授权已切换，请重新读取图池。');
           throw new Error('Showcase 设置保存失败，请检查本机存储后重试。');
         }
+      }
+      for (const saved of this.state.replays || []) {
+        if (!next.replays?.some(item => item.id === saved.id)) void removeReplay(this.file, saved.id);
       }
       this.state = next;
       this.onChange?.();
@@ -202,7 +215,7 @@ function stream(res, snapshot, subscribe) {
 
 export async function showcaseHttp(req, res, url, store, streaming, replays) {
   const coverRoute = url.pathname.startsWith('/api/showcase/cover/');
-  const replayRoute = ['/api/showcase/replays', '/api/showcase/replays/file', '/api/showcase/replays/events'].includes(url.pathname);
+  const replayRoute = ['/api/showcase/replays', '/api/showcase/replays/file', '/api/showcase/replays/map', '/api/showcase/replays/events'].includes(url.pathname);
   if (!coverRoute && !replayRoute && !['/api/showcase', '/api/showcase/events', '/api/showcase/website'].includes(url.pathname)) return false;
   const send = (status, body) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });

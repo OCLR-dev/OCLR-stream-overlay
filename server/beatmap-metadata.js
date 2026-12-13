@@ -14,8 +14,8 @@ export async function boundedBody(response, limit) {
   return Buffer.concat(chunks);
 }
 
-export function parseBeatmapMetadata(body, id, { verifiedChecksum = false } = {}) {
-  if (!positiveId(id) || !/^\uFEFF?osu file format v\d+/i.test(body)) return null;
+export function parseBeatmapMetadata(body, id, { verifiedChecksum = false, local = false } = {}) {
+  if ((!local && !positiveId(id)) || !/^\uFEFF?osu file format v\d+/i.test(body)) return null;
   const sections = Object.create(null); let section = '';
   for (const line of body.split(/\r?\n/)) {
     const heading = line.trim().match(/^\[([^\]]+)\]$/);
@@ -28,7 +28,9 @@ export function parseBeatmapMetadata(body, id, { verifiedChecksum = false } = {}
   }));
   const metadata = values('Metadata');
   // Legacy files may omit the BID. Require a verified checksum in that case.
-  if (metadata.BeatmapID === undefined ? !verifiedChecksum : Number(metadata.BeatmapID) !== id) return null;
+  if (local) {
+    if (metadata.BeatmapID !== undefined && !['-1', '0', ''].includes(metadata.BeatmapID)) return null;
+  } else if (metadata.BeatmapID === undefined ? !verifiedChecksum : Number(metadata.BeatmapID) !== id) return null;
   const difficulty = values('Difficulty');
   const number = value => value !== undefined && value !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null;
   const timing = (sections.TimingPoints || []).flatMap(line => {

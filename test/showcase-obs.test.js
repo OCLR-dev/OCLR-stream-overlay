@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { ShowcaseStore } from '../server/showcase.js';
 import { ShowcaseReplayList } from '../server/showcase-replay-list.js';
+import { calculationFixture } from './calculation-fixture.js';
+import { checksum } from './stable-fixture.js';
 import { replayFixture } from './showcase-replay-fixture.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ObsController } from '../server/obs/controller.js';
@@ -661,4 +663,40 @@ test('Showcase updates its ordinary client token endpoint when the game source c
   assert.equal(obs.replayClient.url, 'ws://127.0.0.1:4011/tokens');
   obs.setTosuUrl('');
   assert.equal(obs.replayClient.url, null);
+});
+
+test('local Showcase keeps the game covered for a different checksum and advances after the correct replay', async t => {
+  const { studio, obs, session, mask, v2, feed } = await setupReplay(t, 30);
+  const store = new ShowcaseStore(session, { obs: () => obs });
+  const list = new ShowcaseReplayList(store, { showcaseConnection: () => ({ connection: null }) }, async () => async () => {});
+  t.after(() => list.close());
+  const bytes = Buffer.from(calculationFixture(0).replace('BeatmapSetID:42', 'Version:Custom'));
+  const md5 = checksum(bytes);
+  const result = await list.command({ action: 'add-map', label: 'TB', position: 0, poolToken: store.currentPoolToken(),
+    filename: 'test.osr' }, replayFixture(md5), bytes);
+  studio.cut(showcaseScene);
+  await obs.tail;
+  const play = () => list.command({ action: 'play', poolToken: result.poolToken, generation: list.generation,
+    slotId: 'TB', replayId: result.rows[0].selectedId });
+  const frame = (hash, time, results = false) => {
+    v2(results ? 7 : 2, 0, { beatmap: { id: -1, checksum: hash } });
+    feed.onFrame(feed.normalize({ osuIsRunning: 1, status: results ? 32 : 8, rawStatus: results ? 7 : 2, mapid: 0, md5: hash, time }));
+  };
+  assert.equal((await play()).playback.phase, 'waiting');
+  frame('b'.repeat(32), 0);
+  frame('b'.repeat(32), 0.2);
+  await obs.tail;
+  assert.equal(mask().sceneItemEnabled, true);
+  assert.equal(list.snapshot().playback.phase, 'failed');
+  assert.equal((await play()).playback.phase, 'waiting');
+  frame(md5, 0);
+  frame(md5, 0.2);
+  await obs.tail;
+  assert.equal(mask().sceneItemEnabled, false);
+  frame(md5, 60, true);
+  assert.equal(list.snapshot().playback.phase, 'completed');
+  assert.deepEqual(store.snapshot().transition.shown, ['TB']);
+  await delay(50);
+  await obs.tail;
+  assert.equal(mask().sceneItemEnabled, true);
 });
