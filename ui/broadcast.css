@@ -798,6 +798,13 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-2v2
   pointer-events: none;
   content: '';
 }
+/* Older OBS browser sources discard the whole declaration when color-mix() uses var(). */
+@supports not (color: color-mix(in srgb, red, white)) {
+  .map-row::before { border: 2px solid var(--pick-edge, rgba(183, 148, 255, 0.5)); }
+  .map-row:is([data-pick='a'], [data-pick='b']) .current-map::before {
+    background: linear-gradient(90deg, transparent, var(--pick-edge) 18% 82%, transparent);
+  }
+}
 .map-chip { flex-shrink: 0; border: 1px solid #7c3aed99; padding: 2px 7px; background: #7c3aed26; color: #e0cdfa; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .map-chip[data-format='ex'] { color: var(--ex-ink); border-color: var(--ex-color); background: color-mix(in srgb, var(--ex-color) 12%, transparent); }
 [data-ex-team='a'] { --ex-color: var(--team-a); --ex-ink: #ffbdca; }
