@@ -24,7 +24,7 @@ Windows 常规和 EX 场景共用应用音频源，两个场景中的条目保�
 
 > 2026-12-08 Playing ↔ Mappool 棱镜转场与 7.5 秒 Pick 延迟：`Playing ↔ Mappool` 使用位于洞口裁剪之外的红蓝斜切棱镜门转场（`y=180–900` 战区内合拢 690ms、进图停留 1000ms 展示菱形 Slot 与曲名、回池停留 400ms 仅显示极简 OCLR 菱形标、展开 690ms），底层在门板全闭合瞬间切换画面与 OBS 透明洞口，底栏同步做选手卡左右退隐、当前谱面卡居中缩放及底栏红蓝线／分差条 `clip-path` 同步展开（回池反向），中途反切按当前门板位置无缝衔接，回池中途 Ban/Pick 确认延迟至图池露出后完整播放；Pick 自动切 Playing 延迟统一调整为 7.5 秒。
 
-> 2026-12-06 谱面参数与本机元数据同步：匹配到图池的谱面在准备期、Playing 和 Ranking 全程统一使用服务端按槽位计算的参数（FM／CA／TB 按 NM 基准，与图池卡片一致）；本机 tosu 提供 Stable 和 Songs 路径，服务端通过 `osu!.db` 定位已安装的谱面，用 lazer-calculator 加 Classic 计算星数。图池、转场和当局图卡共用结果，缺图留空。未匹配图池的热身或临时谱面及 Showcase 使用 tosu 谱面参数。
+> 2026-12-06 谱面参数与本机元数据同步：匹配到图池的谱面在准备期、Playing 和 Ranking 全程统一使用服务端按槽位计算的参数（FM／CA／TB 按 NM 基准，与图池卡片一致）；本机 tosu 提供 Stable 和 Songs 路径，服务端通过 `osu!.db` 定位已安装的谱面，用 lazer-calculator 加 Classic 计算星数。图池、转场和当局图卡共用结果，缺图留空。未匹配图池的热身或临时谱面及 Showcase 使用 tosu 谱面参数。Showcase 清单中的无 BID 谱面按文件 MD5 匹配 Slot 和回放。
 
 ## 历史方案与验收记录
 

@@ -35,7 +35,7 @@ export function localReplayMetadata(filename, bytes) {
     string();
     const length = bytes.readInt32LE(offset + 8);
     if (length <= 0 || offset + 12 + length > bytes.length) throw invalid();
-    return { filename, playerName, mods };
+    return { filename, playerName, mods, checksum: checksum.toLowerCase() };
   } catch { throw invalid(); }
 }
 
@@ -69,7 +69,7 @@ async function configuredOsu(value, launcherSettings) {
   return executable;
 }
 
-async function stableReplayClient() {
+export async function stableReplayClient() {
   const launcherSettings = process.env.OCLR_LAUNCHER_SETTINGS;
   const settings = launcherSettings || join(process.env.LOCALAPPDATA || '', 'OCLR', 'StreamOverlayLauncher', 'settings.json');
   let prefs, executable;

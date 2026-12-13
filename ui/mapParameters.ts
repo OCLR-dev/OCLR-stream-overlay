@@ -26,6 +26,7 @@ export interface TestMapMetadata {
     bpm: { min: number | null; max: number | null } };
 }
 interface LiveMapParameters {
+  checksum?: string | null;
   id: number | null;
   stats?: null | { stars?: { total?: number | null }; cs?: { converted?: number | null }; hp?: { converted?: number | null };
     ar?: { converted?: number | null }; od?: { converted?: number | null }; bpm?: { common?: number | null }; clockRate?: number | null };
@@ -45,10 +46,11 @@ const playbackDuration = (time: number | null | undefined, rate: number | null |
   return typeof speed === 'number' && Number.isFinite(speed) && speed > 0 ? duration(time / speed) : '—';
 };
 
-export function mapParameterDisplay(id: number | null, mode: ParameterMode, live: LiveMapParameters | null, metadata: TestMapMetadata | null, category: string | null) {
+export function mapParameterDisplay(id: number | null, mode: ParameterMode, live: LiveMapParameters | null, metadata: TestMapMetadata | null, category: string | null, checksum?: string) {
   const selected = Number.isSafeInteger(id) && id! > 0;
-  const map = selected && mode === 'tosu' && live?.id === id ? live : null;
-  const timing = selected && live?.id === id ? live.time?.lastObject : null;
+  const matches = selected ? live?.id === id : checksum && live?.checksum === checksum;
+  const map = matches && mode === 'tosu' ? live : null;
+  const timing = matches ? live?.time?.lastObject : null;
   const calculationMod = testModForCategory(category);
   const calculated = selected && mode === 'official' && metadata?.beatmapId === id && metadata.source === 'osu-file' && metadata.calculation?.mod === calculationMod ? metadata.calculation : null;
   const range = calculated?.bpm;

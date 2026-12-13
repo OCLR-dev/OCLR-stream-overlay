@@ -117,7 +117,7 @@ export function createOverlayServer(config, fetchImpl = fetch, uiRoot = UI_ROOT,
     if (store) { store.live.streaming = value; store.emit(); }
     if (replays.connection !== streaming.showcaseConnection().connection) replays.emit();
   } });
-  const replays = new ShowcaseReplayList(showcase, streaming, config.prepareShowcaseReplay);
+  const replays = new ShowcaseReplayList(showcase, streaming, config.prepareShowcaseReplay, () => beatmaps.folders);
   showcase.onChange = () => { replays.sync(); replays.emit(); };
   const server = createServer((req, res) => {
     void handleRequest(req, res).catch(() => {

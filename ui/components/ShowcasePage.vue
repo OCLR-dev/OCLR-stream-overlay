@@ -14,7 +14,8 @@ const source = computed<MapInfoSource>(() => ({
   emptyTitle: '等待客户端谱面',
   currentMap: connection.value === 'synced' ? snapshot.value?.currentMap || null : null,
   metadataEnabled: !!snapshot.value?.matchedId && !snapshot.value?.websitePool,
-  artworkUrl: connection.value === 'synced' ? snapshot.value?.websiteArtwork : undefined,
+  artworkUrl: connection.value !== 'synced' ? undefined : snapshot.value?.currentMap?.checksum
+    ? `/api/beatmaps/local-${snapshot.value.currentMap.checksum}/local-background` : snapshot.value?.websiteArtwork,
   parameterMode: 'tosu',
   mapParameters: connection.value === 'synced' ? snapshot.value?.mapParameters || null : null,
 }));

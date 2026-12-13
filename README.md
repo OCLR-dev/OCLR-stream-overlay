@@ -27,7 +27,7 @@ Windows 便携包内含比赛皮肤 `User.osk`。在「服务 → 比赛工具 �
 ## 比赛与图池演示
 
 - **正赛**：支持从到场、Roll 和 BP 完整跟进，也支持中途接入正在 Playing 的房间。导播在顶栏校正系列比分，在「图池 BP」管理禁选，在「逐图战报」修正赛果。切换工作区标签不改变观众画面。Playing 与 Ranking 共用捕获布局。[BP 格式与规则](docs/custom-match.md#bp-格式) · [自由操作与中途加入](docs/main-operator-contract.md)
-- **Showcase**：在「服务 → 比赛工具 → osu!Stable」选择独立安装的普通客户端，用于播放回放（`.osr`）。创建 OBS Showcase 场景时会建立居中并锁定的游戏捕获，以及预设启用的 osu!Stable 应用程序音频。图池可手动录入或复制控制台已加载图池，拖入本地 `.osr` 文件后核对回放清单；开启自动过场后，待状态显示「遮挡已确认」再点「播放下一张」。[Showcase 回放清单](docs/custom-match.md#showcase-回放清单)
+- **Showcase**：在「服务 → 比赛工具 → osu!Stable」选择独立安装的普通客户端，用于播放回放（`.osr`）。无 BID 的谱面可在「演示现场 → 添加本地谱面」选择 `.osu` 和 `.osr`，按指定位置插入清单，重启后保留。创建 OBS Showcase 场景时会建立居中并锁定的游戏捕获，以及预设启用的 osu!Stable 应用程序音频。图池可手动录入或复制控制台已加载图池，拖入本地 `.osr` 文件后核对回放清单；开启自动过场后，待状态显示「遮挡已确认」再点「播放下一张」。[Showcase 回放清单](docs/custom-match.md#showcase-回放清单)
 
 ## 本地开发
 

@@ -1,4 +1,4 @@
-import type { PoolEntry } from './session';
+import type { DisplayMap } from './mapInfo';
 
 // Issue #57 preview. Timings are first-pass values for visual review; every
 // duration scales with `slow` so the demo can inspect motion frame by frame.
@@ -33,7 +33,7 @@ export const COVER_BAND_TRAVEL = 2440;
 export type CoverStage = 'hidden' | 'entering' | 'holding' | 'leaving';
 export type ProgressState = 'todo' | 'done' | 'next';
 
-export function progressChips(pool: PoolEntry[], shown: ReadonlySet<string>, nextId: string | null) {
+export function progressChips(pool: DisplayMap[], shown: ReadonlySet<string>, nextId: string | null) {
   return pool.map(entry => ({ entry, state: (entry.id === nextId ? 'next' : shown.has(entry.id) ? 'done' : 'todo') as ProgressState }));
 }
 
