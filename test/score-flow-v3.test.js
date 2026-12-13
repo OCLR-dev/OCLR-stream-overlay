@@ -37,14 +37,14 @@ function storeHarness(t, state = setup()) {
     store,
     get s() { return store.state; },
     cmd: (type, payload = {}) => store.command({ id: randomUUID(), version: store.state.version, type, payload }),
-    feed(mapId, ipcState = 1, { left = 900000, right = 800000, scoreVisible = true, leftName = 'Red', rightName = 'Blue', players } = {}, step = 500) {
+    feed(mapId, ipcState = 1, { left = 900000, right = 800000, scoreVisible = true, leftName = 'Red', rightName = 'Blue', players, objects } = {}, step = 500) {
       now += step;
       const roster = players ?? [
         { side: 'left', osuId: 1, score: left, mods: 'NF' },
         { side: 'right', osuId: 2, score: right, mods: 'NF' },
       ];
       return store.frame({
-        beatmap: { id: mapId, title: `Map ${mapId}` },
+        beatmap: { id: mapId, title: `Map ${mapId}`, stats: { objects: { total: objects } } },
         tourney: {
           ipcState,
           scoreVisible,
@@ -685,3 +685,61 @@ test('P1.7: no-op set-series preserves forced forfeit winner while opponent reac
   assert.equal(s.winnerConfirmed, false);
   assert.equal(s.winner, null);
 });
+
+for (const scenario of ['normal return', 'normal correction', 'EX NM', 'EX FM']) {
+  test(`4v4 Ranking keeps the awarded rule after next-map EX changes: ${scenario}`, async t => {
+    const ex = scenario.startsWith('EX');
+    const fm = scenario === 'EX FM';
+    const entryId = fm ? 'fm1' : 'nm1';
+    const h = storeHarness(t, setup('group', pool.map(e => e.id === 'fm1' ? { ...e, beatmapId: 101 } : e)));
+    const feed = (ipc, extra = 0) => h.feed(101, ipc, {
+      objects: 6, left: 800 + extra, right: 400,
+      players: Array.from({ length: 8 }, (_, ipcId) => ({
+        ipcId, osuId: ipcId + 1, side: ipcId < 4 ? 'left' : 'right',
+        mods: ipcId === 0 ? 'EZ' : 'NF', judgements: ipc === 4 ? 6 : 0,
+        score: ipc === 4 ? (ipcId < 4 ? 200 : 100) + (ipcId === 0 ? extra : 0) : 0,
+      })),
+    });
+    await h.cmd('apply-pool-action', { entryId, action: 'pick', team: 'a' });
+    await feed(1);
+    await feed(3);
+    await feed(4);
+    if (ex) await h.cmd('set-ex', { team: 'a' });
+    await feed(4);
+    await feed(4);
+    const results = structuredClone(h.s.mapResults);
+    assert.equal(results.length, 1);
+    const left = ex ? (fm ? 700 : 600) : 800;
+    const right = ex ? 300 : 400;
+    assert.deepEqual(results[0].finalScore, { a: left, b: right });
+
+    if (scenario === 'normal return') {
+      await h.cmd('apply-pool-action', { entryId: 'nm2', action: 'pick', team: 'b' });
+    }
+    await h.cmd('set-ex', { team: ex ? null : 'b' });
+    const checkRanking = () => {
+      const score = h.store.snapshot().live.tosu.data.tourney.competitionScore;
+      assert.equal(score.rule, ex ? 'ex-slots' : 'client');
+      assert.deepEqual(score.totalScore, { left, right });
+      assert.deepEqual(h.s.mapResults, results);
+      assert.deepEqual(h.s.series, { a: 1, b: 0 });
+      assert.deepEqual(h.s.ex.remaining, { a: ex ? 1 : 2, b: 2 });
+    };
+    checkRanking();
+    await feed(4);
+    checkRanking();
+    if (scenario === 'normal return') {
+      await h.feed(102, 1);
+      assert.equal(h.s.ex.team, 'b');
+      return;
+    }
+    await h.cmd('apply-pool-action', { entryId: fm ? 'nm1' : 'fm1', action: 'pick', team: 'b' });
+    await feed(4);
+    checkRanking();
+    await feed(4, 20);
+    assert.equal(h.s.mapResults.length, 0);
+    assert.deepEqual(h.s.series, { a: 0, b: 0 });
+    assert.deepEqual(h.s.ex.remaining, { a: 2, b: 2 });
+    assert.match(h.store.live.note, /撤回/);
+  });
+}
