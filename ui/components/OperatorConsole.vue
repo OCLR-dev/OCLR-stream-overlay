@@ -9,6 +9,8 @@ import StreamingAccess from './StreamingAccess.vue';
 import ObsSettings from './ObsSettings.vue';
 import ObsRecording from './ObsRecording.vue';
 import ControlSelect from './ControlSelect.vue';
+import BpRuleEditor from './BpRuleEditor.vue';
+import { describeBpRule } from '../bpRuleBuilder';
 import { useObsProgram } from '../obsProgram';
 import { useObsControl } from '../obsControl';
 import { poolDisplay, poolWinner } from '../poolDisplay';
@@ -1218,14 +1220,21 @@ onUnmounted(() => {
 
             <label v-if="s.match.custom">BP 流程
               <ControlSelect :value="s.match.bpPreset || ''" aria-label="BP 流程" @change="value => run('set-bp-preset', { value: value || null })">
-                <option value="">自由操作／文字 BP 规则</option>
+                <option value="">自由操作／自定义 BP 顺序</option>
                 <option value="single-ban-alternate">双方各一次 Ban → 自动交替 Pick（无二轮 Ban）</option>
               </ControlSelect>
               <span class="operator-hint">常规单轮 Ban 流程可直接选择；先 Ban / 先 Pick 在「开场 / Roll」核对。</span>
             </label>
-            <details v-if="s.match.custom" class="setup-details"><summary>本场文字 BP 规则 <span>{{ s.match.bpRule ? '已填写' : '未填写' }}</span></summary>
-              <p class="operator-hint">每行一个动作：ban、pick，后接 red、blue、ban-first、other-ban、pick-first 或 other-pick；最后一行可用 alternate 加队伍。</p>
-              <label>BP 顺序<textarea v-model="form.bpRule" aria-label="BP 顺序" rows="6" maxlength="4000" spellcheck="false" placeholder="等待赛事规则；此处没有默认顺序" @input="scheduleSetting('bpRule')" @blur="dirtySettings.has('bpRule') && scheduleSetting('bpRule', true)"></textarea><span class="operator-hint">{{ settingMessages.bpRule || '未填写时自由操作；绝不套用 OCLR 顺序。' }}</span></label>
+            <details v-if="s.match.custom" class="setup-details"><summary>自定义 BP 顺序 <span>{{ describeBpRule(form.bpRule) }}</span></summary>
+              <BpRuleEditor
+                v-model="form.bpRule"
+                :disabled="disabled"
+                :ban-count="banCount"
+                :red-name="s.match.teams.a.name"
+                :blue-name="s.match.teams.b.name"
+                :hint="settingMessages.bpRule"
+                @commit="immediate => scheduleSetting('bpRule', immediate)"
+              />
             </details>
 
             <div class="setup-match-actions">

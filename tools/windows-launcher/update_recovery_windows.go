@@ -171,7 +171,7 @@ func restoreInterruptedUpdate(root *os.Root, stage, exe string) error {
 }
 
 func recoveryExecutable(name string) bool {
-	return strings.EqualFold(name, "OCLR.exe") || strings.EqualFold(name, "OCLR-Custom-Match.exe")
+	return strings.EqualFold(name, "OCLR.exe") || strings.EqualFold(name, "Tourney-Overlay.exe") || strings.EqualFold(name, "OCLR-Custom-Match.exe")
 }
 
 // A manual launch can win the single-instance gate in the brief handoff between

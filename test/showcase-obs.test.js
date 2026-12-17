@@ -174,7 +174,7 @@ test('Showcase shares the existing Stream Chat input and leaves EX following dis
   await obs.command({ action: 'stream-chat', code: '0123456789AB' });
   assert.equal(obs.snapshot().streamChat, 'pending');
   await obs.command({ action: 'create-showcase' });
-  const chat = studio.scenes.get(showcaseScene).find(item => item.sourceName === 'OCLR · 直播间弹幕');
+  const chat = studio.scenes.get(showcaseScene).find(item => item.sourceName === 'Overlay · 直播间弹幕');
   assert.ok(chat);
   assert.equal(chat.sceneItemEnabled, true);
   assert.equal(chat.transform.positionX, 1481);

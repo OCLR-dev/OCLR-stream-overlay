@@ -149,7 +149,7 @@ func TestOfficialUpdateRequiresStableAssetAndValidDigest(t *testing.T) {
 	}{
 		{"prerelease", windowsRelease{Tag: "v0.5.0", Prerelease: true, Assets: []windowsReleaseAsset{base}}, ""},
 		{"draft", windowsRelease{Tag: "v0.5.0", Draft: true, Assets: []windowsReleaseAsset{base}}, ""},
-		{"custom only", windowsRelease{Tag: "v0.5.0", Assets: []windowsReleaseAsset{{Name: "OCLR-Custom-Match-Windows-x64-v0.5.0.zip", Size: 1, Digest: base.Digest}}}, ""},
+		{"custom only", windowsRelease{Tag: "v0.5.0", Assets: []windowsReleaseAsset{{Name: "Tourney-Overlay-Windows-x64-v0.5.0.zip", Size: 1, Digest: base.Digest}}}, ""},
 		{"missing digest", windowsRelease{Tag: "v0.5.0", Assets: []windowsReleaseAsset{{Name: name, Size: 1}}}, ""},
 		{"invalid digest", windowsRelease{Tag: "v0.5.0", Assets: []windowsReleaseAsset{{Name: name, Size: 1, Digest: "sha256:invalid"}}}, ""},
 		{"incorrect sidecar", windowsRelease{Tag: "v0.5.0", Assets: []windowsReleaseAsset{{Name: name, Size: 1}, {Name: name + ".sha256", Size: 100}}}, digest + "  other.zip"},
@@ -194,7 +194,7 @@ func TestUpdateRedirectsStayOnGitHubReleaseHosts(t *testing.T) {
 
 func TestRollingUpdateUsesOnlyItsOwnChannelAndNewerBuild(t *testing.T) {
 	for _, tc := range []struct{ channel, pkg string }{
-		{"preview", "OCLR-Windows-x64"}, {"custom-match", "OCLR-Custom-Match-Windows-x64"},
+		{"preview", "OCLR-Windows-x64"}, {"custom-match", "Tourney-Overlay-Windows-x64"},
 	} {
 		t.Run(tc.channel, func(t *testing.T) {
 			current := updateTarget{Channel: tc.channel, Package: tc.pkg, Version: "0.6.1", BuildNumber: 232}

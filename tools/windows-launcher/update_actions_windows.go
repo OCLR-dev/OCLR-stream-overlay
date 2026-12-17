@@ -117,7 +117,7 @@ func (a *Launcher) InstallUpdate() error {
 	if !a.GetUpdateInfo().Online || a.updateCandidate == nil {
 		return errors.New("请先检查可用更新。")
 	}
-	tmp, err := os.MkdirTemp("", "OCLR-download-")
+	tmp, err := os.MkdirTemp("", "overlay-download-")
 	if err != nil {
 		return fmt.Errorf("无法创建更新下载目录：%w", err)
 	}
@@ -148,8 +148,8 @@ func (a *Launcher) InstallLocalUpdate() error {
 		return errors.New("此版本不接受本地更新包。")
 	}
 	archive, err := wruntime.OpenFileDialog(a.ctx, wruntime.OpenDialogOptions{
-		Title:   "选择 OCLR 更新包",
-		Filters: []wruntime.FileFilter{{DisplayName: "OCLR Windows 更新包", Pattern: "*.zip"}},
+		Title:   "选择更新包",
+		Filters: []wruntime.FileFilter{{DisplayName: "Windows 更新包", Pattern: "*.zip"}},
 	})
 	if err != nil {
 		return fmt.Errorf("无法打开更新包选择窗口：%w", err)
@@ -226,11 +226,11 @@ func (a *Launcher) installUpdateArchive(archive, digest string, candidate *offic
 	if target.BuildNumber > 0 && target.Channel != "stable" {
 		version += fmt.Sprintf("（构建 %d）", target.BuildNumber)
 	}
-	body := "安装 " + version + " 时将保存比赛、暂时中断 OBS 输出并重新启动 OCLR。"
+	body := "安装 " + version + " 时将保存比赛、暂时中断 OBS 输出并重新启动程序。"
 	if candidate == nil {
 		body += "\n\n选中的文件：" + filepath.Base(archive) + "。请确认此更新包来自可信的发布者。"
 	}
-	if !a.confirm("安装 OCLR 更新", body+"\n\n现在安装？") {
+	if !a.confirm("安装更新", body+"\n\n现在安装？") {
 		return nil
 	}
 	running := a.service != nil && !a.service.exited()

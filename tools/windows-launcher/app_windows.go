@@ -175,7 +175,7 @@ func (a *Launcher) Restart(port string) error {
 		return err
 	}
 	defer a.end()
-	if a.service != nil && !a.service.exited() && !a.confirm("重新启动服务", "重新启动会暂时中断 OBS 输出与 OCLR 连接，比赛记录会保留。继续？") {
+	if a.service != nil && !a.service.exited() && !a.confirm("重新启动服务", "重新启动会暂时中断 OBS 输出与比赛服务连接，比赛记录会保留。继续？") {
 		return nil
 	}
 	n, _ := strconv.Atoi(port)
@@ -206,17 +206,17 @@ func (a *Launcher) ChangeStorage(enabled bool) (bool, error) {
 	if enabled == storage.enabled {
 		return false, nil
 	}
-	detail := "切回此 Windows 用户的存储。便携资料会保留在 OCLR 目录，两个位置的资料各自保存。"
+	detail := "切回此 Windows 用户的存储。便携资料会保留在程序目录，两个位置的资料各自保存。"
 	if enabled {
-		detail = "首次启用会复制现有设置和比赛记录到 OCLR 目录；如果已有便携资料，则继续使用该份资料。"
+		detail = "首次启用会复制现有设置和比赛记录到程序目录；如果已有便携资料，则继续使用该份资料。"
 	}
-	if !a.confirm("切换资料存储位置", detail+"\n\n切换会保存比赛并退出 OCLR，OBS 网页输出会停止。请在方便时切换，之后重新打开 OCLR。") {
+	if !a.confirm("切换资料存储位置", detail+"\n\n切换会保存比赛并退出本程序，OBS 网页输出会停止。请在方便时切换，之后重新打开。") {
 		return false, nil
 	}
 	// Check the package directory before interrupting an active broadcast.
-	probe, err := os.CreateTemp(storage.packageDir, ".oclr-write-")
+	probe, err := os.CreateTemp(storage.packageDir, ".overlay-write-")
 	if err != nil {
-		return false, errors.New("OCLR 目录无法写入。请将完整程序移到有写入权限的文件夹后重试。")
+		return false, errors.New("程序目录无法写入。请将完整程序移到有写入权限的文件夹后重试。")
 	}
 	_ = probe.Close()
 	_ = os.Remove(probe.Name())
@@ -240,7 +240,7 @@ func (a *Launcher) ChangeStorage(enabled bool) (bool, error) {
 	a.quitAllowed = true
 	a.update(func(s *launcherState) {
 		s.Status = "stopping"
-		s.Notice = "已切换存储位置，请重新打开 OCLR。"
+		s.Notice = "已切换存储位置，请重新打开程序。"
 	})
 	return true, nil
 }
@@ -612,7 +612,7 @@ func (a *Launcher) beforeClose(context.Context) bool {
 		a.op.Unlock()
 		return true
 	}
-	if a.service != nil && !a.service.exited() && !a.confirm("退出 OCLR", "退出会停止 OBS 网页输出。比赛记录会保留，下次启动会恢复。确定退出？") {
+	if a.service != nil && !a.service.exited() && !a.confirm("退出直播服务", "退出会停止 OBS 网页输出。比赛记录会保留，下次启动会恢复。确定退出？") {
 		a.op.Unlock()
 		return true
 	}

@@ -18,5 +18,7 @@ dist/
 /release/
 /OCLR-portable
 /OCLR-data/
+/overlay-portable
+/overlay-data/
 
 node_modules

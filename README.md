@@ -1,16 +1,16 @@
-# OCLR Overlay · Custom-Match
+# osu! 赛事直播工作台 · 通用赛事版
 
 面向社区自办 osu! 赛事的本地直播画面与导播控制台。支持本地配置赛事名称、阶段、奇数 BO、两队名单、图池（含 CA 槽位）与自定义 BP 规则，将本场配置、tosu 实时游戏数据与本机比赛记录合成为 1920×1080 的 OBS 只读浏览器源。队伍首字标识显示在正方形队旗框内。本版使用独立会话，不加载 OCLR 网站授权与赛事 API。
 
 Windows 桌面端基于 Wails + Vue 构建（需 Microsoft Edge WebView2 Runtime），启动即进入直播控制台，顶部可切换 Showcase、服务、设置、日志和关于；桌面端与浏览器共用本机 Node 服务保存比赛。发行包于 `tosu/` 目录内置官方 tosu 正式版，启动器默认识别包内程序，同时保留有效的自选路径。[Windows 使用说明](docs/custom-match-windows.md)
 
-Windows 默认将比赛保存在 `%LOCALAPPDATA%\OCLR\CustomMatchTest`（启动器设置位于同级 `CustomMatchTestLauncher`）。在桌面「设置 → 资料存储」可启用完全便携模式，首次启用会复制现有资料，后续统一保存在 `OCLR-Custom-Match.exe` 同级的 `OCLR-data`。[更新与存储说明](docs/custom-match-windows.md#更新与存储)
+Windows 默认将比赛保存在 `%LOCALAPPDATA%\TourneyOverlay\StreamOverlay`（启动器设置位于同级 `StreamOverlayLauncher`）。在桌面「设置 → 资料存储」可启用完全便携模式，首次启用会复制现有资料，后续统一保存在 `Tourney-Overlay.exe` 同级的 `overlay-data`。[更新与存储说明](docs/custom-match-windows.md#更新与存储)
 
 Windows 便携包内含比赛皮肤 `User.osk`。在「服务 → 比赛工具 → osu!Tourney」选择比赛客户端的 `osu!.exe`，点击「安装 Tourney Skin」，即可将皮肤安装到该客户端的 `Skins\User`。
 
 ## 开播
 
-1. 从[Custom-Match 通用版](https://github.com/OCLR-dev/OCLR-stream-overlay/releases/tag/rolling-custom-match)下载 Windows x64 ZIP，完整解压后双击 `OCLR-Custom-Match.exe` 启动桌面控制台。安装、接线与更新见 [Windows 使用说明](docs/custom-match-windows.md)。
+1. 从[通用赛事版](https://github.com/OCLR-dev/OCLR-stream-overlay/releases/tag/rolling-custom-match)下载 Windows x64 ZIP，完整解压后双击 `Tourney-Overlay.exe` 启动桌面控制台。安装、接线与更新见 [Windows 使用说明](docs/custom-match-windows.md)。
 2. 在「比赛配置 → 本场资料」录入赛事标题、阶段名称、奇数 BO（1–31）、红蓝队名及完整名单、本场图池与 BP 规则。名单每行填写 `用户名,UID,Tier`，UID 和 Tier 可留空。等待、Roll、图池与 Winner 展示完整名单，按 UID 高亮当前房间成员。Playing 展示游戏捕获、比分和完整高度的谱面卡。见 [配置步骤与 BP 格式](docs/custom-match.md)。
 3. 在「游戏数据」确认 tosu 与赛事客户端连接，在「OBS」配置比赛场景与弹幕源，并在 OBS 节目画面（Program）与混音器中核对游戏捕获、弹幕和声音。Windows 比赛预设默认启用应用音频源，匹配到唯一的 osu!tourney Client 0 后自动收音。连接 OBS 后，控制台右侧实时显示节目画面、推流与录制状态，并在切至休息场景时提供返场按钮；未连接时显示「Overlay 预览」。
 

@@ -8,13 +8,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { ObsController } from '../server/obs/controller.js';
 import { ObsSocket } from '../server/obs/socket.js';
 import { capture, exPositions, presetScenes, slots } from '../server/obs/presets.js';
+import { showcaseScene } from '../server/obs/showcase.js';
 import { createOverlayServer } from '../server/app.js';
 import { SessionStore } from '../server/session/store.js';
 import { newCustomSession } from '../server/session/model.js';
 import { clientWindow, Studio } from './obs-fixture.js';
 
 const { regular, ex } = presetScenes;
-const desktop = 'OCLR · 桌面音频';
+const desktop = 'Overlay · 桌面音频';
 const connect = { action: 'connect', port: 4455, password: 'test-only-password' };
 const overlayUrl = () => 'http://127.0.0.1:3010/overlay';
 const cuts = studio => studio.log.filter(x => x.type === 'SetCurrentProgramScene').map(x => x.sceneName);
@@ -176,7 +177,7 @@ test('desktop rendering preference persists offline and fits a shared 4K source 
   await obs.command({ action: 'create' });
   await obs.tail;
 
-  const browser = 'OCLR · 比赛画面';
+  const browser = 'Overlay · 比赛画面';
   const setting = studio.inputs.get(browser).inputSettings;
   assert.deepEqual([setting.width, setting.height, setting.fps_custom, setting.fps], [3840, 2160, true, 60]);
   for (const scene of [regular, ex]) {
@@ -201,7 +202,7 @@ test('an interrupted resize can be reapplied after reconnect without touching an
   await ready(obs);
   await obs.command({ action: 'create' });
   await obs.tail;
-  const browser = 'OCLR · 比赛画面';
+  const browser = 'Overlay · 比赛画面';
   const unrelated = { width: 1920, height: 1080 };
   studio.inputs.set('导播独立源', { inputName: '导播独立源', inputKind: 'browser_source', inputSettings: unrelated });
   const item = studio.scenes.get(ex).find(item => item.sourceName === browser);
@@ -271,7 +272,7 @@ test('an existing scene output is shared with the other preset using its origina
   assert.equal(studio.inputs.has(desktop), false);
 });
 
-const chatSource = 'OCLR · 直播间弹幕';
+const chatSource = 'Overlay · 直播间弹幕';
 const testIdentity = 'TESTONLY000001';
 
 test('a saved identity installs one transparent chat input above both presets and rotates in place', async t => {
@@ -374,7 +375,7 @@ test('independent controllers in one collection reuse a matching chat source for
   assert.equal(obs.profile.streamChat.uuid, source.inputUuid);
   assert.deepEqual(source.inputSettings, settings);
   assert.equal(writes(studio).slice(before).some(call => ['CreateInput', 'SetInputSettings'].includes(call.type)), false);
-  assert.equal(studio.scenes.get('OCLR · Showcase').at(-1).sourceUuid, source.inputUuid);
+  assert.equal(studio.scenes.get(showcaseScene).at(-1).sourceUuid, source.inputUuid);
   assert.deepEqual([regular, ex].map(name => studio.scenes.get(name)), originalScenes);
   assert.deepEqual(store.state, match);
   assert.equal(studio.program, '休息');
@@ -1045,7 +1046,7 @@ test('a custom BO9 records a CA replay and its own series winner', async t => {
   ]);
 });
 
-const applicationAudio = 'OCLR · osu!tourney 音频';
+const applicationAudio = 'Overlay · osu!tourney 音频';
 const applicationKind = 'wasapi_process_output_capture';
 const gameAudio = studio => studio.inputs.get(applicationAudio);
 

@@ -1,7 +1,8 @@
 import { ObsError } from './socket.js';
-import { showcaseScene } from './showcase.js';
+import { showcaseNames } from './showcase.js';
 
-const sourceName = 'OCLR · 直播间弹幕';
+const sourceName = 'Overlay · 直播间弹幕';
+const legacySourceName = 'OCLR · 直播间弹幕';
 // Inside the 420×138 STREAM CHAT fieldset on the 1920×1080 broadcast canvas.
 const width = 398;
 const height = 112;
@@ -29,7 +30,7 @@ yt-live-chat-author-chip, #author-name { background: transparent !important; bor
 // Match Chat animates each new row in Vue. blivechat already glides the list
 // upward with its own translateY, so this CSS only gives the new row the same
 // fade-in instead of changing the scroll source.
-const entryCss = `
+const legacyEntryCss = `
 yt-live-chat-text-message-renderer, yt-live-chat-paid-message-renderer, yt-live-chat-membership-item-renderer { animation: oclr-chat-line-in 280ms cubic-bezier(.2, .7, .3, 1) backwards; }
 @keyframes oclr-chat-line-in {
   from { opacity: 0; transform: translateY(8px); }
@@ -38,10 +39,12 @@ yt-live-chat-text-message-renderer, yt-live-chat-paid-message-renderer, yt-live-
 @media (prefers-reduced-motion: reduce) {
   yt-live-chat-text-message-renderer, yt-live-chat-paid-message-renderer, yt-live-chat-membership-item-renderer { animation: none; }
 }`;
+const legacyAnimatedCss = `${baseCss}${legacyEntryCss}`;
+const entryCss = legacyEntryCss.replaceAll('oclr-chat-line-in', 'stream-chat-line-in');
 const css = `${baseCss}${entryCss}`;
 // Upgrade our own earlier presets once, but never overwrite operator CSS.
-const presets = [css, baseCss, scrollbarCss, legacyCss];
-const upgrades = [baseCss, scrollbarCss, legacyCss];
+const presets = [css, legacyAnimatedCss, baseCss, scrollbarCss, legacyCss];
+const upgrades = [legacyAnimatedCss, baseCss, scrollbarCss, legacyCss];
 
 export function chatIdentityCode(value) {
   const code = typeof value === 'string' ? value.trim() : '';
@@ -63,7 +66,7 @@ export async function ensureStreamChat(call, profile, save) {
   const { inputs } = await call('GetInputList');
   const scenes = [];
   const targets = ['regular', 'ex'].filter(layout => profile[layout]).map(layout => ({ name: profile[layout], uuid: profile.sceneIds?.[layout] }));
-  if (profile.showcase?.ready) targets.push({ name: showcaseScene, uuid: profile.showcase.sceneUuid });
+  if (profile.showcase?.ready) targets.push({ name: showcaseNames(profile.showcase).scene, uuid: profile.showcase.sceneUuid });
   for (const { name: sceneName, uuid } of targets) {
     const sceneUuid = uuid || null;
     const target = sceneUuid ? { sceneUuid } : { sceneName };
@@ -92,9 +95,12 @@ export async function ensureStreamChat(call, profile, save) {
     }
   }
   if (!input) {
-    const preferred = chat.name || sourceName;
+    const preferred = chat.name ? [chat.name] : [sourceName, legacySourceName];
     const browsers = inputs.filter(item => item.inputKind === 'browser_source');
-    const candidates = [...browsers.filter(item => item.inputName === preferred), ...browsers.filter(item => item.inputName !== preferred)];
+    const candidates = [
+      ...preferred.flatMap(target => browsers.filter(item => item.inputName === target)),
+      ...browsers.filter(item => !preferred.includes(item.inputName)),
+    ];
     for (const candidate of candidates) {
       if ((await readSettings(candidate)).url === url) { input = candidate; break; }
     }

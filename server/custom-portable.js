@@ -16,7 +16,7 @@ try {
   if (manifest.kind !== 'custom-match' || !/^[a-f0-9]{64}$/.test(manifest.build)) throw new Error('Custom-Match 程序清单无效');
   startupStage = '定位 Windows 用户数据目录';
   if (!process.env.OCLR_DATA_DIR && !process.env.LOCALAPPDATA) throw new Error('无法找到 Windows 用户数据目录');
-  const dataDir = resolve(process.env.OCLR_DATA_DIR || join(process.env.LOCALAPPDATA, 'OCLR', 'CustomMatchTest'));
+  const dataDir = resolve(process.env.OCLR_DATA_DIR || join(process.env.LOCALAPPDATA, 'TourneyOverlay', 'StreamOverlay'));
   const port = Number(process.env.OCLR_APP_PORT ?? '3011');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('服务端口须为 1–65535 的整数');
   startupStage = '读取比赛初始配置';

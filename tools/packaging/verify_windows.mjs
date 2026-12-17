@@ -16,13 +16,16 @@ const packageRoot = resolve(process.argv[2]);
 const reportFile = resolve(process.argv[3]);
 const manifest = JSON.parse(await readFile(join(packageRoot, 'app/portable-build.json'), 'utf8'));
 const custom = manifest.kind === 'custom-match';
-const executable = custom ? 'OCLR-Custom-Match.exe' : 'OCLR.exe';
+const executable = custom ? 'Tourney-Overlay.exe' : 'OCLR.exe';
 const entryScript = custom ? 'custom-portable.js' : 'portable.js';
-const matchData = custom ? 'CustomMatchTest' : 'StreamOverlay';
+const vendorDir = custom ? 'TourneyOverlay' : 'OCLR';
+const matchData = 'StreamOverlay';
 const defaultPort = custom ? 3011 : 3001;
-const dataDir = join('OCLR', matchData);
-const settingsDir = join('OCLR', matchData + 'Launcher');
-const temp = await mkdtemp(join(tmpdir(), 'OCLR 中文 空格 '));
+const dataDir = join(vendorDir, matchData);
+const settingsDir = join(vendorDir, matchData + 'Launcher');
+const portableRoot = 'overlay-data';
+const portableMarker = 'overlay-portable';
+const temp = await mkdtemp(join(tmpdir(), 'TourneyOverlay 中文 空格 '));
 const first = join(temp, '第一版 程序');
 const second = join(temp, '更新 程序');
 const local = await fixtureDataDir(temp, '用户 数据', dataDir);
@@ -292,17 +295,17 @@ try {
     } finally { await new Promise(resolve => fixture.close(resolve)); }
   });
   await check('fully portable launcher retains its session and selected tools after moving the package', async () => {
-    const packagePath = await fixtureDataDir(temp, '完全便携 旧目录', join('OCLR-data', matchData));
-    const movedPackage = await fixtureDataDir(temp, '完全便携 新目录', join('OCLR-data', matchData));
+    const packagePath = await fixtureDataDir(temp, '完全便携 旧目录', join(portableRoot, matchData));
+    const movedPackage = await fixtureDataDir(temp, '完全便携 新目录', join(portableRoot, matchData));
     const unusedAppData = join(temp, '便携模式不应写入');
-    const launcherDir = join('OCLR-data', matchData + 'Launcher');
+    const launcherDir = join(portableRoot, matchData + 'Launcher');
     await cp(first, packagePath, { recursive: true });
     await mkdir(join(packagePath, launcherDir), { recursive: true });
-    await mkdir(join(packagePath, join('OCLR-data', matchData)), { recursive: true });
+    await mkdir(join(packagePath, join(portableRoot, matchData)), { recursive: true });
     await mkdir(join(packagePath, 'custom tools'), { recursive: true });
-    await writeFile(join(packagePath, 'OCLR-portable'), 'OCLR portable storage\n');
+    await writeFile(join(packagePath, portableMarker), 'Tourney Overlay portable storage\n');
     await writeFile(join(packagePath, launcherDir, 'service-port.txt'), String(appPort));
-    await writeFile(join(packagePath, join('OCLR-data', matchData, 'session.json')), saved);
+    await writeFile(join(packagePath, join(portableRoot, matchData, 'session.json')), saved);
     let port;
     do { port = await availableLoopbackPort(0); } while (port === bundledTosuPort);
     assert.ok(port);
@@ -332,7 +335,7 @@ try {
     assert.equal(await readFile(data, 'utf8'), saved);
 
     const { prepareStableReplay, stageReplayFile } = await import(pathToFileURL(join(movedPackage, 'app/server/showcase-replay-files.js')));
-    const tempReplays = join(movedPackage, 'OCLR-data/ReplayTemp');
+    const tempReplays = join(movedPackage, portableRoot, 'ReplayTemp');
     process.env.OCLR_LAUNCHER_SETTINGS = join(movedPackage, launcherDir, 'settings.json');
     process.env.OCLR_REPLAY_TEMP = tempReplays;
     try {

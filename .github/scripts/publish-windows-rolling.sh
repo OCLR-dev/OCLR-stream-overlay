@@ -3,7 +3,7 @@ set -euo pipefail
 
 case "$GITHUB_REF_NAME" in
   main) tag=rolling-preview; package=OCLR-Windows-x64; title='OCLR 主版预览版' ;;
-  test/custom-match) tag=rolling-custom-match; package=OCLR-Custom-Match-Windows-x64; title='OCLR Custom-Match' ;;
+  test/custom-match) tag=rolling-custom-match; package=Tourney-Overlay-Windows-x64; title='osu! 赛事直播工作台（通用版）' ;;
   *) echo 'Unsupported rolling branch' >&2; exit 1 ;;
 esac
 

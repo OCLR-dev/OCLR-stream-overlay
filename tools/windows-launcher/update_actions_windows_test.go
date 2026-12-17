@@ -91,7 +91,7 @@ func TestLauncherUpdateEligibility(t *testing.T) {
 }
 
 func TestLauncherUpdateCompatibility(t *testing.T) {
-	current := updateTarget{Version: "0.1.2", Channel: "custom-event", Package: "Autumn", Executable: "OCLR-Custom-Match.exe", TemplateHash: "a", BuildNumber: 8}
+	current := updateTarget{Version: "0.1.2", Channel: "custom-event", Package: "Autumn", Executable: "Tourney-Overlay.exe", TemplateHash: "a", BuildNumber: 8}
 	for _, test := range []struct {
 		name string
 		edit func(*updateTarget)

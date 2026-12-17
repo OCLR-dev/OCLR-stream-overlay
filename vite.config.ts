@@ -21,7 +21,7 @@ export default defineConfig({
       allow: [
         fileURLToPath(new URL('./ui', import.meta.url)),
         fileURLToPath(new URL('./src/playing-layout.js', import.meta.url)),
-        fileURLToPath(new URL('./tools/windows-launcher/assets/oclr-stream.ico', import.meta.url)),
+        fileURLToPath(new URL('./tools/windows-launcher/assets/tourney-overlay.ico', import.meta.url)),
       ],
     },
     // The local server requires same-origin writes, so requests proxied from

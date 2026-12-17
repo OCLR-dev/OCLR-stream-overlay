@@ -10,7 +10,10 @@ import (
 	"strings"
 )
 
-const storageMarker = "OCLR-portable"
+const (
+	storageMarker   = "overlay-portable"
+	portableDataDir = "overlay-data"
+)
 
 type portableStorage struct {
 	packageDir string
@@ -41,10 +44,10 @@ func appDataRoot() (string, error) {
 	if !filepath.IsAbs(local) {
 		return "", errors.New("local app data directory is unavailable")
 	}
-	return filepath.Join(local, "OCLR"), nil
+	return filepath.Join(local, appDataDir), nil
 }
 
-func (s portableStorage) portableRoot() string { return filepath.Join(s.packageDir, "OCLR-data") }
+func (s portableStorage) portableRoot() string { return filepath.Join(s.packageDir, portableDataDir) }
 
 func (s portableStorage) root() (string, error) {
 	if s.enabled {
@@ -90,7 +93,7 @@ func (s portableStorage) change(enabled bool) error {
 	if err := s.preparePortableProfile(); err != nil {
 		return err
 	}
-	return replaceFile(marker, []byte("OCLR portable storage\n"))
+	return replaceFile(marker, []byte("Tourney Overlay portable storage\n"))
 }
 
 func (s portableStorage) preparePortableProfile() error {
@@ -107,7 +110,7 @@ func (s portableStorage) preparePortableProfile() error {
 	if err != nil {
 		return err
 	}
-	stage, err := os.MkdirTemp(s.packageDir, ".oclr-data-")
+	stage, err := os.MkdirTemp(s.packageDir, ".overlay-data-")
 	if err != nil {
 		return err
 	}
@@ -180,7 +183,7 @@ func copyStorageDirectory(source, target string, launcher bool) error {
 			return os.Mkdir(output, 0700)
 		}
 		if !entry.Type().IsRegular() {
-			return errors.New("unsupported file in OCLR data")
+			return errors.New("unsupported file in portable data")
 		}
 		input, err := root.Open(path)
 		if err != nil {

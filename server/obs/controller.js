@@ -7,10 +7,10 @@ import { ObsOutputs } from './outputs.js';
 import { RecordingTimeline } from './recording-timeline.js';
 import { syncBrowserAddresses } from './browser-addresses.js';
 import { chatIdentityCode, ensureStreamChat } from './stream-chat.js';
-import { buildShowcase, installShowcaseCover, installShowcaseArtwork, setShowcaseCover, showcaseScene } from './showcase.js';
+import { buildShowcase, installShowcaseCover, installShowcaseArtwork, setShowcaseCover, showcaseNames } from './showcase.js';
 import { normalizeShowcaseTokens, ordinaryClient, ShowcaseReplay, showcaseTokensUrl } from './showcase-replay.js';
 import { TosuClient } from '../../src/tosu.js';
-import { applyOverlayRendering, arrangeCaptures, buildPreset, exPositions, inspectWindows, measureScenes, newPreset, presetScenes } from './presets.js';
+import { applyOverlayRendering, arrangeCaptures, buildPreset, exPositions, inspectWindows, measureScenes, newPreset, presetNames, presetScenes } from './presets.js';
 import { ensureTournamentAudio } from './audio.js';
 
 const defaults = () => ({ enabled: false, port: 4455, password: '', profiles: [] });
@@ -119,17 +119,20 @@ export class ObsController {
   get profile() { return this.settings.profiles.find(p => p.name === this.collection) || emptyProfile(this.collection); }
   get managed() {
     const p = this.profile;
-    return p.preset?.ready && p.regular === presetScenes.regular && p.ex === presetScenes.ex &&
-      !this.missing({ ...presetScenes, sceneIds: p.preset.sceneIds });
+    if (!p.preset?.ready) return false;
+    const { scenes } = presetNames(p.preset, p);
+    return p.regular === scenes.regular && p.ex === scenes.ex &&
+      !this.missing({ ...scenes, sceneIds: p.preset.sceneIds, preset: p.preset });
   }
   missing(profile) {
-    if (profile.preset?.pendingLayouts?.length && profile.regular === presetScenes.regular && profile.ex === presetScenes.ex) {
+    const scenes = profile.preset ? presetNames(profile.preset, profile).scenes : presetScenes;
+    if (profile.preset?.pendingLayouts?.length && profile.regular === scenes.regular && profile.ex === scenes.ex) {
       return '比赛场景尚未建完，请点「创建比赛场景」继续。';
     }
     for (const [key, label] of [['regular', '常规'], ['ex', ' EX ']]) {
       const name = profile[key], uuid = profile.sceneIds?.[key];
       if (name && (!this.scenes.includes(name) || (uuid && this.sceneIds.get(name) !== uuid))) {
-        const presetScene = profile.preset && name === presetScenes[key] && uuid === profile.preset.sceneIds[key];
+        const presetScene = profile.preset && name === scenes[key] && uuid === profile.preset.sceneIds[key];
         if (presetScene && !this.scenes.includes(name) && !(uuid && [...this.sceneIds.values()].includes(uuid))) {
           return `找不到${label}场景，请点「创建比赛场景」补建。`;
         }
@@ -138,14 +141,18 @@ export class ObsController {
     }
     return '';
   }
+  get showcaseSceneName() {
+    return showcaseNames(this.profile.showcase).scene;
+  }
   get showcaseConfigured() {
     const { showcase } = this.profile;
-    return !!showcase?.ready && this.scenes.includes(showcaseScene) &&
-      (!showcase.sceneUuid || this.sceneIds.get(showcaseScene) === showcase.sceneUuid);
+    const sceneName = showcaseNames(showcase).scene;
+    return !!showcase?.ready && this.scenes.includes(sceneName) &&
+      (!showcase.sceneUuid || this.sceneIds.get(sceneName) === showcase.sceneUuid);
   }
 
   replayLaunchGate() {
-    if (!this.showcaseActive || this.phase !== 'ready' || this.program !== showcaseScene || this.socket?.closed) return 'off';
+    if (!this.showcaseActive || this.phase !== 'ready' || this.program !== this.showcaseSceneName || this.socket?.closed) return 'off';
     return this.showcaseConfirmed === true && this.replay.covered ? 'ready' : 'cover';
   }
 
@@ -174,7 +181,7 @@ export class ObsController {
       const call = this.caller(epoch);
       const checkProgram = async () => {
         if (this.phase !== 'ready' || programRevision !== this.programRevision ||
-            await this.readProgram(call) !== showcaseScene || programRevision !== this.programRevision ||
+            await this.readProgram(call) !== this.showcaseSceneName || programRevision !== this.programRevision ||
             !this.showcaseActive) {
           this.refreshShowcase();
           throw new ObsError('OBS 节目场景已变化，请切回 Showcase 并等遮挡确认后重试。');
@@ -248,7 +255,7 @@ export class ObsController {
 
   refreshShowcase() {
     const configured = this.phase === 'ready' && this.showcaseConfigured && this.profile.showcase.transition?.ready;
-    const active = !!configured && this.program === showcaseScene;
+    const active = !!configured && this.program === this.showcaseSceneName;
     if (active !== !!this.showcaseActive) {
       this.showcaseActive = active;
       if (!active) this.cancelShowcaseAttempt('OBS 已离开 Showcase，请切回并等遮挡确认后重试。');
@@ -425,7 +432,7 @@ export class ObsController {
       this.setScenes(data.scenes);
       this.refreshShowcase();
     } else if (['SceneItemCreated', 'SceneItemRemoved', 'SceneItemListReindexed', 'SceneItemEnableStateChanged'].includes(type) &&
-        (data.sceneName === showcaseScene || (data.sceneUuid && data.sceneUuid === this.profile.showcase?.sceneUuid))) {
+        (data.sceneName === this.showcaseSceneName || (data.sceneUuid && data.sceneUuid === this.profile.showcase?.sceneUuid))) {
       if (this.showcaseSync !== this.epoch) {
         if (this.replay.covered) this.showcaseConfirmed = null;
         this.scheduleShowcase(true);
@@ -578,8 +585,9 @@ export class ObsController {
     const previous = profile.preset ?? await newPreset(call);
     const preset = await buildPreset(call, previous, this.overlayUrl(), this.source,
       progress => this.saveProfile({ ...profile, preset: progress }), this.mode ?? '4v4');
-    const alreadyBound = profile.regular === presetScenes.regular && profile.ex === presetScenes.ex;
-    await this.saveProfile({ ...profile, ...presetScenes, sceneIds: preset.sceneIds, follow: alreadyBound ? profile.follow : true, preset,
+    const { scenes: targetScenes } = presetNames(preset, profile);
+    const alreadyBound = profile.regular === targetScenes.regular && profile.ex === targetScenes.ex;
+    await this.saveProfile({ ...profile, ...targetScenes, sceneIds: preset.sceneIds, follow: alreadyBound ? profile.follow : true, preset,
       ...(profile.streamChat?.code && { streamChat: { ...profile.streamChat, pending: true } }) });
     const { scenes } = await call('GetSceneList');
     this.setScenes(scenes);

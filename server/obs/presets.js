@@ -1,14 +1,38 @@
 import { ObsError } from './socket.js';
 
-export const presetScenes = { regular: 'OCLR · 常规 4v4', ex: 'OCLR · EX 3v3' };
+export const presetScenes = { regular: 'Overlay · 常规', ex: 'Overlay · EX 3v3' };
+export const legacyPresetScenes = { regular: 'OCLR · 常规 4v4', ex: 'OCLR · EX 3v3' };
 export const slots = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4'];
 export const exPositions = slots.filter(slot => !slot.endsWith('4'));
-const browser = 'OCLR · 比赛画面';
 const desktopKind = 'wasapi_output_capture';
-const desktopName = 'OCLR · 桌面音频';
-export const capture = slot => `OCLR · 捕获 ${slot}`;
-const sources = [...slots.map(capture), browser];
+export const capture = slot => `Overlay · 捕获 ${slot}`;
+const captureFor = (prefix, slot) => `${prefix} · 捕获 ${slot}`;
 const layouts = Object.keys(presetScenes);
+
+function isLegacyPreset(preset, profile = null) {
+  if (preset?.naming === 'overlay') return false;
+  if (preset?.naming === 'oclr') return true;
+  if (profile && (profile.regular === legacyPresetScenes.regular || profile.ex === legacyPresetScenes.ex)) return true;
+  if (preset?.inputIds && Object.keys(preset.inputIds).some(name => name.startsWith('OCLR · '))) return true;
+  if (preset?.pendingLocks && Object.values(preset.pendingLocks).some(list => Array.isArray(list) && list.some(name => name.startsWith('OCLR · ')))) return true;
+  return Boolean(preset && preset.naming === undefined);
+}
+
+export function presetNames(preset, profile = null) {
+  const legacy = isLegacyPreset(preset, profile);
+  const prefix = legacy ? 'OCLR' : 'Overlay';
+  const scenes = legacy ? legacyPresetScenes : presetScenes;
+  const browser = `${prefix} · 比赛画面`;
+  const captureOf = slot => captureFor(prefix, slot);
+  return {
+    legacy,
+    scenes,
+    browser,
+    desktopName: `${prefix} · 桌面音频`,
+    capture: captureOf,
+    sources: [...slots.map(captureOf), browser],
+  };
+}
 const overlayFit = {
   alignment: 5, positionX: 0, positionY: 0, scaleX: 1, scaleY: 1, rotation: 0,
   boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: 1920, boundsHeight: 1080,
@@ -51,9 +75,10 @@ export async function newPreset(call) {
   const { inputs } = await call('GetInputList');
   const { groups } = await call('GetGroupList');
   const occupied = new Set([...scenes.map(s => s.sceneName), ...inputs.map(i => i.inputName), ...groups]);
-  const collision = [...Object.values(presetScenes), ...sources].find(name => occupied.has(name));
+  const names = presetNames({ naming: 'overlay' });
+  const collision = [...Object.values(names.scenes), ...names.sources].find(name => occupied.has(name));
   if (collision) throw new ObsError(`「${collision}」已存在。请选择已有场景，或在 OBS 中改名后再创建。`);
-  return { ready: false, kind, sceneIds: {}, lineup: [...exPositions], manualEmpty: [], appliedSource: null };
+  return { naming: 'overlay', ready: false, kind, sceneIds: {}, lineup: [...exPositions], manualEmpty: [], appliedSource: null };
 }
 
 function itemId(items, name) {
@@ -63,8 +88,9 @@ function itemId(items, name) {
 }
 
 function layoutsToBuild(preset, scenes) {
+  const { scenes: targetScenes } = presetNames(preset);
   const pending = new Set(preset.pendingLayouts ?? (preset.ready ? [] : layouts));
-  for (const [layout, sceneName] of Object.entries(presetScenes)) {
+  for (const [layout, sceneName] of Object.entries(targetScenes)) {
     const existing = scenes.find(scene => scene.sceneName === sceneName);
     const uuid = preset.sceneIds[layout];
     if (!existing) {
@@ -78,20 +104,21 @@ function layoutsToBuild(preset, scenes) {
   return layouts.filter(layout => pending.has(layout));
 }
 
-function sceneTarget(layout, ids) {
-  return ids[layout] ? { sceneUuid: ids[layout] } : { sceneName: presetScenes[layout] };
+function sceneTarget(layout, ids, targetScenes = presetScenes) {
+  return ids[layout] ? { sceneUuid: ids[layout] } : { sceneName: targetScenes[layout] };
 }
 
 export async function applyOverlayRendering(call, preset, highResolution) {
   const video = await call('GetVideoSettings');
   if (video.baseWidth !== 1920 || video.baseHeight !== 1080) throw new ObsError('请使用 1920×1080 OBS 基础画布后重试。');
+  const { browser, scenes: targetScenes } = presetNames(preset);
   const knownId = preset.inputIds?.[browser];
   const items = await Promise.all(layouts.map(async layout => {
-    const scene = sceneTarget(layout, preset.sceneIds);
+    const scene = sceneTarget(layout, preset.sceneIds, targetScenes);
     const { sceneItems } = await call('GetSceneItemList', scene);
     const sceneItemId = itemId(sceneItems, browser);
     const { sourceUuid, inputKind } = sceneItems.find(item => item.sceneItemId === sceneItemId);
-    if (inputKind !== 'browser_source' || (knownId && sourceUuid !== knownId)) throw new ObsError('请核对比赛场景中的 OCLR 浏览器源。');
+    if (inputKind !== 'browser_source' || (knownId && sourceUuid !== knownId)) throw new ObsError('请核对比赛场景中的比赛浏览器源。');
     return { sourceUuid, target: { ...scene, sceneItemId } };
   }));
   const inputId = items[0].sourceUuid;
@@ -114,7 +141,7 @@ export async function applyOverlayRendering(call, preset, highResolution) {
 
 // The previous portable package recorded scene IDs only. If both scenes were
 // deleted, an input may still be in use elsewhere; verify its preset settings before reusing it.
-async function matchesLegacyInput(call, input, overlayUrl) {
+async function matchesLegacyInput(call, input, overlayUrl, browser) {
   const { inputSettings } = await call('GetInputSettings', { inputName: input.inputName });
   if (input.inputName === browser) return inputSettings.url === overlayUrl &&
     ((inputSettings.width === 1920 && inputSettings.height === 1080) || (inputSettings.width === 3840 && inputSettings.height === 2160));
@@ -124,6 +151,7 @@ async function matchesLegacyInput(call, input, overlayUrl) {
 
 export async function buildPreset(call, preset, overlayUrl, source, checkpoint, mode = '4v4') {
   const { scenes } = await call('GetSceneList');
+  const names = presetNames(preset);
   const pending = layoutsToBuild(preset, scenes);
   if (!pending.length) return preset;
 
@@ -135,20 +163,20 @@ export async function buildPreset(call, preset, overlayUrl, source, checkpoint, 
   const itemsByLayout = new Map();
   const linked = new Set();
   for (const layout of layouts) {
-    const scene = scenes.find(s => s.sceneName === presetScenes[layout]);
+    const scene = scenes.find(s => s.sceneName === names.scenes[layout]);
     if (!scene) continue;
     sceneIds[layout] = scene.sceneUuid || null;
-    const { sceneItems } = await call('GetSceneItemList', sceneTarget(layout, sceneIds));
+    const { sceneItems } = await call('GetSceneItemList', sceneTarget(layout, sceneIds, names.scenes));
     itemsByLayout.set(layout, sceneItems);
     for (const item of sceneItems) linked.add(item.sourceName);
   }
   // Older profiles identify shared inputs through the surviving preset scene.
   // Check both layouts and their names before writing anything to OBS.
   const occupied = new Set([...scenes.map(s => s.sceneName), ...groups]);
-  const collision = sources.find(name => occupied.has(name)) ??
-    pending.map(layout => presetScenes[layout]).find(name => groups.includes(name) || byName.has(name));
+  const collision = names.sources.find(name => occupied.has(name)) ??
+    pending.map(layout => names.scenes[layout]).find(name => groups.includes(name) || byName.has(name));
   if (collision) throw new ObsError(`「${collision}」的名称已被占用，请在 OBS 中改名后再点「创建比赛场景」。`);
-  for (const name of sources) {
+  for (const name of names.sources) {
     const input = byName.get(name);
     if (!input) {
       const renamed = inputIds[name] && inputs.find(other => other.inputUuid === inputIds[name]);
@@ -156,11 +184,11 @@ export async function buildPreset(call, preset, overlayUrl, source, checkpoint, 
       delete inputIds[name]; // A retry can recognize its replacement through the scene we create below.
       continue;
     }
-    const expectedKind = name === browser ? 'browser_source' : preset.kind;
+    const expectedKind = name === names.browser ? 'browser_source' : preset.kind;
     const savedId = inputIds[name];
     let owned = savedId ? savedId === input.inputUuid : linked.has(name);
     if (!owned && !savedId && (preset.ready || Object.hasOwn(inputIds, name)) && input.inputKind === expectedKind) {
-      owned = await matchesLegacyInput(call, input, overlayUrl);
+      owned = await matchesLegacyInput(call, input, overlayUrl, names.browser);
     }
     if (!owned || input.inputKind !== expectedKind) {
       throw new ObsError(`「${name}」与原预设来源不符，请在 OBS 中给该来源改名后再点「创建比赛场景」。`);
@@ -180,17 +208,17 @@ export async function buildPreset(call, preset, overlayUrl, source, checkpoint, 
   for (const layout of pending) {
     let sceneItems = itemsByLayout.get(layout);
     if (!sceneItems) {
-      const result = await call('CreateScene', { sceneName: presetScenes[layout] });
+      const result = await call('CreateScene', { sceneName: names.scenes[layout] });
       sceneIds[layout] = result.sceneUuid || null;
       await saveProgress();
       sceneItems = [];
     }
-    const target = sceneTarget(layout, sceneIds);
-    const missing = sources.filter(name => !sceneItems.some(item => item.sourceName === name));
+    const target = sceneTarget(layout, sceneIds, names.scenes);
+    const missing = names.sources.filter(name => !sceneItems.some(item => item.sourceName === name));
     pendingLocks[layout] = [...new Set([...(pendingLocks[layout] ?? []), ...missing])];
     await saveProgress();
     for (const name of missing) {
-      const overlay = name === browser;
+      const overlay = name === names.browser;
       if (byName.has(name)) {
         const input = inputIds[name] ? { sourceUuid: inputIds[name] } : { sourceName: name };
         await call('CreateSceneItem', { ...target, ...input, sceneItemEnabled: false });
@@ -204,7 +232,7 @@ export async function buildPreset(call, preset, overlayUrl, source, checkpoint, 
       }
     }
     const { sceneItems: items } = await call('GetSceneItemList', target);
-    const overlay = { ...target, sceneItemId: itemId(items, browser) };
+    const overlay = { ...target, sceneItemId: itemId(items, names.browser) };
     await call('SetSceneItemTransform', { ...overlay, sceneItemTransform: overlayFit });
     await call('SetSceneItemIndex', { ...overlay, sceneItemIndex: items.length - 1 });
     await call('SetSceneItemEnabled', { ...overlay, sceneItemEnabled: true });
@@ -223,14 +251,14 @@ export async function buildPreset(call, preset, overlayUrl, source, checkpoint, 
     lineupDirty: pending.includes('ex') ? false : preset.lineupDirty };
 }
 
-async function availableDesktopName(call, inputs) {
+async function availableDesktopName(call, inputs, baseName) {
   const { inputKinds } = await call('GetInputKindList');
   if (!inputKinds.includes(desktopKind)) throw new ObsError('OBS 缺少音频输出采集。请在 OBS 的「设置 → 音频」启用桌面音频，再点「创建比赛场景」。');
   const { scenes } = await call('GetSceneList');
   const { groups } = await call('GetGroupList');
   const usedNames = new Set([...inputs.map(i => i.inputName), ...scenes.map(s => s.sceneName), ...groups]);
-  let inputName = desktopName;
-  for (let n = 2; usedNames.has(inputName); n++) inputName = `${desktopName} (${n})`;
+  let inputName = baseName;
+  for (let n = 2; usedNames.has(inputName); n++) inputName = `${baseName} (${n})`;
   return inputName;
 }
 
@@ -243,12 +271,13 @@ async function placeDesktopItem(call, target, sceneItemId) {
 // Global desktop devices already feed every scene. When none is configured,
 // use one playback input for both layouts, including presets from older packages.
 export async function ensureDesktopAudio(call, preset, remember) {
+  const names = presetNames(preset);
   let saved = preset.desktopAudio;
   // Only an interrupted addition needs placement on retry. Existing outputs may
   // have been unlocked or moved in OBS, including the same input in another scene.
   const pending = preset.pendingDesktopItem;
   if (pending) {
-    const target = sceneTarget(pending.layout, preset.sceneIds);
+    const target = sceneTarget(pending.layout, preset.sceneIds, names.scenes);
     if ((target.sceneUuid || null) === pending.sceneUuid) {
       const { sceneItems } = await call('GetSceneItemList', target);
       const item = sceneItems.find(i => i.inputKind === desktopKind && i.sourceName === pending.name &&
@@ -270,7 +299,7 @@ export async function ensureDesktopAudio(call, preset, remember) {
   if (globalDesktop && !owned) return;
   const scenes = [];
   for (const layout of layouts) {
-    const target = sceneTarget(layout, preset.sceneIds);
+    const target = sceneTarget(layout, preset.sceneIds, names.scenes);
     const { sceneItems } = await call('GetSceneItemList', target);
     scenes.push({ layout, target, outputs: sceneItems.filter(item => item.inputKind === desktopKind) });
   }
@@ -293,7 +322,7 @@ export async function ensureDesktopAudio(call, preset, remember) {
       await call('SetSceneItemEnabled', { ...target, sceneItemId: existingItem.sceneItemId, sceneItemEnabled: true });
       continue;
     }
-    const name = shared?.inputName ?? await availableDesktopName(call, inputs);
+    const name = shared?.inputName ?? await availableDesktopName(call, inputs, names.desktopName);
     await remember({ pendingDesktopItem: {
       layout, sceneUuid: target.sceneUuid || null, name, uuid: shared?.inputUuid || null, newInput: !shared,
     } });
@@ -314,16 +343,17 @@ export async function ensureDesktopAudio(call, preset, remember) {
 // Only owned scene items are adjusted. Normal follow/reconnect and a repeated
 // create skip this entirely once the saved geometry matches the session.
 export async function arrangeCaptures(call, preset, source, layouts = ['regular', 'ex'], mode = '4v4') {
+  const names = presetNames(preset);
   const regularCount = Math.max(1, Math.min(4, Number.parseInt(mode, 10) || 4));
   const regularSlots = modeSlots(regularCount);
   for (const layout of layouts) {
-    const target = sceneTarget(layout, preset.sceneIds);
+    const target = sceneTarget(layout, preset.sceneIds, names.scenes);
     const { sceneItems } = await call('GetSceneItemList', target);
     const ex = layout === 'ex';
     const positions = ex ? exPositions : regularSlots;
     const lineup = ex ? preset.lineup : regularSlots;
     const count = ex ? 3 : regularCount;
-    const items = slots.map(slot => ({ slot, ...target, sceneItemId: itemId(sceneItems, capture(slot)) }));
+    const items = slots.map(slot => ({ slot, ...target, sceneItemId: itemId(sceneItems, names.capture(slot)) }));
     for (const { slot, ...item } of items) {
       if (!lineup.includes(slot)) await call('SetSceneItemEnabled', { ...item, sceneItemEnabled: false });
     }
@@ -357,19 +387,21 @@ export function windowOptions(items) {
 }
 
 export async function inspectWindows(call, preset, { edit, useDesktopAudio = false, mode = '4v4' } = {}) {
-  const { propertyItems } = await call('GetInputPropertiesListPropertyItems', { inputName: capture('A1'), propertyName: 'window' });
+  const names = presetNames(preset);
+  const { propertyItems } = await call('GetInputPropertiesListPropertyItems', { inputName: names.capture('A1'), propertyName: 'window' });
   const { choices, windows } = windowOptions(propertyItems);
   const activeSlots = modeSlots(mode);
   const bindings = {};
   for (const slot of activeSlots) {
-    const { inputSettings, inputKind } = await call('GetInputSettings', { inputName: capture(slot) });
+    const inputName = names.capture(slot);
+    const { inputSettings, inputKind } = await call('GetInputSettings', { inputName });
     if (useDesktopAudio && inputKind === preset.kind && inputSettings.capture_audio) {
-      await call('SetInputSettings', { inputName: capture(slot), inputSettings: { capture_audio: false }, overlay: true });
+      await call('SetInputSettings', { inputName, inputSettings: { capture_audio: false }, overlay: true });
     }
     bindings[slot] = inputSettings.window || '';
   }
   const assign = async (slot, value) => {
-    await call('SetInputSettings', { inputName: capture(slot), inputSettings: { window: value, priority: 1 }, overlay: true });
+    await call('SetInputSettings', { inputName: names.capture(slot), inputSettings: { window: value, priority: 1 }, overlay: true });
     bindings[slot] = value;
   };
   if (edit) {
@@ -392,12 +424,13 @@ export async function inspectWindows(call, preset, { edit, useDesktopAudio = fal
     const ambiguous = value ? choices.some(w => w.value === value) && !present : candidates.length > 1 || (candidates.length === 1 && !windows.includes(candidates[0]));
     const status = duplicate ? '多个槽位使用同一窗口，请补选' : present ? '已绑定' : manualEmpty ? '手动留空'
       : ambiguous ? '窗口有歧义，请补选或关闭重名窗口' : value ? '原窗口未识别，请核对' : '未找到窗口，请补选';
-    rows.push({ slot, input: capture(slot), value, status });
+    rows.push({ slot, input: names.capture(slot), value, status });
   }
   return { windows, rows };
 }
 
 export async function measureScenes(call, profile, managed) {
+  const names = managed ? presetNames(profile.preset, profile) : null;
   const rows = [];
   const windows = new Map();
   for (const layout of ['regular', 'ex']) {
@@ -406,7 +439,7 @@ export async function measureScenes(call, profile, managed) {
     for (const item of sceneItems) {
       if ([desktopKind, 'wasapi_process_output_capture'].includes(item.inputKind)) continue;
       const { sceneItemTransform: t } = await call('GetSceneItemTransform', { sceneName, sceneItemId: item.sceneItemId });
-      const slot = managed && slots.find(s => capture(s) === item.sourceName);
+      const slot = managed && slots.find(s => names.capture(s) === item.sourceName);
       if (slot && !windows.has(slot)) {
         const { inputSettings } = await call('GetInputSettings', { inputName: item.sourceName });
         windows.set(slot, inputSettings.window || null);

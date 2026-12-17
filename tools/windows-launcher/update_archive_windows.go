@@ -56,9 +56,9 @@ func decodeUpdateMarker(reader io.Reader, expectedBuild string) (updateTarget, e
 			return result, errors.New("主程序安装包名称不符")
 		}
 	case "custom-match", "custom-event":
-		exe = "OCLR-Custom-Match.exe"
-		if marker.UpdateChannel == "custom-match" && marker.Label != "OCLR-Custom-Match-Windows-x64" {
-			return result, errors.New("Custom-Match 安装包名称不符")
+		exe = "Tourney-Overlay.exe"
+		if marker.UpdateChannel == "custom-match" && marker.Label != "Tourney-Overlay-Windows-x64" {
+			return result, errors.New("通用赛事版安装包名称不符")
 		}
 	default:
 		return result, errors.New("未知的更新渠道")
@@ -130,7 +130,7 @@ func validUpdatePath(name string) bool {
 		}
 	}
 	top, _, _ := strings.Cut(strings.ToLower(name), "/")
-	return !strings.HasPrefix(top, ".") && top != "oclr-data" && top != "oclr-portable"
+	return !strings.HasPrefix(top, ".") && top != "overlay-data" && top != "overlay-portable" && top != "oclr-data" && top != "oclr-portable"
 }
 
 func readUpdateManifest(root *os.Root, filename string) (map[string]string, error) {
