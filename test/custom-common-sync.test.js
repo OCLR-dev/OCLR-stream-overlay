@@ -144,7 +144,8 @@ test('custom cleared Ranking clients do not swallow the next explicit Pick', asy
 });
 
 test('custom EX is charged once, refunded on replay-last-map and preserves independent corrections', () => {
-  let s = send(prepared(), 'set-ex', { team: 'a', remaining: { a: 2, b: 2 } });
+  let s = send(prepared(), 'setting', { field: 'exEnabled', value: true });
+  s = send(s, 'set-ex', { team: 'a', remaining: { a: 2, b: 2 } });
   s = send(s, 'record-map-result', { entryId: 'm1', winner: 'a' });
   assert.equal(s.ex.remaining.a, 1);
   s = send(s, 'update-map-result', { id: s.mapResults[0].id, winner: 'b' });

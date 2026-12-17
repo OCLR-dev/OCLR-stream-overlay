@@ -2,6 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { parseBpRule, resolveActor, validBestOf, normalizeWsUrl } from './custom-rules.js';
 import { followScene } from './presentation.js';
 import {
+  MAX_BAN_COUNT,
+  banCountOf,
+  allowSameModBanOf,
+  fmEzMultiplierOf,
+  exEnabledOf,
   exhibitionOf,
   fixedSeries,
   targetOf,
@@ -22,6 +27,11 @@ import {
 import { migrateToV3 } from './records.js';
 
 export {
+  MAX_BAN_COUNT,
+  banCountOf,
+  allowSameModBanOf,
+  fmEzMultiplierOf,
+  exEnabledOf,
   targetOf,
   seriesOf,
   seriesComplete,
@@ -123,6 +133,12 @@ export function newCustomSession(options = {}) {
     stageName: '',
     bestOf: null,
     bpRule: '',
+    exEnabled: false,
+    fmEzMultiplier: 1,
+    banCount: 2,
+    allowSameModBan: true,
+    logoMode: 'text',
+    logoUpdatedAt: null,
   });
   s.auto.wsUrl = '';
   return s;
@@ -225,9 +241,9 @@ function normalizeExhibition(value) {
   };
 }
 
-function normalizeBpAction(action) {
+function normalizeBpAction(action, maxBanSlots = 2) {
   requireValue(action && ['ban', 'pick'].includes(action.kind) && side(action.team), '请明确 BP 动作与行动队伍');
-  requireValue(action.kind !== 'ban' || [0, 1].includes(action.slot), 'Ban 槽位无效');
+  requireValue(action.kind !== 'ban' || (Number.isSafeInteger(action.slot) && action.slot >= 0 && action.slot < maxBanSlots), 'Ban 槽位无效');
   return {
     kind: action.kind,
     team: action.team,
@@ -300,13 +316,19 @@ function syncCustomFlow(s) {
   const resolved = rule.map(row => ({ ...row, team: resolveActor(row.actor, s.roll) }));
   s.bpCursor = null;
   if (!rule.length || resolved.some(row => !row.team)) return false;
+  const banCount = banCountOf(s);
   const counts = { a: 0, b: 0 };
   const queue = [];
   for (const row of resolved) {
     if (row.kind === 'alternate') continue;
     const slot = row.kind === 'ban' ? counts[row.team]++ : null;
-    requireValue(slot === null || slot < 2, '现有界面每队支持两个 Ban 槽，请核对规则');
-    queue.push(normalizeBpAction({ kind: row.kind, team: row.team, slot }));
+    requireValue(
+      slot === null || slot < banCount,
+      banCount === 0
+        ? '当前设置每队 0 个 Ban 槽，请先增加 Ban 数量或移除规则中的 ban'
+        : `当前每队支持 ${banCount} 个 Ban 槽，请核对规则或调整每队 Ban 数量`,
+    );
+    queue.push(normalizeBpAction({ kind: row.kind, team: row.team, slot }, banCount));
   }
   const repeatTeam = resolved.find(row => row.kind === 'alternate')?.team || null;
   s.bpCursor = {
@@ -331,7 +353,7 @@ function syncRollFlow(s) {
   }
   const { banFirst, pickFirst } = s.roll;
   if (s.bpCursor?.mode === 'roll' && s.bpCursor.banFirst === banFirst && s.bpCursor.pickFirst === pickFirst) return true;
-  const queue = rulesOf(s).opening({ banFirst, pickFirst }).map(normalizeBpAction);
+  const queue = rulesOf(s).opening({ banFirst, pickFirst }).map(item => normalizeBpAction(item, banCountOf(s)));
   const current = queue.shift() || null;
   s.bpCursor = { mode: 'roll', banFirst, pickFirst, current, queue, nextPair: 2 };
   return true;
@@ -364,7 +386,7 @@ export function takeNextBpAction(s) {
     }
     if (cursor.mode !== 'roll') return;
     const first = cursor.pickFirst || s.roll.pickFirst || 'a';
-    cursor.queue.push(...rulesOf(s).replenish(first, cursor.nextPair).map(normalizeBpAction));
+    cursor.queue.push(...rulesOf(s).replenish(first, cursor.nextPair).map(item => normalizeBpAction(item, banCountOf(s))));
     cursor.nextPair++;
   };
   for (;;) {
@@ -395,7 +417,7 @@ export function syncWinnerValidity(s) {
 
 function clearEntryMarks(s, entryId) {
   for (const team of SIDES) {
-    for (const slot of [0, 1]) {
+    for (let slot = 0; slot < s.bans[team].length; slot++) {
       if (s.bans[team][slot] === entryId) s.bans[team][slot] = null;
     }
   }
@@ -429,7 +451,10 @@ function updatePool(s, entries) {
   requireValue([...used].every(id => pool.some(e => e.id === id)), '不能删除已 Ban 或已 Pick 的谱面；请先清除对应图池标记');
   for (const slots of Object.values(s.bans)) {
     const mods = slots.filter(Boolean).map(id => pool.find(e => e.id === id).mod);
-    requireValue(!mods.includes('TB') && ['HD', 'HR', 'DT'].every(mod => mods.filter(m => m === mod).length <= 1), '该谱面改动会使现有 Ban 不符合限制，请先修正 Ban');
+    requireValue(!mods.includes('TB'), 'TB 不可 Ban');
+    if (!allowSameModBanOf(s)) {
+      requireValue(['HD', 'HR', 'DT'].every(mod => mods.filter(m => m === mod).length <= 1), '该谱面改动会使现有 Ban 不符合限制，请先修正 Ban');
+    }
   }
   if (s.activePick) {
     const after = pool.find(e => e.id === s.activePick.entryId);
@@ -705,25 +730,30 @@ function applyCommand(s, command) {
       }
 
       if (p.action === 'ban') {
+        const banCount = banCountOf(s);
+        requireValue(banCount > 0, '本场已设为 0 Ban；如需 Ban 图请在「比赛配置 → 本场资料」调整每队 Ban 数量');
         requireValue(entry.mod !== 'TB', 'TB 不可 Ban');
         requireValue(side(p.team), '请选择 Ban 队伍');
+        const allSlots = Array.from({ length: banCount }, (_, i) => i);
         let slot;
         if (p.slot !== undefined) {
-          requireValue([0, 1].includes(p.slot), 'Ban 槽位无效');
+          requireValue(Number.isSafeInteger(p.slot) && p.slot >= 0 && p.slot < banCount, 'Ban 槽位无效');
           slot = p.slot;
         } else {
           const existingOwn = s.bans[p.team].indexOf(entry.id);
           slot = existingOwn >= 0
             ? existingOwn
-            : [0, 1].find(i => !s.bans[p.team][i] && !s.emptyBans[p.team][i]);
-          if (slot === undefined) slot = [0, 1].find(i => !s.bans[p.team][i]);
-          requireValue(slot !== undefined, '该队两个 Ban 槽已满，请指定槽位或先清除');
+            : allSlots.find(i => !s.bans[p.team][i] && !s.emptyBans[p.team][i]);
+          if (slot === undefined) slot = allSlots.find(i => !s.bans[p.team][i]);
+          requireValue(slot !== undefined, `该队 ${banCount} 个 Ban 槽已满，请指定槽位或先清除`);
         }
-        requireValue(
-          !['HD', 'HR', 'DT'].includes(entry.mod) ||
-          !s.bans[p.team].some((id, idx) => idx !== slot && id !== entry.id && entryOf(s, id)?.mod === entry.mod),
-          '同队不能重复 Ban 此 mod（NM/FM 例外）',
-        );
+        if (!allowSameModBanOf(s)) {
+          requireValue(
+            !['HD', 'HR', 'DT'].includes(entry.mod) ||
+            !s.bans[p.team].some((id, idx) => idx !== slot && id !== entry.id && entryOf(s, id)?.mod === entry.mod),
+            '同队不能重复 Ban 此 mod（NM/FM 例外）',
+          );
+        }
         clearEntryMarks(s, entry.id);
         s.bans[p.team][slot] = entry.id;
         s.emptyBans[p.team][slot] = false;
@@ -765,7 +795,9 @@ function applyCommand(s, command) {
     }
 
     case 'set-ban-slot': {
-      requireValue(side(p.team) && [0, 1].includes(p.slot), '请选择队伍及 Ban 1／Ban 2');
+      const banCount = banCountOf(s);
+      requireValue(banCount > 0, '本场已设为 0 Ban');
+      requireValue(side(p.team) && Number.isSafeInteger(p.slot) && p.slot >= 0 && p.slot < banCount, '请选择有效的队伍及 Ban 槽位');
       const empty = p.empty === true;
       requireValue(p.entryId === null || typeof p.entryId === 'string', 'Ban 谱面参数无效');
       requireValue(!empty || p.entryId === null, '空 Ban 不能同时指定谱面');
@@ -773,11 +805,13 @@ function applyCommand(s, command) {
       if (p.entryId !== null) {
         entry = entryOf(s, p.entryId);
         requireValue(entry && entry.mod !== 'TB', '请选择本场图池中的普通谱面，TB 不可 Ban');
-        requireValue(
-          !['HD', 'HR', 'DT'].includes(entry.mod) ||
-          !s.bans[p.team].some((id, idx) => idx !== p.slot && id !== entry.id && entryOf(s, id)?.mod === entry.mod),
-          '同队不能重复 Ban 此 mod（NM/FM 例外）',
-        );
+        if (!allowSameModBanOf(s)) {
+          requireValue(
+            !['HD', 'HR', 'DT'].includes(entry.mod) ||
+            !s.bans[p.team].some((id, idx) => idx !== p.slot && id !== entry.id && entryOf(s, id)?.mod === entry.mod),
+            '同队不能重复 Ban 此 mod（NM/FM 例外）',
+          );
+        }
         clearEntryMarks(s, entry.id);
       }
       s.bans[p.team][p.slot] = entry ? entry.id : null;
@@ -790,9 +824,10 @@ function applyCommand(s, command) {
     }
 
     case 'skip-ban': {
+      const banCount = banCountOf(s);
       const team = p.team ?? (s.bpCursor?.current?.kind === 'ban' ? s.bpCursor.current.team : null);
       const slot = p.slot ?? (s.bpCursor?.current?.kind === 'ban' ? s.bpCursor.current.slot : null);
-      requireValue(side(team) && [0, 1].includes(slot), '请指定空 Ban 的队伍与槽位');
+      requireValue(side(team) && Number.isSafeInteger(slot) && slot >= 0 && slot < banCount, '请指定空 Ban 的队伍与槽位');
       s.bans[team][slot] = null;
       s.emptyBans[team][slot] = true;
       if (s.bpCursor?.current?.kind === 'ban' && s.bpCursor.current.team === team && s.bpCursor.current.slot === slot) {
@@ -810,7 +845,8 @@ function applyCommand(s, command) {
         return '当前已采用双方各一次 Ban，随后自动交替 Pick；保留当前动作与进度';
       }
       if (p.value) {
-        requireValue(!SIDES.some(t => s.bans[t][1] || s.emptyBans[t][1]), '已有第二轮 Ban，请先核对或撤销后再采用单轮 Ban 流程');
+        requireValue(banCountOf(s) >= 1, '单轮 Ban 预设至少需要每队 1 个 Ban 槽，请先调整 Ban 数量');
+        requireValue(!SIDES.some(t => s.bans[t].slice(1).some(Boolean) || s.emptyBans[t].slice(1).some(Boolean)), '已有第二轮及以上 Ban，请先核对或撤销后再采用单轮 Ban 流程');
         s.match.bpPreset = p.value;
         s.match.bpRule = '';
         syncSimpleFlow(s);
@@ -841,16 +877,17 @@ function applyCommand(s, command) {
         return '已清空 BP 顺位游标';
       }
       const mode = p.mode === 'roll' ? 'roll' : p.mode === 'rule' ? 'rule' : 'manual';
+      const banCount = banCountOf(s);
       let queue;
       if (p.queue !== undefined) {
         requireValue(Array.isArray(p.queue) && p.queue.length <= 40, 'BP 序列过长');
-        queue = p.queue.map(normalizeBpAction);
+        queue = p.queue.map(item => normalizeBpAction(item, banCount));
       } else {
         queue = s.bpCursor?.queue ? clone(s.bpCursor.queue) : [];
       }
       let current;
       if (p.current !== undefined) {
-        current = p.current === null ? null : normalizeBpAction(p.current);
+        current = p.current === null ? null : normalizeBpAction(p.current, banCount);
       } else {
         current = s.bpCursor?.current ? clone(s.bpCursor.current) : null;
       }
@@ -874,7 +911,7 @@ function applyCommand(s, command) {
     }
 
     case 'set-ex': {
-      requireValue(rulesOf(s).ex, '表演赛不使用 S11 EX 规则');
+      requireValue(rulesOf(s).ex, s.match.custom ? '本场未启用 EX 规则；如需使用请在「比赛配置 → 本场资料」开启' : '表演赛不使用 S11 EX 规则');
       const nextTeam = p.team !== undefined ? p.team : s.ex.team;
       requireValue(nextTeam === null || side(nextTeam), 'EX 开启方无效');
       let nextRemaining = { ...s.ex.remaining };
@@ -1018,9 +1055,70 @@ function applyCommand(s, command) {
         s.match.title = value;
       } else if (field === 'mode') {
         const exhibition = exhibitionOf(s);
-        requireValue((exhibition ? ['1v1', '2v2', '3v3', '4v4'] : ['3v3', '4v4']).includes(value), '常规人数无效');
+        requireValue((s.match.custom || exhibition ? ['1v1', '2v2', '3v3', '4v4'] : ['3v3', '4v4']).includes(value), '常规人数无效');
         if (exhibition && s.match.mode !== value) exhibition.autoResults = false;
         s.match.mode = value;
+        if (s.match.custom && value === '1v1') {
+          s.match.exEnabled = false;
+          s.ex.team = null;
+        }
+      } else if (field === 'exEnabled') {
+        requireValue(s.match.custom && typeof value === 'boolean', 'EX 规则开关仅用于自定义赛事');
+        requireValue(!value || Number.parseInt(s.match.mode, 10) >= 2, '1v1 赛制无法开启减员 EX 规则');
+        s.match.exEnabled = value;
+        if (!value) s.ex.team = null;
+      } else if (field === 'fmEzMultiplier') {
+        requireValue(s.match.custom && typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 3, 'FM EZ 倍率须为 1 到 3 之间的数字');
+        s.match.fmEzMultiplier = Math.round(value * 100) / 100;
+      } else if (field === 'banCount') {
+        requireValue(s.match.custom && Number.isSafeInteger(value) && value >= 0 && value <= MAX_BAN_COUNT, `每队 Ban 数量须为 0 到 ${MAX_BAN_COUNT} 的整数`);
+        const currentCount = banCountOf(s);
+        if (value < currentCount) {
+          const hasOverflow = SIDES.some(t => s.bans[t].slice(value).some(Boolean) || s.emptyBans[t].slice(value).some(Boolean));
+          requireValue(!hasOverflow, '超出新上限的 Ban 槽已有记录，请先清除对应 Ban 后再减少数量');
+          if (s.bpCursor?.current?.kind === 'ban' && s.bpCursor.current.slot >= value) {
+            throw new SessionRejection('当前 BP 顺位包含超出新上限的 Ban，请先调整 BP 规则或游标');
+          }
+          if (s.bpCursor?.queue?.some(item => item.kind === 'ban' && item.slot >= value)) {
+            throw new SessionRejection('待执行 BP 队列包含超出新上限的 Ban，请先调整 BP 规则或游标');
+          }
+        }
+        if (value === 0 && s.match.bpPreset === 'single-ban-alternate') {
+          throw new SessionRejection('单轮 Ban 预设至少需要 1 个 Ban 槽，请先取消预设');
+        }
+        if (s.match.bpRule) {
+          const parsed = parseBpRule(s.match.bpRule);
+          const counts = { a: 0, b: 0 };
+          for (const row of parsed) {
+            if (row.kind !== 'ban') continue;
+            const team = resolveActor(row.actor, s.roll) || (row.actor.includes('other') ? 'b' : 'a');
+            counts[team]++;
+            requireValue(counts[team] <= value, `当前文字 BP 规则需要超过 ${value} 个 Ban 槽，请先修改规则`);
+          }
+        }
+        s.match.banCount = value;
+        for (const team of SIDES) {
+          s.bans[team] = Array.from({ length: value }, (_, i) => s.bans[team][i] ?? null);
+          s.emptyBans[team] = Array.from({ length: value }, (_, i) => Boolean(s.emptyBans[team][i]));
+        }
+        if (!bpStarted(s) && s.bpCursor?.mode !== 'manual') syncCustomFlow(s);
+      } else if (field === 'allowSameModBan') {
+        requireValue(s.match.custom && typeof value === 'boolean', '同 Mod Ban 限制开关无效');
+        if (!value) {
+          for (const slots of Object.values(s.bans)) {
+            const mods = slots.filter(Boolean).map(id => entryOf(s, id)?.mod).filter(Boolean);
+            requireValue(['HD', 'HR', 'DT'].every(mod => mods.filter(m => m === mod).length <= 1), '已有同队重复 Ban 同一 HD/HR/DT，请先修正 Ban 后再开启限制');
+          }
+        }
+        s.match.allowSameModBan = value;
+      } else if (field === 'logoMode') {
+        requireValue(s.match.custom && ['text', 'image', 'hidden'].includes(value), '赛事 Logo 显示方式无效');
+        s.match.logoMode = value;
+      } else if (field === 'logoUpdatedAt') {
+        requireValue(s.match.custom && (value === null || (typeof value === 'string' && value.length <= 64)), '赛事 Logo 标识无效');
+        s.match.logoUpdatedAt = value;
+        if (value && s.match.logoMode !== 'hidden') s.match.logoMode = 'image';
+        if (!value && s.match.logoMode === 'image') s.match.logoMode = 'text';
       } else if (field === 'source') {
         requireValue(['4x3', '16x9'].includes(value), '游戏源比例无效');
         s.match.source = value;
@@ -1037,7 +1135,12 @@ function applyCommand(s, command) {
       } else {
         throw new Error('设置字段无效');
       }
-      return `已同步${{ stageName: '阶段名称', bestOf: 'BO', title: '比赛标题', mode: '常规人数', source: '游戏源比例', 'team-name': '队名', roster: '队伍名单', pool: '本场图池' }[field]}，保留比赛进度与记录`;
+      return `已同步${{
+        stageName: '阶段名称', bestOf: 'BO', title: '比赛标题', mode: '常规人数', source: '游戏源比例',
+        exEnabled: 'EX 规则开关', fmEzMultiplier: 'FM EZ 倍率', banCount: '每队 Ban 数量',
+        allowSameModBan: '同 Mod Ban 规则', logoMode: '赛事 Logo 显示方式', logoUpdatedAt: '赛事 Logo',
+        'team-name': '队名', roster: '队伍名单', pool: '本场图池',
+      }[field]}，保留比赛进度与记录`;
     }
 
     case 'set-stage': {
@@ -1126,10 +1229,11 @@ function applyCommand(s, command) {
 
     case 'clear-records': {
       const kept = { schema: 3, id: s.id, match: s.match, pool: s.pool, auto: s.auto };
+      const banCount = banCountOf(s);
       Object.assign(s, {
         series: { a: 0, b: 0 },
-        bans: { a: [null, null], b: [null, null] },
-        emptyBans: { a: [false, false], b: [false, false] },
+        bans: { a: Array.from({ length: banCount }, () => null), b: Array.from({ length: banCount }, () => null) },
+        emptyBans: { a: Array.from({ length: banCount }, () => false), b: Array.from({ length: banCount }, () => false) },
         picks: {},
         activePick: null,
         mapResults: [],
@@ -1161,6 +1265,12 @@ function applyCommand(s, command) {
     case 'next-match': {
       requireValue(p.keepRoomBinding === undefined || typeof p.keepRoomBinding === 'boolean', '房间连接保留选项无效');
       const fresh = s.match.custom ? newCustomSession(contextOf(s)) : newSession(contextOf(s));
+      if (s.match.custom && s.match.logoUpdatedAt) {
+        fresh.match.logoUpdatedAt = s.match.logoUpdatedAt;
+        fresh.match.logoMode = s.match.logoMode || 'image';
+      } else if (s.match.custom && s.match.logoMode === 'hidden') {
+        fresh.match.logoMode = 'hidden';
+      }
       if (p.keepRoomBinding) {
         requireValue(s.auto.profile === 'stable-tourney' && s.auto.left && s.auto.right, '尚未收到 tosu 房间队名');
         fresh.auto = clone(s.auto);
@@ -1237,11 +1347,13 @@ export function observedTransition(state, operation, message, eventId, { undo = 
       requireValue(isPoolEntryAvailable(next, entry.id), '该图已被 Ban、Pick 或已完赛');
       if (action.kind === 'ban') {
         requireValue(next.bans[action.team][action.slot] === null && !next.emptyBans[action.team][action.slot], '该 Ban 槽已有记录');
-        requireValue(
-          !['HD', 'HR', 'DT'].includes(entry.mod) ||
-          !next.bans[action.team].some(id => entryOf(next, id)?.mod === entry.mod),
-          '同队不能重复 Ban 此 mod（NM/FM 例外）',
-        );
+        if (!allowSameModBanOf(next)) {
+          requireValue(
+            !['HD', 'HR', 'DT'].includes(entry.mod) ||
+            !next.bans[action.team].some(id => entryOf(next, id)?.mod === entry.mod),
+            '同队不能重复 Ban 此 mod（NM/FM 例外）',
+          );
+        }
         next.bans[action.team][action.slot] = entry.id;
         next.bpCursor.current = takeNextBpAction(next);
         delete next.bpCursor.advancedFromResultId;

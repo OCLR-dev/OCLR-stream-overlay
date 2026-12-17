@@ -16,6 +16,13 @@ export interface WebsitePoolSelection {
   version: number;
 }
 
+export interface ShowcaseBrand {
+  custom: boolean;
+  title: string;
+  logoMode: 'text' | 'image' | 'hidden';
+  logoUrl: string | null;
+}
+
 export interface ShowcaseSnapshot {
   revision: number;
   persistence: 'memory' | 'ready';
@@ -23,6 +30,7 @@ export interface ShowcaseSnapshot {
   pool: DisplayMap[];
   poolText: string;
   websiteEnabled?: false;
+  brand?: ShowcaseBrand | null;
   websitePool: (WebsitePool & { edition: string }) | null;
   websiteArtwork?: string | null;
   stageLabel: string;

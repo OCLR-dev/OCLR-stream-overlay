@@ -38,7 +38,10 @@ const next = computed(() => nextMap.value ? { ...nextMap.value,
 const artwork = computed(() => !next.value ? null : next.value.checksum
   ? `/api/beatmaps/local-${next.value.checksum}/local-background` : snapshot.value?.websiteArtwork !== undefined
   ? snapshot.value.websiteArtwork : `/api/beatmaps/${next.value.beatmapId}/background`);
-onMounted(() => { document.title = 'OCLR · Showcase 过场'; document.body.classList.add('is-showcase-cover'); });
+watch(() => [snapshot.value?.brand?.custom, snapshot.value?.brand?.title], ([custom, title]) => {
+  document.title = custom ? `${title || '自定义赛事'} · Showcase 过场` : 'OCLR · Showcase 过场';
+}, { immediate: true });
+onMounted(() => { document.body.classList.add('is-showcase-cover'); });
 onUnmounted(() => document.body.classList.remove('is-showcase-cover'));
 </script>
 
@@ -47,7 +50,7 @@ onUnmounted(() => document.body.classList.remove('is-showcase-cover'));
     <div class="broadcast-canvas" :style="{ transform: `scale(${scale})` }" data-showcase-cover-output>
       <ShowcaseCover :covered="covered" :instant="connection !== 'synced' || snapshot?.transition?.instant !== false"
         :next="next" :current-id="snapshot?.matchedId" :artwork-url="artwork" :pool="snapshot?.pool || []" :shown="snapshot?.transition?.shown || []"
-        :stage-label="snapshot?.stageLabel || ''" />
+        :stage-label="snapshot?.stageLabel || ''" :brand="snapshot?.brand || null" />
     </div>
   </main>
 </template>

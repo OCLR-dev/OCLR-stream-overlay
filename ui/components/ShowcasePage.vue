@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue';
+import { computed, onMounted, onUnmounted, watch } from 'vue';
 import { useShowcase } from '../showcase';
 import type { MapInfoSource } from '../mapInfo';
 import ShowcaseCanvas from './ShowcaseCanvas.vue';
@@ -35,8 +35,10 @@ const playbackStatus = computed(() => {
   }[s.sourceStatus];
 });
 
+watch(() => [snapshot.value?.brand?.custom, snapshot.value?.brand?.title], ([custom, title]) => {
+  document.title = custom ? `${title || '自定义赛事'} · 图池 Showcase` : 'OCLR · 图池 Showcase';
+}, { immediate: true });
 onMounted(() => {
-  document.title = 'OCLR · 图池 Showcase';
   if (clean) document.body.classList.add('is-showcase');
 });
 onUnmounted(() => {

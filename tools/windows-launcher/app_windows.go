@@ -493,7 +493,7 @@ func (a *Launcher) stoppedTourneyExecutable() (string, error) {
 	}
 }
 
-func (a *Launcher) GenerateTourneyConfig(acronym string) error {
+func (a *Launcher) GenerateTourneyConfig(acronym string, teamSize int) error {
 	if err := a.begin(); err != nil {
 		return err
 	}
@@ -502,8 +502,8 @@ func (a *Launcher) GenerateTourneyConfig(acronym string) error {
 	if err != nil {
 		return err
 	}
-	err = writeTournamentConfig(filepath.Dir(path), strings.TrimSpace(acronym))
-	if err != nil && !errors.Is(err, errInvalidTourneyAcronym) {
+	err = writeTournamentConfig(filepath.Dir(path), strings.TrimSpace(acronym), teamSize)
+	if err != nil && !errors.Is(err, errInvalidTourneyAcronym) && !errors.Is(err, errInvalidTourneyTeamSize) {
 		return errors.New("无法写入 tournament.cfg，请检查 osu! 文件夹和配置文件的读写权限。")
 	}
 	return err

@@ -49,7 +49,10 @@ export function createOverlay(shared = false) {
     state.pickFirst = s.roll.pickFirst || 'unknown';
     state.banFirst = s.match.stage === 'exhibition' ? 'unknown' : s.roll.banFirst || 'unknown';
     state.pauseType = s.pauseType;
-    state.exTeam = s.ex.team || 'none';
+    const exEnabled = s.match.custom
+      ? s.match.exEnabled === true && Number.parseInt(s.match.mode, 10) >= 2
+      : s.match.stage !== 'exhibition';
+    state.exTeam = exEnabled && s.ex.team ? s.ex.team : 'none';
     state.exA = s.ex.remaining.a;
     state.exB = s.ex.remaining.b;
     const entry = currentPoolEntry(s, mapId);
@@ -151,19 +154,38 @@ export function createOverlay(shared = false) {
         statusLabel: status === 'open' ? '' : mapLabels[status], icon: status === 'open' ? '' : mapIcons[status],
       };
     });
-    const banEntry = (team: Team, index: 0 | 1) => {
-      if (!shared || s?.emptyBans?.[team][index]) return null;
-      const id = s?.bans[team][index];
+    const banEntry = (team: Team, index: number) => {
+      if (!shared || s?.emptyBans?.[team]?.[index]) return null;
+      const id = s?.bans?.[team]?.[index];
       return id ? pool.find(e => e.id === id) || null : null;
     };
+    const isCustom = Boolean(s?.match.custom);
+    const exEnabled = shared
+      ? (isCustom ? s?.match.exEnabled === true && Number.parseInt(state.mode, 10) >= 2 : s?.match.stage !== 'exhibition')
+      : !base.exhibition;
+    const banCount = shared
+      ? (s?.bans?.a?.length ?? (isCustom ? (s?.match.banCount ?? 2) : 2))
+      : 2;
+    const logoMode = isCustom
+      ? (s?.match.logoMode || (s?.match.logoUpdatedAt ? 'image' : 'text'))
+      : 'image';
+    const logoUrl = isCustom && s?.match.logoUpdatedAt
+      ? `/api/custom-logo?v=${encodeURIComponent(s.match.logoUpdatedAt)}`
+      : null;
     const recordedWinsA = s ? s.mapResults.filter(r => r.winner === 'a').length : 0;
     const recordedWinsB = s ? s.mapResults.filter(r => r.winner === 'b').length : 0;
     return {
       ...base,
+      ex: exEnabled && base.ex,
+      exEnabled,
+      isCustom,
+      banCount,
+      logoMode,
+      logoUrl,
       meta,
-      brand: s?.match.custom ? s.match.title : null,
+      brand: isCustom ? s!.match.title : null,
       seriesTarget,
-      rosterSlots: !!s?.match.custom,
+      rosterSlots: isCustom,
       shared,
       warmup: !!s?.warmup,
       names,
@@ -176,14 +198,14 @@ export function createOverlay(shared = false) {
       presentCount,
       ready: (team: Team) => shared ? s?.ready[team] || false : false,
       orderLabel: (value: string) => value === 'a' || value === 'b' ? names[value] : '未确认',
-      banText: (team: Team, index: 0 | 1) => {
-        if (!shared) return banLabel(state.banSlots[team][index]);
-        if (s?.emptyBans?.[team][index]) return '空 Ban';
+      banText: (team: Team, index: number) => {
+        if (!shared) return banLabel(state.banSlots[team][index as 0 | 1]);
+        if (s?.emptyBans?.[team]?.[index]) return '空 Ban';
         return banEntry(team, index)?.label || '未确认';
       },
-      banMap: (team: Team, index: 0 | 1) => {
+      banMap: (team: Team, index: number) => {
         if (!shared) {
-          const value = state.banSlots[team][index];
+          const value = state.banSlots[team][index as 0 | 1];
           return value === 'unknown' || value === 'empty' ? null : { mod: value, number: null as string | null };
         }
         const entry = banEntry(team, index);

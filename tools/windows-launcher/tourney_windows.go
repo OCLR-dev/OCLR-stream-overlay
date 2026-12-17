@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -19,6 +20,7 @@ const (
 
 var editionSlug = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 var errInvalidTourneyAcronym = errors.New("请输入 1–80 个字符的单行赛事缩写，请勿使用等号。")
+var errInvalidTourneyTeamSize = errors.New("队伍人数须为 1 到 4（1v1–4v4）。")
 
 func isOsuExecutable(path string) bool {
 	return strings.EqualFold(filepath.Base(path), osuExecutableName) && isExecutable(path)
@@ -82,14 +84,20 @@ func osuProcessStatus(tourney, stable string) processStatus {
 	return status
 }
 
-func writeTournamentConfig(dir, acronym string) error {
+func writeTournamentConfig(dir, acronym string, teamSize int) error {
 	if acronym == "" || utf8.RuneCountInString(acronym) > 80 || strings.IndexFunc(acronym, func(r rune) bool {
 		return !unicode.IsPrint(r) || r == '='
 	}) >= 0 {
 		return errInvalidTourneyAcronym
 	}
+	if teamSize == 0 {
+		teamSize = 4
+	}
+	if teamSize < 1 || teamSize > 4 {
+		return errInvalidTourneyTeamSize
+	}
 	content := []byte(strings.Join([]string{
-		"TeamSize = 4",
+		"TeamSize = " + strconv.Itoa(teamSize),
 		"Height = 1080",
 		"acronym = " + acronym,
 		"privateserver = ",

@@ -120,13 +120,31 @@ const stageSummary = computed(() => {
 });
 const topFormatPill = computed(() => {
   const state = s.value;
-  if (!state) return 'OCLR';
+  if (!state) return '直播控制台';
   if (state.warmup) return 'WARM-UP';
   if (tiebreakerScore.value) return 'TB 决胜';
   if (state.match.custom) return `${format.value.format} · ${state.match.mode}`;
   if (state.match.stage === 'exhibition') return `表演赛 · ${state.match.mode}`;
   return `${stages[state.match.stage].format} · ${state.match.mode}`;
 });
+
+const exEnabled = computed(() => {
+  const state = s.value;
+  if (!state) return false;
+  if (state.match.custom) return state.match.exEnabled === true && Number.parseInt(state.match.mode, 10) >= 2;
+  return !exhibition.value;
+});
+const banCount = computed(() => {
+  const state = s.value;
+  if (!state) return 2;
+  if (exhibition.value) return 0;
+  return state.bans?.a?.length ?? (state.match.custom ? (state.match.banCount ?? 2) : 2);
+});
+const banSlots = computed(() => Array.from({ length: banCount.value }, (_, index) => index));
+const fmEzMultiplier = computed(() => (s.value?.match.custom ? (s.value.match.fmEzMultiplier ?? 1) : 1.5));
+const allowSameModBan = computed(() => (s.value?.match.custom ? s.value.match.allowSameModBan !== false : false));
+const logoMode = computed(() => s.value?.match.logoMode || (s.value?.match.logoUpdatedAt ? 'image' : 'text'));
+const logoUrl = computed(() => (s.value?.match.logoUpdatedAt ? `/api/custom-logo?v=${encodeURIComponent(s.value.match.logoUpdatedAt)}` : null));
 
 const canShowWinner = (team: Team) => {
   const state = s.value;
@@ -177,8 +195,11 @@ const ipcPill = computed(() => {
 
 const isFmBoostActive = computed(() => {
   const scoring = setupRoom.value?.competitionScore;
-  return scoring?.rule === 'fm-ez-v1' || (scoring?.rule === 'ex-slots' && scoring.fm) || liveMod.value === 'FM';
+  if (scoring?.rule === 'fm-ez-v1') return true;
+  if (scoring?.rule === 'ex-slots' && scoring.fm) return true;
+  return liveMod.value === 'FM' && fmEzMultiplier.value > 1;
 });
+const activeFmMultiplier = computed(() => setupRoom.value?.competitionScore?.multiplier ?? fmEzMultiplier.value);
 
 // Page, workspace tabs & diagnostics
 const page = ref<'live' | 'setup'>('live');
@@ -277,8 +298,8 @@ watch(recommendedAction, cur => {
   }
 }, { immediate: true });
 
-watch(exhibition, isEx => {
-  if (isEx && brush.value.kind === 'ban') {
+watch([exhibition, banCount], ([isEx, count]) => {
+  if ((isEx || count === 0) && brush.value.kind === 'ban') {
     brush.value = { kind: 'pick', team: brush.value.team };
   }
 }, { immediate: true });
@@ -340,7 +361,7 @@ async function clearCardCompletely(entryId: string, confirmed = false) {
     state.activePick?.entryId === entryId;
   const result = [...state.mapResults].reverse().find(r => r.entryId === entryId);
   if (result && !confirmed) {
-    requestConfirmation('清除全部状态', `将清除「${resultSummaryLabel(result)}」的禁选和战报，退回已计入的比分和 EX。`,
+    requestConfirmation('清除全部状态', `将清除「${resultSummaryLabel(result)}」的禁选和战报，退回已计入的比分${exEnabled.value ? '和 EX' : ''}。`,
       () => clearCardCompletely(entryId, true));
     return;
   }
@@ -364,7 +385,9 @@ async function clickPoolCard(m: PoolEntry) {
     return;
   }
   if (m.mod === 'TB') {
-    showFeedback('TB 决胜图禁 Ban / 禁 EX；达到决胜分后在房间载入 TB 开打即可，或右键/点「···」手动记胜。');
+    showFeedback(exEnabled.value
+      ? 'TB 决胜图禁 Ban / 禁 EX；达到决胜分后在房间载入 TB 开打即可，或右键/点「···」手动记胜。'
+      : 'TB 决胜图不可 Ban；达到决胜分后在房间载入 TB 开打即可，或右键/点「···」手动记胜。');
     return;
   }
   const { kind, team } = brush.value;
@@ -393,7 +416,7 @@ async function popoverPoolAction(entryId: string, action: 'ban' | 'pick', team: 
   await run('apply-pool-action', { entryId, action, team });
 }
 
-async function toggleBanSlot(team: Team, slot: 0 | 1) {
+async function toggleBanSlot(team: Team, slot: number) {
   const state = s.value;
   if (!state || disabled.value) return;
   if (state.bans[team][slot]) {
@@ -578,7 +601,55 @@ const latestResult = computed(() => s.value?.mapResults.at(-1) ?? null);
 const otherSide = (team: Team): Team => team === 'a' ? 'b' : 'a';
 
 // Forms & debounced settings sync (Match setup & Roll)
-const form = reactive({ title: 'OCLR S11', a: '', b: '', rosterA: '', rosterB: '', pool: '', mode: '4v4', source: '4x3', stageName: '', bestOf: '', bpRule: '' });
+const form = reactive({ title: '', a: '', b: '', rosterA: '', rosterB: '', pool: '', mode: '4v4', source: '4x3', stageName: '', bestOf: '', bpRule: '', fmEzMultiplier: '1' });
+const logoBusy = ref(false);
+const logoMessage = ref('');
+const logoInput = ref<HTMLInputElement>();
+
+async function uploadCustomLogo(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file || logoBusy.value) return;
+  if (file.size > 2 * 1024 * 1024) {
+    logoMessage.value = '图片不能超过 2 MiB';
+    return;
+  }
+  logoBusy.value = true;
+  logoMessage.value = '正在上传…';
+  try {
+    const response = await fetch('/api/custom-logo', {
+      method: 'POST',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: await file.arrayBuffer(),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body?.error?.message || '上传失败，请检查图片格式');
+    logoMessage.value = '已上传并应用到顶栏、转场与 Showcase';
+    showFeedback('赛事 Logo 已更新');
+  } catch (err) {
+    logoMessage.value = err instanceof Error ? err.message : '上传失败，请重试';
+  } finally {
+    logoBusy.value = false;
+  }
+}
+
+async function deleteCustomLogo() {
+  if (logoBusy.value) return;
+  logoBusy.value = true;
+  logoMessage.value = '正在清除…';
+  try {
+    const response = await fetch('/api/custom-logo', { method: 'DELETE' });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body?.error?.message || '清除失败');
+    logoMessage.value = '已移除自定义图片';
+    showFeedback('已移除赛事 Logo 图片');
+  } catch (err) {
+    logoMessage.value = err instanceof Error ? err.message : '清除失败，请重试';
+  } finally {
+    logoBusy.value = false;
+  }
+}
 const rollForm = reactive({ a: '', b: '' });
 const autoForm = reactive({ bp: true, scenes: true, results: true, wsUrl: '' as string | null });
 const selection = reactive({ edition: 's11', fixtureId: '', poolId: '', leftTeamId: '', rightTeamId: '' });
@@ -617,7 +688,7 @@ watch(s, value => {
     for (const key of Object.keys(settingMessages)) delete settingMessages[key];
     Object.assign(selection, { edition: catalog.value?.edition || value.match.edition || 's11', fixtureId: '', poolId: '', leftTeamId: '', rightTeamId: '' });
   }
-  const nextMatchKey = JSON.stringify([value.id, value.match.stageName, value.match.bestOf, value.match.bpRule, value.match.title, value.match.teams, value.match.mode, value.match.source, value.pool]);
+  const nextMatchKey = JSON.stringify([value.id, value.match.stageName, value.match.bestOf, value.match.bpRule, value.match.title, value.match.teams, value.match.mode, value.match.source, value.match.fmEzMultiplier, value.pool]);
   if (nextMatchKey !== matchKey) {
     matchKey = nextMatchKey;
     const fields = {
@@ -632,6 +703,7 @@ watch(s, value => {
       pool: value.pool.map(e => `${e.label} ${e.beatmapId} ${e.title}`).join('\n'),
       mode: value.match.mode,
       source: value.match.source,
+      fmEzMultiplier: String(value.match.fmEzMultiplier ?? 1),
     };
     for (const [key, field] of Object.entries(fields)) {
       if (!dirtySettings.has(key)) (form as Record<string, string>)[key] = field;
@@ -724,6 +796,10 @@ async function drainSettings() {
           payload = { value: form.bpRule };
         } else if (key === 'bestOf') {
           payload = { field: key, value: String(form.bestOf).trim() === '' ? null : Number(form.bestOf) };
+        } else if (key === 'fmEzMultiplier') {
+          const parsed = Number(form.fmEzMultiplier);
+          if (!Number.isFinite(parsed) || parsed < 1 || parsed > 3) throw new Error('FM EZ 倍率须为 1 到 3 之间的数字');
+          payload = { field: key, value: parsed };
         } else if (key === 'roll-a' || key === 'roll-b') {
           const field = key === 'roll-a' ? 'a' : 'b';
           const raw = String(rollForm[field] ?? '').trim();
@@ -802,7 +878,7 @@ function forceWinner(team: Team) {
 function removeResult(result: MapResult, replay = false) {
   const label = replay ? '重赛本图' : '删除战报';
   const effect = replay ? '撤回战报并恢复本图准备状态' : '删除该局战报';
-  requestConfirmation(label, `「${resultSummaryLabel(result)}」将${effect}，退回已计入的比分和 EX。`,
+  requestConfirmation(label, `「${resultSummaryLabel(result)}」将${effect}，退回已计入的比分${exEnabled.value ? '和 EX' : ''}。`,
     () => replay ? run('replay-last-map') : run('delete-map-result', { id: result.id }));
 }
 
@@ -1062,7 +1138,54 @@ onUnmounted(() => {
                 <label v-else-if="!s.match.custom">阶段<ControlSelect :value="s.match.stage" :disabled="disabled" @change="run('set-stage', { stage: $event })"><option value="group">小组赛 · BO11</option><option value="elimination">淘汰赛 · BO11</option><option value="final">决赛 · BO13</option></ControlSelect></label>
                 <label v-if="s.match.custom">比赛阶段名称<input v-model="form.stageName" aria-label="比赛阶段名称" maxlength="80" @input="scheduleSetting('stageName')" @blur="dirtySettings.has('stageName') && scheduleSetting('stageName', true)"><span class="operator-hint">{{ settingMessages.stageName || '名称独立于 BO，可自由填写' }}</span></label>
                 <label v-if="s.match.custom">BO<input v-model="form.bestOf" aria-label="BO" type="number" min="1" max="31" step="2" @input="scheduleSetting('bestOf')" @blur="dirtySettings.has('bestOf') && scheduleSetting('bestOf', true)"><span class="operator-hint">{{ settingMessages.bestOf || '填写明确的奇数（1–31）；不明确请留空等待' }}</span></label>
-                <label>常规人数<ControlSelect v-model="form.mode" aria-label="常规人数" @change="scheduleSetting('mode', true)"><option v-if="exhibition">1v1</option><option v-if="exhibition">2v2</option><option>3v3</option><option>4v4</option></ControlSelect><span class="operator-hint">{{ settingMessages.mode }}</span></label>
+                <label>常规人数<ControlSelect v-model="form.mode" aria-label="常规人数" @change="scheduleSetting('mode', true)"><option v-if="s.match.custom || exhibition">1v1</option><option v-if="s.match.custom || exhibition">2v2</option><option>3v3</option><option>4v4</option></ControlSelect><span class="operator-hint">{{ settingMessages.mode }}</span></label>
+              </div>
+              <div v-if="s.match.custom" class="setup-meta setup-rules-grid">
+                <label>每队 Ban 数量
+                  <ControlSelect :value="String(banCount)" aria-label="每队 Ban 数量" :disabled="disabled" @change="value => run('setting', { field: 'banCount', value: Number(value) })">
+                    <option value="0">0 Ban（无禁用）</option>
+                    <option value="1">1 Ban</option>
+                    <option value="2">2 Ban</option>
+                    <option value="3">3 Ban</option>
+                    <option value="4">4 Ban</option>
+                  </ControlSelect>
+                  <span class="operator-hint">顶栏与图池 Ban 槽随此数量同步</span>
+                </label>
+                <label>FM 中 EZ 倍率
+                  <input v-model="form.fmEzMultiplier" aria-label="FM 中 EZ 倍率" type="number" min="1" max="3" step="0.05" list="fm-ez-presets" @input="scheduleSetting('fmEzMultiplier')" @blur="dirtySettings.has('fmEzMultiplier') && scheduleSetting('fmEzMultiplier', true)">
+                  <datalist id="fm-ez-presets">
+                    <option value="1">1（不加成）</option>
+                    <option value="1.5">1.5×</option>
+                    <option value="1.75">1.75×</option>
+                    <option value="1.8">1.8×</option>
+                    <option value="2">2×</option>
+                  </datalist>
+                  <span class="operator-hint">{{ settingMessages.fmEzMultiplier || '1 为关闭加成（采用客户端原分）；支持 1–3 自定义' }}</span>
+                </label>
+                <label class="operator-check">
+                  <input type="checkbox" :checked="!allowSameModBan" :disabled="disabled" @change="run('setting', { field: 'allowSameModBan', value: !($event.target as HTMLInputElement).checked })">
+                  禁止同队重复 Ban 同 Mod（HD/HR/DT）
+                </label>
+                <label class="operator-check">
+                  <input type="checkbox" :checked="exEnabled" :disabled="disabled || s.match.mode === '1v1'" @change="run('setting', { field: 'exEnabled', value: ($event.target as HTMLInputElement).checked })">
+                  启用 EX 规则（OCLR 减员模式）
+                </label>
+              </div>
+              <div v-if="s.match.custom" class="custom-logo-controls">
+                <label>赛事 Logo（顶栏 / 转场 / Showcase）
+                  <ControlSelect :value="logoMode" aria-label="赛事 Logo 显示方式" :disabled="disabled" @change="value => run('setting', { field: 'logoMode', value })">
+                    <option value="text">显示赛事文字标题</option>
+                    <option value="image" :disabled="!logoUrl">显示自定义图片{{ logoUrl ? '' : '（请先上传）' }}</option>
+                    <option value="hidden">隐藏赛事 Logo</option>
+                  </ControlSelect>
+                </label>
+                <div class="custom-logo-actions">
+                  <input ref="logoInput" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden @change="uploadCustomLogo">
+                  <button type="button" :disabled="disabled || logoBusy" @click="logoInput?.click()">{{ logoUrl ? '更换 Logo 图片' : '上传 Logo 图片' }}</button>
+                  <button v-if="logoUrl" type="button" class="btn-danger-ghost" :disabled="disabled || logoBusy" @click="deleteCustomLogo">移除图片</button>
+                  <img v-if="logoUrl" class="custom-logo-preview" :src="logoUrl" alt="已上传的赛事 Logo 预览" />
+                </div>
+                <span class="operator-hint">{{ logoMessage || '支持 PNG / JPEG / WebP / SVG（最大 2 MiB），自动同步到顶栏、转场与 Showcase。' }}</span>
               </div>
             </details>
 
@@ -1182,7 +1305,7 @@ onUnmounted(() => {
                 <span v-if="s.warmup" class="pill ranking" title="热身模式下不会自动计胜，观众端隐藏系列比分">热身中 · 不自动计胜</span>
                 <span class="pill" :class="ipcPill.cls">{{ ipcPill.label }}</span>
                 <span v-if="s.ex.team" class="pill ex">EX 6路 · {{ names[s.ex.team] }}</span>
-                <span v-if="isFmBoostActive" class="pill fm">FM EZ × 1.5</span>
+                <span v-if="isFmBoostActive" class="pill fm">FM EZ × {{ activeFmMultiplier }}</span>
                 <label class="skip-toggle" :class="{ active: s.skipNextAutoAward }" title="仅跳过当前这一局的自动计胜，离开 Ranking 返回大厅后自动恢复">
                   <input type="checkbox" :checked="s.skipNextAutoAward" :disabled="disabled" @change="run('set-skip-auto-award', { skip: ($event.target as HTMLInputElement).checked })">
                   本局不自动计胜
@@ -1236,7 +1359,7 @@ onUnmounted(() => {
                 <button v-if="latestResult.winner && drawAllowed" type="button" class="btn-xs" :disabled="disabled" @click="run('update-map-result', { id: latestResult.id, winner: null })">改平局</button>
                 <button type="button" class="btn-xs btn-replay" :disabled="disabled" @click="removeResult(latestResult, true)">重赛本图</button>
                 <span class="action-divider" aria-hidden="true"></span>
-                <button type="button" class="btn-xs btn-danger-ghost" :disabled="disabled" title="删除本局战报并退回对应 1 分与 EX" @click="removeResult(latestResult)">删除本局战报</button>
+                <button type="button" class="btn-xs btn-danger-ghost" :disabled="disabled" :title="exEnabled ? '删除本局战报并退回对应 1 分与 EX' : '删除本局战报并退回对应 1 分'" @click="removeResult(latestResult)">删除本局战报</button>
               </div>
             </div>
           </section>
@@ -1302,10 +1425,10 @@ onUnmounted(() => {
               <template v-if="workTab === 'pool'">
                 <div class="brush-bar">
                   <div class="brushes" role="group" aria-label="图池动作刷">
-                    <button v-if="!exhibition" type="button" class="brush a-ban" :class="{ active: isBrush('ban', 'a') }" @click="setBrush('ban', 'a')">
+                    <button v-if="!exhibition && banCount > 0" type="button" class="brush a-ban" :class="{ active: isBrush('ban', 'a') }" @click="setBrush('ban', 'a')">
                       <span v-if="isRecommended('ban', 'a')" class="rec-dot"></span>红 Ban
                     </button>
-                    <button v-if="!exhibition" type="button" class="brush b-ban" :class="{ active: isBrush('ban', 'b') }" @click="setBrush('ban', 'b')">
+                    <button v-if="!exhibition && banCount > 0" type="button" class="brush b-ban" :class="{ active: isBrush('ban', 'b') }" @click="setBrush('ban', 'b')">
                       <span v-if="isRecommended('ban', 'b')" class="rec-dot"></span>蓝 Ban
                     </button>
                     <button type="button" class="brush a-pick" :class="{ active: isBrush('pick', 'a') }" @click="setBrush('pick', 'a')">
@@ -1324,10 +1447,10 @@ onUnmounted(() => {
                   </div>
                 </div>
 
-                <div v-if="!exhibition" class="ban-strip">
+                <div v-if="!exhibition && banCount > 0" class="ban-strip">
                   <div v-for="team in (['a', 'b'] as const)" :key="team" class="ban-team-box" :class="team">
                     <span>{{ team === 'a' ? '红 Ban' : '蓝 Ban' }}</span>
-                    <button v-for="slot in ([0, 1] as const)" :key="slot" type="button" class="ban-slot" :class="{ filled: !!s.bans[team][slot], 'empty-ban': !s.bans[team][slot] && s.emptyBans[team][slot] }" :disabled="disabled" title="点击清空或切换空 Ban" @click="toggleBanSlot(team, slot)">
+                    <button v-for="slot in banSlots" :key="slot" type="button" class="ban-slot" :class="{ filled: !!s.bans[team][slot], 'empty-ban': !s.bans[team][slot] && s.emptyBans[team][slot] }" :disabled="disabled" title="点击清空或切换空 Ban" @click="toggleBanSlot(team, slot)">
                       <span>{{ s.bans[team][slot] ? (entry(s.bans[team][slot])?.label || s.bans[team][slot]) : s.emptyBans[team][slot] ? '空 Ban' : `Ban ${slot + 1}` }}</span>
                       <small>{{ s.bans[team][slot] || s.emptyBans[team][slot] ? '×' : '+' }}</small>
                     </button>
@@ -1447,7 +1570,7 @@ onUnmounted(() => {
                         <button type="button" :class="{ 'on-b': r.winner === 'b' }" :disabled="disabled" @click="run('update-map-result', { id: r.id, winner: 'b' })">蓝胜</button>
                         <button v-if="drawAllowed" type="button" :class="{ 'on-draw': r.winner === null }" :disabled="disabled" @click="run('update-map-result', { id: r.id, winner: null })">平局</button>
                       </div>
-                      <button type="button" class="btn-xs btn-danger-ghost" :disabled="disabled" title="删除战报并退回对应 1 分与 EX" @click="removeResult(r)">删除本局战报</button>
+                      <button type="button" class="btn-xs btn-danger-ghost" :disabled="disabled" :title="exEnabled ? '删除战报并退回对应 1 分与 EX' : '删除战报并退回对应 1 分'" @click="removeResult(r)">删除本局战报</button>
                     </div>
                   </template>
                   <div v-else class="recap-empty">尚无逐图战报，打完一图后自动记录，或点上方「记红胜 / 记蓝胜」。</div>
@@ -1520,7 +1643,7 @@ onUnmounted(() => {
           </section>
 
           <!-- EX Quick Card -->
-          <section v-if="!exhibition" class="card ex-card" aria-label="本图 EX 控制">
+          <section v-if="exEnabled" class="card ex-card" aria-label="本图 EX 控制">
             <div class="rail-head ex-head">
               <span class="rail-title">本图 EX（随时可切）</span>
               <span class="muted-sub">{{ exIsTb ? 'TB 禁开 EX' : '出赛果自动 −1 · 回大厅复位' }}</span>
@@ -1567,8 +1690,8 @@ onUnmounted(() => {
         <template v-if="popoverEntry.mod !== 'TB'">
           <button type="button" :disabled="disabled" @click="popoverPoolAction(popoverEntry.id, 'pick', 'a')">红 Pick</button>
           <button type="button" :disabled="disabled" @click="popoverPoolAction(popoverEntry.id, 'pick', 'b')">蓝 Pick</button>
-          <button v-if="!exhibition" type="button" :disabled="disabled" @click="popoverPoolAction(popoverEntry.id, 'ban', 'a')">红 Ban</button>
-          <button v-if="!exhibition" type="button" :disabled="disabled" @click="popoverPoolAction(popoverEntry.id, 'ban', 'b')">蓝 Ban</button>
+          <button v-if="!exhibition && banCount > 0" type="button" :disabled="disabled" @click="popoverPoolAction(popoverEntry.id, 'ban', 'a')">红 Ban</button>
+          <button v-if="!exhibition && banCount > 0" type="button" :disabled="disabled" @click="popoverPoolAction(popoverEntry.id, 'ban', 'b')">蓝 Ban</button>
         </template>
       </div>
       <button v-if="drawAllowed" type="button" :disabled="disabled" @click="quickRecordWin(null, popoverEntry.id)">记录该图平局</button>
@@ -1645,7 +1768,7 @@ onUnmounted(() => {
     <dialog ref="clearRecordsDialog" class="operator-initialize-dialog" aria-labelledby="clear-records-title" aria-describedby="clear-records-description" @cancel="clearRecordsError = ''">
       <form @submit.prevent="clearAllRecords">
         <h2 id="clear-records-title">清空本场进度记录？</h2>
-        <p id="clear-records-description">Roll、Ban/Pick、逐图战报、系列比分、EX、暂停与画面覆盖都会清空，回到开场等待。</p>
+        <p id="clear-records-description">Roll、Ban/Pick、逐图战报、系列比分{{ exEnabled ? '、EX' : '' }}、暂停与画面覆盖都会清空，回到开场等待。</p>
         <p><strong>保留</strong>本场队伍、名单、图池、标题、阶段、人数、比例和自动跟随设置。</p>
         <div class="operator-initialize-actions"><button type="button" autofocus @click="clearRecordsDialog?.close()">取消</button><button type="submit" class="operator-reset" :disabled="disabled">确认清空</button></div>
         <p class="operator-initialize-error" role="alert">{{ clearRecordsError }}</p>

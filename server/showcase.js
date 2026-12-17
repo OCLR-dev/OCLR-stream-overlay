@@ -81,9 +81,17 @@ export class ShowcaseStore {
       label: matched?.label || '—', mod: matched?.mod || '',
       title: matched?.title || map.title || '', artist: matched?.artist || map.artist || '', difficulty: matched?.difficulty || map.difficulty || '',
     } : null;
+    const match = envelope?.session?.match;
+    const brand = match?.custom ? {
+      custom: true,
+      title: match.title || '',
+      logoMode: match.logoMode || (match.logoUpdatedAt ? 'image' : 'text'),
+      logoUrl: match.logoUpdatedAt ? `/api/custom-logo?v=${encodeURIComponent(match.logoUpdatedAt)}` : null,
+    } : null;
     const snapshot = {
       poolToken: this.currentPoolToken(), pool,
       ...(!this.websiteEnabled && { websiteEnabled: false }),
+      ...(brand ? { brand } : {}),
       websitePool: website ? { ...website.pool, edition: website.edition } : null,
       ...(website && matched && !matched.checksum ? { websiteArtwork: cover ? `/api/showcase/cover/${website.pool.id}/${website.pool.version}/${cover.entryId}` : null } : {}),
       poolText: showcasePoolText(this.state.pool), stageLabel: this.state.stageLabel,

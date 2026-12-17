@@ -1,4 +1,5 @@
 import { entryOf } from './model.js';
+import { exEnabledOf } from './rules.js';
 
 const slots = { left: [0, 1, 2], right: [4, 5, 6] };
 export const validScore = value => Number.isSafeInteger(value) && value >= 0;
@@ -20,7 +21,7 @@ export function poolEntryForFrame(state, frame, preferredEntryId = null) {
 
 export function exObservationContext(state, frame, runMode = null, preferredEntryId = null) {
   const mode = runMode || state.match?.mode;
-  if (mode !== '4v4' || state.match?.stage === 'exhibition') return null;
+  if (mode !== '4v4' || !exEnabledOf(state)) return null;
   const mapId = frame?.beatmap?.id;
   if (!Number.isSafeInteger(mapId) || mapId <= 0) return null;
   const entry = poolEntryForFrame(state, frame, preferredEntryId);

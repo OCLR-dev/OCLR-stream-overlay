@@ -8,6 +8,7 @@ import { sessionHttp } from './session/http.js';
 import { PoolPreparation } from './pool-preparation.js';
 import { createArtworkHandler } from './artwork.js';
 import { createPlayerArtHandler } from './player-art.js';
+import { createCustomLogoHandler } from './custom-logo.js';
 import { obsHttp } from './obs/http.js';
 import { ShowcaseStore, showcaseHttp } from './showcase.js';
 import { ShowcaseReplayList } from './showcase-replay-list.js';
@@ -112,6 +113,7 @@ export function createOverlayServer(config, fetchImpl = fetch, uiRoot = UI_ROOT,
   if (config.session || session) beatmaps.attach(config.session || session);
   const artwork = createArtworkHandler(config, fetchImpl, config.session || session, showcase, beatmaps);
   const playerArt = createPlayerArtHandler(fetchImpl);
+  const customLogo = createCustomLogoHandler();
   const streaming = config.customMatch ? null : new StreamingSource({ backend: config.backend || 'https://oclr.org', fetchImpl, readJson: readBoundedJson, notify: value => {
     const store = config.session || session;
     if (store) { store.live.streaming = value; store.emit(); }
@@ -156,6 +158,7 @@ export function createOverlayServer(config, fetchImpl = fetch, uiRoot = UI_ROOT,
     if (await showcaseHttp(req, res, url, showcase, streaming, replays)) return;
     if (streaming && await streamingHttp(req, res, url, streaming, activeSession)) return;
     if (await sessionHttp(req, res, url, activeSession)) return;
+    if (await customLogo(req, res, url, activeSession)) return;
     if (await playerArt(req, res, url)) return;
     if (await artwork(req, res, url)) return;
     if (req.method !== 'GET') return fail(res, 405, 'READ_ONLY', { Allow: 'GET' });

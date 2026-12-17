@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { DisplayMap } from '../mapInfo';
+import type { ShowcaseBrand } from '../showcase';
 import { modColorStyle } from '../modColors';
 import {
   COVER_BAND_COUNT, COVER_BAND_FIRST, COVER_BAND_PITCH, COVER_BAND_WIDTH, COVER_TIMING,
@@ -23,11 +24,12 @@ const props = withDefaults(defineProps<{
   pool: DisplayMap[];
   shown: readonly string[];
   stageLabel?: string;
+  brand?: ShowcaseBrand | null;
   reduced?: boolean;
   slow?: number;
   // Review only: freeze one moving stage at a time offset.
   seek?: { stage: 'entering' | 'leaving'; ms: number } | null;
-}>(), { instant: false, currentId: null, artworkUrl: null, stageLabel: '', reduced: false, slow: 1, seek: null });
+}>(), { instant: false, currentId: null, artworkUrl: null, stageLabel: '', brand: null, reduced: false, slow: 1, seek: null });
 const emit = defineEmits<{ stage: [stage: CoverStage] }>();
 
 const mediaReduced = ref(false);
@@ -171,7 +173,11 @@ onUnmounted(() => { clearTimeout(timer); media?.removeEventListener('change', on
       </header>
       <div class="showcase-footer cover-anchor-footer">
         <div class="showcase-logo">
-          <img :src="seasonLogo" width="690" height="240" alt="OCLR S11 比赛 Logo" decoding="async">
+          <template v-if="brand?.custom">
+            <img v-if="brand.logoMode === 'image' && brand.logoUrl" class="showcase-custom-logo" :src="brand.logoUrl" :alt="brand.title || '赛事 Logo'" decoding="async">
+            <strong v-else-if="brand.logoMode !== 'hidden' && brand.title" class="showcase-custom-title" :title="brand.title">{{ brand.title }}</strong>
+          </template>
+          <img v-else :src="seasonLogo" width="690" height="240" alt="OCLR S11 比赛 Logo" decoding="async">
         </div>
       </div>
     </div>

@@ -244,6 +244,7 @@ onUnmounted(clearPrismCanvasStyles);
           :scale="scale"
           :direction="prism.direction.value"
           :callout="prism.callout.value"
+          :brand="{ custom: view.isCustom, title: view.brand || '', logoMode: view.logoMode, logoUrl: view.logoUrl }"
           :get-frame="prism.getFrame"
           :subscribe-frame="prism.subscribeFrame" />
       </div>

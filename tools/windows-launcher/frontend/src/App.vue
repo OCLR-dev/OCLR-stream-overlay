@@ -21,6 +21,7 @@ const unknownVisualEffects: WindowsVisualEffects = { animations: null, transpare
 const visualEffects = ref(unknownVisualEffects);
 const port = ref('');
 const tourneyAcronym = ref('');
+const tourneyTeamSize = ref(4);
 const portDirty = ref(false);
 const busy = ref(false);
 const feedback = ref('');
@@ -215,12 +216,21 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
               <small id="tourney-skin-path">皮肤安装到所选客户端的 <code>Skins\User</code> 目录。</small>
               <label class="tourney-acronym">
                 赛事缩写（生成配置）
-                <input v-model="tourneyAcronym" :disabled="locked" maxlength="80" placeholder="例如 OCLR S11" />
+                <input v-model="tourneyAcronym" :disabled="locked" maxlength="80" placeholder="例如 MyCup S1" />
+              </label>
+              <label class="tourney-acronym">
+                队伍人数（TeamSize）
+                <select v-model.number="tourneyTeamSize" :disabled="locked">
+                  <option :value="1">1v1（TeamSize = 1）</option>
+                  <option :value="2">2v2（TeamSize = 2）</option>
+                  <option :value="3">3v3（TeamSize = 3）</option>
+                  <option :value="4">4v4（TeamSize = 4）</option>
+                </select>
               </label>
               <div class="actions tool-actions">
                 <button :disabled="locked" @click="act(() => launcher().ChooseTool('osu'))"><FolderOpen :size="16" />选择 osu!.exe</button>
                 <button :disabled="locked || !state.osuPath" aria-describedby="tourney-skin-path" @click="act(() => launcher().InstallTourneySkin())">安装 Tourney Skin</button>
-                <button :disabled="locked || !state.osuPath || !tourneyAcronym.trim()" @click="act(() => launcher().GenerateTourneyConfig(tourneyAcronym), '已在所选客户端目录生成 tournament.cfg。')">生成比赛配置</button>
+                <button :disabled="locked || !state.osuPath || !tourneyAcronym.trim()" @click="act(() => launcher().GenerateTourneyConfig(tourneyAcronym, tourneyTeamSize), '已在所选客户端目录生成 tournament.cfg。')">生成比赛配置</button>
                 <button :disabled="locked || !state.osuPath" @click="act(() => launcher().StartTourney(), '已启动 osu!Tourney。')"><Play :size="15" />打开 osu!Tourney</button>
               </div>
             </article>

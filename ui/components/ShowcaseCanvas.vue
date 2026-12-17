@@ -36,7 +36,11 @@ const { stage, scale } = useCanvasFit();
           :aria-label="preview ? undefined : '中央回放可用区域 1600×800，位置 160,100；osu! 保持原比例居中'"></div>
         <footer class="showcase-footer">
           <div class="showcase-logo">
-            <img :src="seasonLogo" width="690" height="240" alt="OCLR S11 比赛 Logo" decoding="async">
+            <template v-if="snapshot?.brand?.custom">
+              <img v-if="snapshot.brand.logoMode === 'image' && snapshot.brand.logoUrl" class="showcase-custom-logo" :src="snapshot.brand.logoUrl" :alt="snapshot.brand.title || '赛事 Logo'" decoding="async">
+              <strong v-else-if="snapshot.brand.logoMode !== 'hidden' && snapshot.brand.title" class="showcase-custom-title" :title="snapshot.brand.title">{{ snapshot.brand.title }}</strong>
+            </template>
+            <img v-else :src="seasonLogo" width="690" height="240" alt="OCLR S11 比赛 Logo" decoding="async">
           </div>
           <MapInfoCard :source="source" />
           <ChatBox source="stream" compact />

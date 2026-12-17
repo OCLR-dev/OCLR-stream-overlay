@@ -103,7 +103,7 @@ test('BP grammar validates and edits before start; started BP freezes rules and 
   let s = setup();
   assert.throws(() => command(s, 'set-bp-rule', { value: 'pick winner' }), /第 1 行/);
   assert.throws(() => command(s, 'set-bp-rule', { value: 'alternate red\nban blue' }), /最后一行/);
-  assert.throws(() => command(s, 'set-bp-rule', { value: 'ban red\nban red\nban red' }), /两个 Ban/);
+  assert.throws(() => command(s, 'set-bp-rule', { value: 'ban red\nban red\nban red' }), /2 个 Ban 槽/);
   s = command(s, 'set-bp-rule', { value: 'pick red\nban blue\nalternate blue' });
   assert.deepEqual(sig(s), ['pick', 'a', null]);
   s = applyCurrent(s, 0);

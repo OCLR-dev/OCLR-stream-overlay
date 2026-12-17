@@ -317,10 +317,10 @@ export function migrateToV3(input) {
 export function validateSessionV3(session) {
   const check = (ok, reason) => { if (!ok) throw new Error(`INVALID_SESSION_V3: ${reason}`); };
 
-  const validateAction = (action, label) => {
+  const validateAction = (action, label, maxBans = 2) => {
     check(isPlainObject(action), `${label} object`);
     check(['ban', 'pick'].includes(action.kind) && isSide(action.team), `${label} kind/team`);
-    if (action.kind === 'ban') check([0, 1].includes(action.slot), `${label} ban slot`);
+    if (action.kind === 'ban') check(Number.isSafeInteger(action.slot) && action.slot >= 0 && action.slot < maxBans, `${label} ban slot`);
     else check(action.slot === null || action.slot === undefined, `${label} pick slot`);
   };
 
@@ -334,15 +334,27 @@ export function validateSessionV3(session) {
     check(isPlainObject(state.match) && isPlainObject(state.match.teams), 'match');
     check(typeof state.match.title === 'string' && typeof state.match.stage === 'string' &&
       typeof state.match.mode === 'string' && typeof state.match.source === 'string', 'match fields');
+    if (state.match.custom) {
+      check(state.match.exEnabled === undefined || typeof state.match.exEnabled === 'boolean', 'match.exEnabled');
+      check(state.match.fmEzMultiplier === undefined ||
+        (typeof state.match.fmEzMultiplier === 'number' && Number.isFinite(state.match.fmEzMultiplier) &&
+          state.match.fmEzMultiplier >= 1 && state.match.fmEzMultiplier <= 3), 'match.fmEzMultiplier');
+      check(state.match.banCount === undefined ||
+        (Number.isSafeInteger(state.match.banCount) && state.match.banCount >= 0 && state.match.banCount <= 4), 'match.banCount');
+      check(state.match.allowSameModBan === undefined || typeof state.match.allowSameModBan === 'boolean', 'match.allowSameModBan');
+      check(state.match.logoMode === undefined || ['text', 'image', 'hidden'].includes(state.match.logoMode), 'match.logoMode');
+      check(state.match.logoUpdatedAt === undefined || state.match.logoUpdatedAt === null || typeof state.match.logoUpdatedAt === 'string', 'match.logoUpdatedAt');
+    }
+    const expectedBans = state.match.custom && Number.isSafeInteger(state.match.banCount) ? state.match.banCount : 2;
     for (const team of SIDES) {
       const info = state.match.teams[team];
       check(isPlainObject(info) && typeof info.name === 'string' && Array.isArray(info.roster), `match.teams.${team}`);
     }
     check(Array.isArray(state.pool), 'pool');
     check(isPlainObject(state.series) && SIDES.every(t => Number.isSafeInteger(state.series[t]) && state.series[t] >= 0), 'series');
-    check(isPlainObject(state.bans) && SIDES.every(t => Array.isArray(state.bans[t]) && state.bans[t].length === 2 &&
+    check(isPlainObject(state.bans) && SIDES.every(t => Array.isArray(state.bans[t]) && state.bans[t].length === expectedBans &&
       state.bans[t].every(v => v === null || (typeof v === 'string' && v.length > 0))), 'bans');
-    check(isPlainObject(state.emptyBans) && SIDES.every(t => Array.isArray(state.emptyBans[t]) && state.emptyBans[t].length === 2 &&
+    check(isPlainObject(state.emptyBans) && SIDES.every(t => Array.isArray(state.emptyBans[t]) && state.emptyBans[t].length === expectedBans &&
       state.emptyBans[t].every(v => typeof v === 'boolean')), 'emptyBans');
     check(isPlainObject(state.picks), 'picks');
     for (const [entryId, pick] of Object.entries(state.picks)) {
@@ -376,9 +388,9 @@ export function validateSessionV3(session) {
       check(['roll', 'manual', 'rule'].includes(state.bpCursor.mode), 'bpCursor mode');
       check(state.bpCursor.banFirst === null || isSide(state.bpCursor.banFirst), 'bpCursor banFirst');
       check(state.bpCursor.pickFirst === null || isSide(state.bpCursor.pickFirst), 'bpCursor pickFirst');
-      if (state.bpCursor.current !== null) validateAction(state.bpCursor.current, 'bpCursor.current');
+      if (state.bpCursor.current !== null) validateAction(state.bpCursor.current, 'bpCursor.current', expectedBans);
       check(Array.isArray(state.bpCursor.queue), 'bpCursor queue');
-      for (const item of state.bpCursor.queue) validateAction(item, 'bpCursor.queue item');
+      for (const item of state.bpCursor.queue) validateAction(item, 'bpCursor.queue item', expectedBans);
       check(Number.isSafeInteger(state.bpCursor.nextPair) && state.bpCursor.nextPair >= 1, 'bpCursor nextPair');
       check(state.bpCursor.advancedFromResultId === undefined || state.bpCursor.advancedFromResultId === null ||
         (typeof state.bpCursor.advancedFromResultId === 'string' && state.bpCursor.advancedFromResultId.length > 0), 'bpCursor advancedFromResultId');

@@ -8,7 +8,11 @@ import { PanelsTopLeft, Radio, Plug, Unplug } from '@lucide/vue';
 const props = defineProps<{ obs: ObsControl; showcaseOnly?: boolean; embedded?: boolean }>();
 const port = ref(4455);
 const password = ref<HTMLInputElement>();
-const layouts = [{ key: 'regular', label: '常规 4v4' }, { key: 'ex', label: 'EX 3v3' }] as const;
+const exEnabled = computed(() => props.obs.state?.exEnabled !== false);
+const currentMode = computed(() => props.obs.state?.mode || '4v4');
+const layouts = computed(() => (exEnabled.value
+  ? [{ key: 'regular' as const, label: `常规 ${currentMode.value}` }, { key: 'ex' as const, label: 'EX 3v3' }]
+  : [{ key: 'regular' as const, label: `比赛 ${currentMode.value}` }]));
 const positions = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3'];
 watch(() => props.obs.state?.port, value => { if (value) port.value = value; }, { immediate: true });
 const transition = computed(() => props.obs.state?.showcaseTransition);
@@ -59,7 +63,7 @@ function connect() {
         <button v-if="obs.state?.enabled" type="button" :disabled="!!obs.pending" @click="obs.act('disconnect')"><Unplug :size="16" aria-hidden="true" />断开连接</button>
       </div>
     </form>
-    <details v-else class="obs-layout-settings" :open="showcaseOnly"><summary><span class="obs-layout-label"><PanelsTopLeft :size="17" aria-hidden="true" />{{ showcaseOnly ? 'Showcase 场景' : '场景与捕获窗口' }}</span><span>{{ showcaseOnly ? (obs.state?.showcase ? '已配置' : '待配置') : (obs.state?.regular && obs.state?.ex ? '常规 / EX' : '待配置') }}</span></summary>
+    <details v-else class="obs-layout-settings" :open="showcaseOnly"><summary><span class="obs-layout-label"><PanelsTopLeft :size="17" aria-hidden="true" />{{ showcaseOnly ? 'Showcase 场景' : '场景与捕获窗口' }}</span><span>{{ showcaseOnly ? (obs.state?.showcase ? '已配置' : '待配置') : (exEnabled ? (obs.state?.regular && obs.state?.ex ? '常规 / EX' : '待配置') : (obs.state?.regular ? `已配置 · ${currentMode}` : '待配置')) }}</span></summary>
       <template v-if="showcaseOnly">
         <div class="operator-inline">
           <button :disabled="!!obs.pending" @click="obs.act('create-showcase')">{{ obs.pending === 'create-showcase' ? '正在配置 OCLR · Showcase…' : obs.state.showcase ? '更新 Showcase 场景' : '创建 OCLR · Showcase 场景' }}</button>
@@ -86,18 +90,19 @@ function connect() {
         <button class="operator-primary" :disabled="!!obs.pending" @click="obs.act('create')">{{ obs.pending === 'create' ? '正在创建比赛场景…' : '创建比赛场景' }}</button>
         <button :disabled="!!obs.pending" @click="obs.act('disconnect')">断开连接</button>
       </div>
-      <p>常规八路和 EX 六路共用观众画面。Windows 游戏音频自动绑定 osu!tourney Client 0，EX 换人仍使用同一音源。自建场景可直接在下方选择。</p>
+      <p v-if="exEnabled">常规与 EX 场景共用观众画面。Windows 游戏音频自动绑定 osu!tourney Client 0，EX 换人仍使用同一音源。自建场景可直接在下方选择。</p>
+      <p v-else>比赛场景按当前人数（{{ currentMode }}）自动排布捕获窗口，Windows 游戏音频自动绑定 osu!tourney Client 0。自建场景可直接在下方选择。</p>
       <div class="setup-meta">
         <label v-for="layout in layouts" :key="layout.key">{{ layout.label }} 场景
           <ControlSelect :value="obs.state[layout.key]" :disabled="!!obs.pending" :aria-label="layout.label + ' 场景'" @change="obs.act('bind', { layout: layout.key, name: $event })">
             <option value="" disabled>选择场景</option>
             <option v-if="obs.state[layout.key] && !obs.state.scenes.includes(obs.state[layout.key])" :value="obs.state[layout.key]" disabled>{{ obs.state[layout.key] }}（未找到）</option>
-            <option v-for="name in obs.state.scenes" :key="name" :value="name" :disabled="name === obs.state[layout.key === 'ex' ? 'regular' : 'ex']">{{ name }}</option>
+            <option v-for="name in obs.state.scenes" :key="name" :value="name" :disabled="exEnabled && name === obs.state[layout.key === 'ex' ? 'regular' : 'ex']">{{ name }}</option>
           </ControlSelect>
         </label>
       </div>
       <div class="operator-inline">
-        <label class="operator-check"><input type="checkbox" :checked="obs.state.follow" :disabled="!!obs.pending || (!obs.state.follow && (!obs.state.regular || !obs.state.ex))" @change="obs.act('follow', { enabled: ($event.target as HTMLInputElement).checked })">OBS 跟随 EX</label>
+        <label v-if="exEnabled" class="operator-check"><input type="checkbox" :checked="obs.state.follow" :disabled="!!obs.pending || (!obs.state.follow && (!obs.state.regular || !obs.state.ex))" @change="obs.act('follow', { enabled: ($event.target as HTMLInputElement).checked })">OBS 跟随 EX</label>
         <button v-if="obs.canReturn" :disabled="!!obs.pending" @click="obs.act('return')">切回当前比赛布局</button>
       </div>
       <p v-if="!obs.state.target">这套预设用于正赛 4v4。请核对本场人数和阶段。</p>
@@ -115,15 +120,17 @@ function connect() {
             </ControlSelect>
           </label>
         </div>
-        <h3>EX 实际上场的六路</h3>
-        <p>按本图上场阵容选择捕获源。选到同队已上场的捕获源时，两个位置互换。</p>
-        <div class="obs-slots">
-          <label v-for="(position, index) in positions" :key="position">EX {{ position }}
-            <ControlSelect :value="obs.state.lineup[index]" :disabled="!!obs.pending" :aria-label="'EX ' + position + ' 捕获源'" @change="obs.act('lineup', { position, slot: $event })">
-              <option v-for="n in 4" :key="n" :value="position[0] + String(n)">常规 {{ position[0] }}{{ n }}</option>
-            </ControlSelect>
-          </label>
-        </div>
+        <template v-if="exEnabled">
+          <h3>EX 实际上场的六路</h3>
+          <p>按本图上场阵容选择捕获源。选到同队已上场的捕获源时，两个位置互换。</p>
+          <div class="obs-slots">
+            <label v-for="(position, index) in positions" :key="position">EX {{ position }}
+              <ControlSelect :value="obs.state.lineup[index]" :disabled="!!obs.pending" :aria-label="'EX ' + position + ' 捕获源'" @change="obs.act('lineup', { position, slot: $event })">
+                <option v-for="n in 4" :key="n" :value="position[0] + String(n)">常规 {{ position[0] }}{{ n }}</option>
+              </ControlSelect>
+            </label>
+          </div>
+        </template>
       </template>
       <details v-if="obs.state.regular && obs.state.ex">
         <summary>核对 OBS 原始尺寸与位置</summary>
