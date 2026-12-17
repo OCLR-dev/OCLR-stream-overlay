@@ -587,6 +587,10 @@
 .setup-details summary > span { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--muted); }
 .setup-details[open] { display: grid; gap: 12px; }
 .setup-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.setup-rules-grid { margin-top: 4px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.08); align-items: start; }
+.custom-logo-controls { margin-top: 4px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.08); display: grid; gap: 8px; }
+.custom-logo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.custom-logo-preview { max-width: 120px; max-height: 40px; object-fit: contain; border-radius: 6px; padding: 4px 8px; background: rgba(18, 10, 38, 0.72); border: 1px solid rgba(255, 255, 255, 0.14); }
 .setup-teams { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 14px; }
 .setup-teams > div { display: grid; gap: 10px; }
 .setup-match-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }

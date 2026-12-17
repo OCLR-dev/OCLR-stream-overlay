@@ -16,12 +16,28 @@ const overlayFit = {
 };
 const overlayFps = { fps_custom: true, fps: 60 };
 
-export function captureTransform(position, source, ex) {
+export function modeSlots(count = 4) {
+  const n = Math.max(1, Math.min(4, Number.isSafeInteger(count) ? count : Number.parseInt(String(count), 10) || 4));
+  return [
+    ...Array.from({ length: n }, (_, index) => `A${index + 1}`),
+    ...Array.from({ length: n }, (_, index) => `B${index + 1}`),
+  ];
+}
+
+export function captureTransform(position, source, countOrEx = 4) {
+  const count = typeof countOrEx === 'number' ? countOrEx : (countOrEx ? 3 : 4);
   const n = Number(position[1]) - 1;
+  const sideX = position[0] === 'B' ? 960 : 0;
+  const xOffset = (count === 1 && n === 0) || (count === 3 && n === 2) ? 240 : (n % 2) * 480;
+  const baseY = count <= 2 ? 360 : (n < 2 ? 180 : 540);
   return {
-    alignment: 5, positionX: (position[0] === 'B' ? 960 : 0) + (ex && n === 2 ? 240 : (n % 2) * 480),
-    positionY: (n < 2 ? 180 : 540) + (source === '16x9' ? 45 : 0),
-    boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: 480, boundsHeight: source === '16x9' ? 270 : 360,
+    alignment: 5,
+    positionX: sideX + xOffset,
+    positionY: baseY + (source === '16x9' ? 45 : 0),
+    boundsType: 'OBS_BOUNDS_SCALE_INNER',
+    boundsAlignment: 0,
+    boundsWidth: 480,
+    boundsHeight: source === '16x9' ? 270 : 360,
   };
 }
 
@@ -106,7 +122,7 @@ async function matchesLegacyInput(call, input, overlayUrl) {
     (input.inputKind !== 'game_capture' || inputSettings.capture_mode === 'window');
 }
 
-export async function buildPreset(call, preset, overlayUrl, source, checkpoint) {
+export async function buildPreset(call, preset, overlayUrl, source, checkpoint, mode = '4v4') {
   const { scenes } = await call('GetSceneList');
   const pending = layoutsToBuild(preset, scenes);
   if (!pending.length) return preset;
@@ -155,9 +171,10 @@ export async function buildPreset(call, preset, overlayUrl, source, checkpoint) 
   const remaining = new Set(pending);
   const pendingLocks = { ...preset.pendingLocks };
   const appliedSource = pending.length === layouts.length ? source : preset.appliedSource;
+  const appliedMode = pending.length === layouts.length ? mode : preset.appliedMode;
   const saveProgress = () => checkpoint({
     ...preset, ready: false, pendingLayouts: [...remaining], pendingLocks: { ...pendingLocks },
-    appliedSource, sceneIds: { ...sceneIds }, inputIds: { ...inputIds },
+    appliedSource, appliedMode, sceneIds: { ...sceneIds }, inputIds: { ...inputIds },
   });
   await saveProgress();
   for (const layout of pending) {
@@ -191,7 +208,7 @@ export async function buildPreset(call, preset, overlayUrl, source, checkpoint) 
     await call('SetSceneItemTransform', { ...overlay, sceneItemTransform: overlayFit });
     await call('SetSceneItemIndex', { ...overlay, sceneItemIndex: items.length - 1 });
     await call('SetSceneItemEnabled', { ...overlay, sceneItemEnabled: true });
-    await arrangeCaptures(call, { ...preset, sceneIds }, source, [layout]);
+    await arrangeCaptures(call, { ...preset, sceneIds }, source, [layout], mode);
     // Save each completed lock so a retry cannot relock an item the operator unlocked.
     for (const name of pendingLocks[layout]) {
       await call('SetSceneItemLocked', { ...target, sceneItemId: itemId(items, name), sceneItemLocked: true });
@@ -202,7 +219,7 @@ export async function buildPreset(call, preset, overlayUrl, source, checkpoint) 
     remaining.delete(layout);
     if (remaining.size) await saveProgress();
   }
-  return { ...preset, sceneIds, inputIds, ready: true, pendingLayouts: [], pendingLocks: {}, appliedSource,
+  return { ...preset, sceneIds, inputIds, ready: true, pendingLayouts: [], pendingLocks: {}, appliedSource, appliedMode,
     lineupDirty: pending.includes('ex') ? false : preset.lineupDirty };
 }
 
@@ -296,13 +313,16 @@ export async function ensureDesktopAudio(call, preset, remember) {
 
 // Only owned scene items are adjusted. Normal follow/reconnect and a repeated
 // create skip this entirely once the saved geometry matches the session.
-export async function arrangeCaptures(call, preset, source, layouts = ['regular', 'ex']) {
+export async function arrangeCaptures(call, preset, source, layouts = ['regular', 'ex'], mode = '4v4') {
+  const regularCount = Math.max(1, Math.min(4, Number.parseInt(mode, 10) || 4));
+  const regularSlots = modeSlots(regularCount);
   for (const layout of layouts) {
     const target = sceneTarget(layout, preset.sceneIds);
     const { sceneItems } = await call('GetSceneItemList', target);
     const ex = layout === 'ex';
-    const positions = ex ? exPositions : slots;
-    const lineup = ex ? preset.lineup : slots;
+    const positions = ex ? exPositions : regularSlots;
+    const lineup = ex ? preset.lineup : regularSlots;
+    const count = ex ? 3 : regularCount;
     const items = slots.map(slot => ({ slot, ...target, sceneItemId: itemId(sceneItems, capture(slot)) }));
     for (const { slot, ...item } of items) {
       if (!lineup.includes(slot)) await call('SetSceneItemEnabled', { ...item, sceneItemEnabled: false });
@@ -310,7 +330,7 @@ export async function arrangeCaptures(call, preset, source, layouts = ['regular'
     for (const [index, slot] of lineup.entries()) {
       const { sceneItemId } = items.find(item => item.slot === slot);
       const item = { ...target, sceneItemId };
-      await call('SetSceneItemTransform', { ...item, sceneItemTransform: captureTransform(positions[index], source, ex) });
+      await call('SetSceneItemTransform', { ...item, sceneItemTransform: captureTransform(positions[index], source, count) });
       await call('SetSceneItemEnabled', { ...item, sceneItemEnabled: true });
     }
   }
@@ -336,11 +356,12 @@ export function windowOptions(items) {
   return { choices, windows: choices.filter(w => titles.get(w.label.toLowerCase()) === 1) };
 }
 
-export async function inspectWindows(call, preset, { edit, useDesktopAudio = false } = {}) {
+export async function inspectWindows(call, preset, { edit, useDesktopAudio = false, mode = '4v4' } = {}) {
   const { propertyItems } = await call('GetInputPropertiesListPropertyItems', { inputName: capture('A1'), propertyName: 'window' });
   const { choices, windows } = windowOptions(propertyItems);
+  const activeSlots = modeSlots(mode);
   const bindings = {};
-  for (const slot of slots) {
+  for (const slot of activeSlots) {
     const { inputSettings, inputKind } = await call('GetInputSettings', { inputName: capture(slot) });
     if (useDesktopAudio && inputKind === preset.kind && inputSettings.capture_audio) {
       await call('SetInputSettings', { inputName: capture(slot), inputSettings: { capture_audio: false }, overlay: true });
@@ -352,14 +373,14 @@ export async function inspectWindows(call, preset, { edit, useDesktopAudio = fal
     bindings[slot] = value;
   };
   if (edit) {
-    if (!slots.includes(edit.slot) || typeof edit.value !== 'string' || (edit.value && !windows.some(w => w.value === edit.value))) {
+    if (!activeSlots.includes(edit.slot) || typeof edit.value !== 'string' || (edit.value && !windows.some(w => w.value === edit.value))) {
       throw new ObsError('窗口列表已变化，请重新识别窗口并选择。');
     }
-    if (edit.value && slots.some(other => other !== edit.slot && bindings[other] === edit.value)) throw new ObsError('这个窗口已绑定到其他槽位，请先将原槽位留空。');
+    if (edit.value && activeSlots.some(other => other !== edit.slot && bindings[other] === edit.value)) throw new ObsError('这个窗口已绑定到其他槽位，请先将原槽位留空。');
     await assign(edit.slot, edit.value);
   }
   const rows = [];
-  for (const [index, slot] of slots.entries()) {
+  for (const [index, slot] of activeSlots.entries()) {
     const candidates = choices.filter(w => w.index === index);
     const manualEmpty = preset.manualEmpty.includes(slot);
     if (!bindings[slot] && !manualEmpty && candidates.length === 1 && windows.includes(candidates[0]) && !Object.values(bindings).includes(candidates[0].value)) {
@@ -367,7 +388,7 @@ export async function inspectWindows(call, preset, { edit, useDesktopAudio = fal
     }
     const value = bindings[slot];
     const present = !!value && windows.some(w => w.value === value);
-    const duplicate = !!value && slots.some(other => other !== slot && bindings[other] === value);
+    const duplicate = !!value && activeSlots.some(other => other !== slot && bindings[other] === value);
     const ambiguous = value ? choices.some(w => w.value === value) && !present : candidates.length > 1 || (candidates.length === 1 && !windows.includes(candidates[0]));
     const status = duplicate ? '多个槽位使用同一窗口，请补选' : present ? '已绑定' : manualEmpty ? '手动留空'
       : ambiguous ? '窗口有歧义，请补选或关闭重名窗口' : value ? '原窗口未识别，请核对' : '未找到窗口，请补选';

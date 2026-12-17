@@ -4,6 +4,28 @@ const SIDES = ['a', 'b'];
 const side = value => SIDES.includes(value);
 const other = team => (team === 'a' ? 'b' : 'a');
 
+export const MAX_BAN_COUNT = 4;
+
+export const banCountOf = s => (
+  s.match?.custom && Number.isSafeInteger(s.match.banCount) && s.match.banCount >= 0 && s.match.banCount <= MAX_BAN_COUNT
+    ? s.match.banCount
+    : 2
+);
+
+export const allowSameModBanOf = s => (s.match?.custom ? s.match.allowSameModBan !== false : false);
+
+export const fmEzMultiplierOf = s => {
+  if (!s.match?.custom) return 1.5;
+  const value = s.match.fmEzMultiplier;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 3 ? value : 1;
+};
+
+export const exEnabledOf = s => (
+  s.match?.custom
+    ? s.match.exEnabled === true && Number.parseInt(s.match.mode, 10) >= 2
+    : s.match?.stage !== 'exhibition'
+);
+
 export const seriesOf = s => ({ a: s.series?.a ?? 0, b: s.series?.b ?? 0 });
 
 export const exhibitionOf = s => (s.match?.stage === 'exhibition' ? s.match.exhibition : null);
@@ -149,6 +171,6 @@ const exhibition = {
 
 const custom = { ...regular, type: 'custom', rollReady: () => false };
 
-export const rulesOf = s => (s.match?.custom ? custom : s.match?.stage === 'exhibition' ? exhibition : regular);
+export const rulesOf = s => (s.match?.custom ? { ...custom, ex: exEnabledOf(s) } : s.match?.stage === 'exhibition' ? exhibition : regular);
 
 export const automaticResultEligible = (state, facts) => rulesOf(state).resultEligible(state, facts);

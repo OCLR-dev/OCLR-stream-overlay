@@ -69,8 +69,7 @@ const recapTooltip = (item: VictoryRecapItem) => {
 };
 
 const banSummary = (team: Team) => {
-  const items = ([0, 1] as const)
-    .map(idx => view.value.banText(team, idx))
+  const items = Array.from({ length: view.value.banCount }, (_, idx) => view.value.banText(team, idx))
     .filter(label => label && label !== '未确认');
   return items.length ? items.join(' / ') : '未记录';
 };

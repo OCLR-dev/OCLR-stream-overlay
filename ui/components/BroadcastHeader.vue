@@ -17,12 +17,12 @@ const { state, view, motionScope, motionReady, session, roomTotals, scoreMotion,
 const seriesScore = (team: 'a' | 'b') => view.value.series[team] ?? '—';
 // Ban/EX status sits under each team title in every scene so the header keeps
 // the same two-line structure instead of changing between scenes.
-const banBadge = (team: 'a' | 'b', index: 0 | 1) => view.value.banMap(team, index);
-const banBadgeStyle = (team: 'a' | 'b', index: 0 | 1) => {
+const banBadge = (team: 'a' | 'b', index: number) => view.value.banMap(team, index);
+const banBadgeStyle = (team: 'a' | 'b', index: number) => {
   const badge = banBadge(team, index);
   return badge ? modColorStyle(badge.mod) : undefined;
 };
-const banBadgeText = (team: 'a' | 'b', index: 0 | 1) => {
+const banBadgeText = (team: 'a' | 'b', index: number) => {
   const badge = banBadge(team, index);
   if (!badge) return '?';
   return `${badge.mod}${badge.number || '?'}`;
@@ -36,18 +36,17 @@ const banBadgeText = (team: 'a' | 'b', index: 0 | 1) => {
       <TeamBlockParticles />
       <TeamFlag :name="view.names.a" />
       <TeamNameMarquee :name="view.names.a" />
-      <div class="header-bans header-bans--a" data-header-bans="a" role="group" :aria-label="`${view.names.a} 先手、禁用与 EX 状态`">
-        <span class="ban-group">
+      <div class="header-bans header-bans--a" data-header-bans="a" role="group" :aria-label="`${view.names.a} 先手${view.banCount > 0 ? '、禁用' : ''}${view.exEnabled ? '与 EX 状态' : '状态'}`">
+        <span v-if="view.banCount > 0" class="ban-group">
           <span class="ban-label">禁用：</span>
           <span class="ban-badges">
-            <span class="ban-index" :class="{ 'ban-index--empty': !banBadge('a', 0) }" :style="banBadgeStyle('a', 0)" data-ban-slot-view="a0" :data-ban-label="view.banText('a', 0)" :aria-label="`Ban 1 ${view.banText('a', 0)}`" :title="view.banText('a', 0)">{{ banBadgeText('a', 0) }}</span>
-            <span class="ban-index" :class="{ 'ban-index--empty': !banBadge('a', 1) }" :style="banBadgeStyle('a', 1)" data-ban-slot-view="a1" :data-ban-label="view.banText('a', 1)" :aria-label="`Ban 2 ${view.banText('a', 1)}`" :title="view.banText('a', 1)">{{ banBadgeText('a', 1) }}</span>
+            <span v-for="n in view.banCount" :key="n" class="ban-index" :class="{ 'ban-index--empty': !banBadge('a', n - 1) }" :style="banBadgeStyle('a', n - 1)" :data-ban-slot-view="`a${n - 1}`" :data-ban-label="view.banText('a', n - 1)" :aria-label="`Ban ${n} ${view.banText('a', n - 1)}`" :title="view.banText('a', n - 1)">{{ banBadgeText('a', n - 1) }}</span>
           </span>
         </span>
         <span v-if="state.pickFirst === 'a'" class="mappool-first-action" data-first-action="pick">先选择</span>
         <span v-if="state.banFirst === 'a'" class="mappool-first-action" data-first-action="ban">先禁用</span>
-        <span v-if="!view.exhibition" class="ex-counter">EX 剩余 <b data-ex-remaining="a">{{ state.exA }}</b></span>
-        <span v-if="view.ex && state.exTeam === 'a'" class="map-ex-mark" data-mappool-ex data-ex-team="a">EX 开启</span>
+        <span v-if="view.exEnabled" class="ex-counter">EX 剩余 <b data-ex-remaining="a">{{ state.exA }}</b></span>
+        <span v-if="view.exEnabled && view.ex && state.exTeam === 'a'" class="map-ex-mark" data-mappool-ex data-ex-team="a">EX 开启</span>
       </div>
       <div class="header-score-line">
       <span class="header-score-stack">
@@ -62,7 +61,13 @@ const banBadgeText = (team: 'a' | 'b', index: 0 | 1) => {
     </section>
 
     <section class="event-block">
-      <div class="event-logo"><strong v-if="view.brand" class="event-title--custom" :title="view.brand">{{ view.brand }}</strong><img v-else :src="oclrLogo" alt="OCLR" width="160" height="50" /></div>
+      <div class="event-logo">
+        <template v-if="view.isCustom">
+          <img v-if="view.logoMode === 'image' && view.logoUrl" class="event-logo-img" :src="view.logoUrl" :alt="view.brand || '赛事 Logo'" decoding="async" />
+          <strong v-else-if="view.logoMode !== 'hidden' && view.brand" class="event-title--custom" :title="view.brand">{{ view.brand }}</strong>
+        </template>
+        <img v-else :src="oclrLogo" alt="OCLR" width="160" height="50" />
+      </div>
       <div class="event-meta">
         <strong data-stage-label>{{ view.warmup ? 'Warm-up' : view.meta.label }}</strong>
       </div>
@@ -72,18 +77,17 @@ const banBadgeText = (team: 'a' | 'b', index: 0 | 1) => {
       <TeamBlockParticles />
       <TeamFlag :name="view.names.b" />
       <TeamNameMarquee :name="view.names.b" />
-      <div class="header-bans header-bans--b" data-header-bans="b" role="group" :aria-label="`${view.names.b} 先手、禁用与 EX 状态`">
-        <span class="ban-group">
+      <div class="header-bans header-bans--b" data-header-bans="b" role="group" :aria-label="`${view.names.b} 先手${view.banCount > 0 ? '、禁用' : ''}${view.exEnabled ? '与 EX 状态' : '状态'}`">
+        <span v-if="view.banCount > 0" class="ban-group">
           <span class="ban-label">禁用：</span>
           <span class="ban-badges">
-            <span class="ban-index" :class="{ 'ban-index--empty': !banBadge('b', 0) }" :style="banBadgeStyle('b', 0)" data-ban-slot-view="b0" :data-ban-label="view.banText('b', 0)" :aria-label="`Ban 1 ${view.banText('b', 0)}`" :title="view.banText('b', 0)">{{ banBadgeText('b', 0) }}</span>
-            <span class="ban-index" :class="{ 'ban-index--empty': !banBadge('b', 1) }" :style="banBadgeStyle('b', 1)" data-ban-slot-view="b1" :data-ban-label="view.banText('b', 1)" :aria-label="`Ban 2 ${view.banText('b', 1)}`" :title="view.banText('b', 1)">{{ banBadgeText('b', 1) }}</span>
+            <span v-for="n in view.banCount" :key="n" class="ban-index" :class="{ 'ban-index--empty': !banBadge('b', n - 1) }" :style="banBadgeStyle('b', n - 1)" :data-ban-slot-view="`b${n - 1}`" :data-ban-label="view.banText('b', n - 1)" :aria-label="`Ban ${n} ${view.banText('b', n - 1)}`" :title="view.banText('b', n - 1)">{{ banBadgeText('b', n - 1) }}</span>
           </span>
         </span>
         <span v-if="state.pickFirst === 'b'" class="mappool-first-action" data-first-action="pick">先选择</span>
         <span v-if="state.banFirst === 'b'" class="mappool-first-action" data-first-action="ban">先禁用</span>
-        <span v-if="!view.exhibition" class="ex-counter">EX 剩余 <b data-ex-remaining="b">{{ state.exB }}</b></span>
-        <span v-if="view.ex && state.exTeam === 'b'" class="map-ex-mark" data-mappool-ex data-ex-team="b">EX 开启</span>
+        <span v-if="view.exEnabled" class="ex-counter">EX 剩余 <b data-ex-remaining="b">{{ state.exB }}</b></span>
+        <span v-if="view.exEnabled && view.ex && state.exTeam === 'b'" class="map-ex-mark" data-mappool-ex data-ex-team="b">EX 开启</span>
       </div>
       <div class="header-score-line">
       <span class="header-score-stack">

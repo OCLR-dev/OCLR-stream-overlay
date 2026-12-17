@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { currentPoolEntry, playingLayout } from '../../src/playing-layout.js';
+import { exEnabledOf } from '../session/rules.js';
 import { ObsError, ObsSocket } from './socket.js';
 import { ObsOutputs } from './outputs.js';
 import { RecordingTimeline } from './recording-timeline.js';
@@ -99,12 +100,20 @@ export class ObsController {
     this.matchId = session.id;
     this.version = session.version;
     this.liveMapId = liveMapId;
-    const { ex } = playingLayout(session.match.mode, session.ex.team, currentPoolEntry(session, liveMapId)?.mod === 'TB');
-    const target = session.match.mode === '4v4' && session.match.stage !== 'exhibition' ? (ex ? 'ex' : 'regular') : null;
-    if (this.target === target && this.source === session.match.source) return;
+    const mode = session.match.mode || '4v4';
+    const exEnabled = exEnabledOf(session);
+    const { ex } = playingLayout(mode, exEnabled ? session.ex.team : null, currentPoolEntry(session, liveMapId)?.mod === 'TB');
+    const target = session.match.custom
+      ? (exEnabled && mode === '4v4' ? (ex ? 'ex' : 'regular') : 'regular')
+      : (mode === '4v4' && session.match.stage !== 'exhibition' ? (ex ? 'ex' : 'regular') : null);
+    const modeChanged = this.mode !== mode;
+    if (this.target === target && this.source === session.match.source && !modeChanged && this.exEnabled === exEnabled) return;
     this.target = target;
     this.source = session.match.source;
+    this.mode = mode;
+    this.exEnabled = exEnabled;
     this.scheduleSync();
+    if (modeChanged && this.phase === 'ready' && this.managed) this.scheduleScan(0);
   }
 
   get profile() { return this.settings.profiles.find(p => p.name === this.collection) || emptyProfile(this.collection); }
@@ -308,6 +317,7 @@ export class ObsController {
       phase: this.phase, collection: this.collection, program: this.program, programRevision: this.programRevision, scenes: this.scenes,
       stream: this.outputs.stream, record: this.outputs.record, recordingError: this.recording?.status(),
       regular: p.regular, ex: p.ex, follow: p.follow, target: this.target ?? null,
+      mode: this.mode ?? '4v4', exEnabled: this.exEnabled ?? true,
       managed: !!this.managed, lineup: this.managed ? p.preset.lineup : [], ...this.captures,
       overlayRendering: { highResolution: this.settings.overlayHighResolution === true,
         applied: this.phase === 'ready' && !!this.managed && this.overlayRenderingApplied,
@@ -498,8 +508,11 @@ export class ObsController {
   }
   async sync(call, force) {
     const p = this.profile;
+    const needsEx = this.exEnabled !== false;
     if (!force && (!p.follow || !this.target)) return;
-    if (!p.regular || !p.ex || !this.target) throw new ObsError('请核对常规人数为 4v4，并在比赛配置中绑定两个场景。');
+    if (!p.regular || (needsEx && !p.ex) || !this.target) {
+      throw new ObsError(needsEx ? '请核对常规人数为 4v4，并在比赛配置中绑定两个场景。' : '请先在比赛配置中绑定比赛场景。');
+    }
     const missing = this.missing(p);
     if (missing) throw new ObsError(missing);
     if (this.managed) await this.align(call, p);
@@ -518,9 +531,12 @@ export class ObsController {
   async align(call, profile) {
     const preset = profile.preset;
     const source = this.source;
-    if (preset.appliedSource === source && !preset.lineupDirty) return;
-    await arrangeCaptures(call, preset, source, preset.appliedSource === source ? ['ex'] : ['regular', 'ex']);
-    await this.saveProfile({ ...profile, preset: { ...preset, appliedSource: source, lineupDirty: false } });
+    const mode = this.mode ?? '4v4';
+    const modeChanged = (preset.appliedMode ?? '4v4') !== mode;
+    if (preset.appliedSource === source && !modeChanged && !preset.lineupDirty) return;
+    const targets = preset.appliedSource === source && !modeChanged ? ['ex'] : ['regular', 'ex'];
+    await arrangeCaptures(call, preset, source, targets, mode);
+    await this.saveProfile({ ...profile, preset: { ...preset, appliedSource: source, appliedMode: mode, lineupDirty: false } });
   }
 
   async syncOverlayRendering() {
@@ -552,7 +568,7 @@ export class ObsController {
   async scan(call, preset, options) {
     const audio = await ensureTournamentAudio(call, preset, progress =>
       this.saveProfile({ ...this.profile, preset: { ...this.profile.preset, ...progress } }), { desktop: !!options?.useDesktopAudio });
-    const captures = await inspectWindows(call, preset, { ...options, useDesktopAudio: !!audio || !!options?.useDesktopAudio });
+    const captures = await inspectWindows(call, preset, { ...options, mode: this.mode ?? '4v4', useDesktopAudio: !!audio || !!options?.useDesktopAudio });
     this.captures = { ...captures, audio };
     clearTimeout(this.scanTimer);
     if (audio?.mode === 'application' || captures.rows.some(row => row.status !== '已绑定' && row.status !== '手动留空')) this.scheduleScan();
@@ -561,7 +577,7 @@ export class ObsController {
   async create(call, profile) {
     const previous = profile.preset ?? await newPreset(call);
     const preset = await buildPreset(call, previous, this.overlayUrl(), this.source,
-      progress => this.saveProfile({ ...profile, preset: progress }));
+      progress => this.saveProfile({ ...profile, preset: progress }), this.mode ?? '4v4');
     const alreadyBound = profile.regular === presetScenes.regular && profile.ex === presetScenes.ex;
     await this.saveProfile({ ...profile, ...presetScenes, sceneIds: preset.sceneIds, follow: alreadyBound ? profile.follow : true, preset,
       ...(profile.streamChat?.code && { streamChat: { ...profile.streamChat, pending: true } }) });

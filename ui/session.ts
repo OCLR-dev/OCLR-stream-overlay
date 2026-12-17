@@ -49,7 +49,7 @@ interface StreamingFixture {
 export interface BpAction {
   kind: 'ban' | 'pick';
   team: Team;
-  slot: 0 | 1 | null;
+  slot: number | null;
   ordinal?: number;
 }
 
@@ -128,6 +128,12 @@ export interface Session {
     bestOf?: number | null;
     bpRule?: string;
     bpPreset?: string | null;
+    exEnabled?: boolean;
+    fmEzMultiplier?: number;
+    banCount?: number;
+    allowSameModBan?: boolean;
+    logoMode?: 'text' | 'image' | 'hidden';
+    logoUpdatedAt?: string | null;
     stage: MatchStage;
     mode: MatchMode;
     source: '4x3' | '16x9';
@@ -137,8 +143,8 @@ export interface Session {
   exhibition?: { limit: number; played: number; complete: boolean; winner: Team | null; draw: boolean };
   pool: PoolEntry[];
   series: Record<Team, number>;
-  bans: Record<Team, [string | null, string | null]>;
-  emptyBans: Record<Team, [boolean, boolean]>;
+  bans: Record<Team, (string | null)[]>;
+  emptyBans: Record<Team, boolean[]>;
   picks: Record<string, PickRecord>;
   activePick: ActivePick | null;
   mapResults: MapResult[];
@@ -191,6 +197,7 @@ export interface RoomPlayer { ipcId: number | null; side: 'left' | 'right' | nul
 export interface CompetitionScore {
   rule: 'client' | 'unknown' | 'fm-ez-v1' | 'ex-slots';
   fm?: boolean;
+  multiplier?: number;
   entryId?: string;
   players?: { ipcId?: number; osuId: number; side: 'left' | 'right' | null; mods: string | null; rawScore: number | null; score: number | null }[];
   totalScore: { left: number | null; right: number | null };

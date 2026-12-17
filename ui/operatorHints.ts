@@ -45,13 +45,18 @@ export function operatorNextStep(
   }
 
   const matchPanel = panel === 'playing' || panel === 'mappool';
+  const exEnabled = s.match.custom
+    ? s.match.exEnabled === true && Number.parseInt(s.match.mode, 10) >= 2
+    : !s.exhibition;
   const regularReachedTarget = !s.exhibition && target > 0 && Object.values(s.series).some(score => score >= target);
   const tiebreakerScore = !s.exhibition && target > 0 && s.series.a === target - 1 && s.series.b === target - 1;
 
   if (ipc === 3) {
     if (panel === 'mappool') return '本图正在比赛，可切到 Playing 查看实时队分，结束后再继续 Ban／Pick。';
     if (s.skipNextAutoAward) return '本图正在比赛（已跳过本局自动计胜），结束后请在下方手动记录赛果或调整系列分。';
-    return '本图正在比赛，等待正常结算；也可随时调整系列分、开关 EX 或跳过本局自动计胜。';
+    return exEnabled
+      ? '本图正在比赛，等待正常结算；也可随时调整系列分、开关 EX 或跳过本局自动计胜。'
+      : '本图正在比赛，等待正常结算；也可随时调整系列分或跳过本局自动计胜。';
   }
 
   if (ipc === 4) {
@@ -87,7 +92,9 @@ export function operatorNextStep(
   if (matchPanel && regularReachedTarget) return '系列比分已到先胜目标，请核对后展示 Winner。';
 
   if (tiebreakerScore) {
-    return '已达决胜比分，停止普通 Pick 分配；裁判在房间载入 TB 开打后自动切屏并计胜（TB 禁 EX）。';
+    return exEnabled
+      ? '已达决胜比分，停止普通 Pick 分配；裁判在房间载入 TB 开打后自动切屏并计胜（TB 禁 EX）。'
+      : '已达决胜比分，停止普通 Pick 分配；裁判在房间载入 TB 开打后自动切屏并计胜。';
   }
 
   if (s.activePick) {
@@ -97,9 +104,13 @@ export function operatorNextStep(
     if (s.activePick.started) {
       return panel === 'mappool'
         ? `${label}（${teamName} Pick）已开打，可切到 Playing 查看队分。`
-        : `${label}（${teamName} Pick）进行中，可在下方随时记录战报、调整系列分或开关 EX。`;
+        : exEnabled
+          ? `${label}（${teamName} Pick）进行中，可在下方随时记录战报、调整系列分或开关 EX。`
+          : `${label}（${teamName} Pick）进行中，可在下方随时记录战报或调整系列分。`;
     }
-    return `已选 ${label}（${teamName} Pick），等待开打；开打前可直接更换选图或开启 EX。`;
+    return exEnabled
+      ? `已选 ${label}（${teamName} Pick），等待开打；开打前可直接更换选图或开启 EX。`
+      : `已选 ${label}（${teamName} Pick），等待开打；开打前可直接更换选图。`;
   }
 
   if (panel === 'mappool') {

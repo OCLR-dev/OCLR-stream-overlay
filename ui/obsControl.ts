@@ -9,7 +9,7 @@ interface ObsStatus {
   collection: string | null; program: string | null; programRevision: number;
   stream: StreamStatus | null; record: RecordStatus | null;
   recordingError: { matchId: string; message: string } | null; scenes: string[]; regular: string; ex: string;
-  follow: boolean; target: 'regular' | 'ex' | null; managed: boolean; lineup: string[]; error: string;
+  follow: boolean; target: 'regular' | 'ex' | null; mode?: string; exEnabled?: boolean; managed: boolean; lineup: string[]; error: string;
   streamChat: 'off' | 'pending' | 'configured';
   showcase: boolean;
   showcaseCapture?: 'bound' | 'missing' | 'ambiguous' | 'manual' | 'unsupported' | null;
@@ -90,8 +90,9 @@ export function useObsControl() {
   });
   const canReturn = computed(() => {
     const s = state.value;
-    return !unreachable.value && s?.phase === 'ready' && !!s.target && !!s.regular && !!s.ex &&
-      s.scenes.includes(s.regular) && s.scenes.includes(s.ex) && s.program !== s[s.target];
+    if (unreachable.value || s?.phase !== 'ready' || !s.target || !s.regular || !s.scenes.includes(s.regular)) return false;
+    if (s.exEnabled !== false && (!s.ex || !s.scenes.includes(s.ex))) return false;
+    return s.program !== s[s.target];
   });
   onMounted(refresh);
   onUnmounted(() => { alive = false; clearTimeout(timer); });

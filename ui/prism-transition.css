@@ -223,6 +223,29 @@
   width: 96px;
   height: auto;
 }
+.prism-return-logo--custom {
+  width: auto;
+  max-width: 112px;
+  max-height: 64px;
+  object-fit: contain;
+}
+.prism-return-title {
+  position: relative;
+  z-index: 2;
+  max-width: 120px;
+  overflow: hidden;
+  color: #ffffff;
+  font-family: var(--display);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.1;
+  text-align: center;
+  text-shadow: 0 2px 12px rgba(18, 10, 38, 0.85);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
 
 /* ================= FOOTER & SUB-BANNER CHOREOGRAPHY ================= */
 /* Only active during a Playing <-> Mappool prism transition; zero rest impact.

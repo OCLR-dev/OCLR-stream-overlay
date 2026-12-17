@@ -38,7 +38,7 @@ interface Launcher {
   StartTosu(): Promise<void>;
   StartOsuStable(): Promise<void>;
   InstallTourneySkin(): Promise<void>;
-  GenerateTourneyConfig(acronym: string): Promise<void>;
+  GenerateTourneyConfig(acronym: string, teamSize: number): Promise<void>;
   StartTourney(): Promise<void>;
   OpenBrowser(destination: string, edition: string): Promise<void>;
   CopyAddresses(all: boolean): Promise<void>;

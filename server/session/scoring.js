@@ -1,4 +1,5 @@
 import { activeExContext, exPlayerScores, poolEntryForFrame, validScore } from './ex-scoring.js';
+import { fmEzMultiplierOf } from './rules.js';
 
 const SIDES = ['left', 'right'];
 
@@ -13,6 +14,7 @@ function easyMod(value) {
 const playerKey = player => `${player.side}:${player.osuId}`;
 
 function fmPlayingKey(state, frame, runId = null, preferredEntryId = null) {
+  if (fmEzMultiplierOf(state) <= 1) return null;
   const room = frame?.tourney;
   if (room?.ipcState !== 3 || !room.teams?.left || !room.teams?.right) return null;
   const entry = poolEntryForFrame(state, frame, preferredEntryId);
@@ -36,11 +38,13 @@ export function observeFmPlayingMods(previous, state, frame, now, runId = null, 
   return { key, at: now, ezPlayers };
 }
 
-function adjustedScore(player, fm, playingEzPlayers) {
-  const ez = fm ? easyMod(player.mods) ?? (playingEzPlayers ? playingEzPlayers.has(playerKey(player)) : null) : false;
+function adjustedScore(player, fm, playingEzPlayers, multiplier = 1.5) {
+  const ez = fm && multiplier > 1 ? easyMod(player.mods) ?? (playingEzPlayers ? playingEzPlayers.has(playerKey(player)) : null) : false;
   if (!validScore(player.score) || ez === null) return null;
-  // Round each player's half point up before summing.
-  const score = player.score + (ez ? Math.round(player.score / 2) : 0);
+  // Round each player's half point up before summing (1.5x keeps exact legacy rounding).
+  const score = ez
+    ? (multiplier === 1.5 ? player.score + Math.round(player.score / 2) : Math.round(player.score * multiplier))
+    : player.score;
   return validScore(score) ? score : null;
 }
 
@@ -49,16 +53,17 @@ function adjustedScore(player, fm, playingEzPlayers) {
 export function competitionScore(state, frame, exEvidence, playingEzPlayers, runMode = null, runId = null, preferredEntryId = null) {
   const room = frame?.tourney;
   const rawTotalScore = Object.fromEntries(SIDES.map(side => [side, validScore(room?.totalScore?.[side]) ? room.totalScore[side] : null]));
+  const multiplier = fmEzMultiplierOf(state);
   const ex = activeExContext(state, frame, runMode, preferredEntryId);
   if (ex) {
-    const fm = ex.entry?.mod === 'FM';
+    const fm = ex.entry?.mod === 'FM' && multiplier > 1;
     const players = exPlayerScores(state, frame, ex, exEvidence, runId).map(player => ({
       ipcId: player.ipcId,
       osuId: player.osuId,
       side: player.side,
       mods: player.mods ?? null,
       rawScore: player.score,
-      score: adjustedScore(player, fm, playingEzPlayers),
+      score: adjustedScore(player, fm, playingEzPlayers, multiplier),
     }));
     const totalScore = Object.fromEntries(SIDES.map(side => {
       const members = players.filter(player => player.side === side);
@@ -71,7 +76,7 @@ export function competitionScore(state, frame, exEvidence, playingEzPlayers, run
         ? 'EX 六路成绩尚未齐全，等待结算；仍缺失时请按裁判确认的结果记胜。'
         : '等待 EX 上场选手的本图分数，请核对红队 Client 0–2、蓝队 Client 4–6。'
       : null;
-    return { rule: 'ex-slots', fm, entryId: ex.entry?.id ?? null, totalScore, rawTotalScore, players, reason };
+    return { rule: 'ex-slots', fm, ...(fm ? { multiplier } : {}), entryId: ex.entry?.id ?? null, totalScore, rawTotalScore, players, reason };
   }
 
   const entry = poolEntryForFrame(state, frame, preferredEntryId);
@@ -83,7 +88,7 @@ export function competitionScore(state, frame, exEvidence, playingEzPlayers, run
       reason: SIDES.some(side => rawTotalScore[side] !== null) ? '图池分组未确认，显示房间原始队分' : null,
     };
   }
-  if (entry.mod !== 'FM') return { rule: 'client', totalScore: rawTotalScore, rawTotalScore, reason: null };
+  if (entry.mod !== 'FM' || multiplier <= 1) return { rule: 'client', totalScore: rawTotalScore, rawTotalScore, reason: null };
 
   const active = (room?.players || []).filter(player => player.osuId > 0);
   const ids = new Set();
@@ -95,7 +100,7 @@ export function competitionScore(state, frame, exEvidence, playingEzPlayers, run
       side: player.side,
       mods: player.mods ?? null,
       rawScore: player.score ?? null,
-      score: duplicate ? null : adjustedScore(player, true, playingEzPlayers),
+      score: duplicate ? null : adjustedScore(player, true, playingEzPlayers, multiplier),
     };
   }).sort((a, b) => a.osuId - b.osuId);
 
@@ -121,6 +126,7 @@ export function competitionScore(state, frame, exEvidence, playingEzPlayers, run
 
   return {
     rule: 'fm-ez-v1',
+    multiplier,
     entryId: entry.id,
     totalScore,
     rawTotalScore,

@@ -15,11 +15,19 @@ export interface PrismMapCallout {
   accentTone: 'a' | 'b' | 'tb' | 'neutral';
 }
 
+export interface PrismBrand {
+  custom: boolean;
+  title: string;
+  logoMode: 'text' | 'image' | 'hidden';
+  logoUrl: string | null;
+}
+
 const props = defineProps<{
   active: boolean;
   scale: number;
   direction: PrismDirection;
   callout: PrismMapCallout;
+  brand?: PrismBrand | null;
   getFrame: () => PrismFrame;
   subscribeFrame: (listener: (frame: PrismFrame) => void) => () => void;
 }>();
@@ -186,7 +194,11 @@ onUnmounted(() => {
 
       <div v-if="showReturnBrand" ref="returnBrandEl" class="prism-return-mark">
         <div class="prism-return-diamond"></div>
-        <img class="prism-return-logo" :src="oclrLogo" alt="" width="96" height="30" decoding="async" />
+        <template v-if="brand?.custom">
+          <img v-if="brand.logoMode === 'image' && brand.logoUrl" class="prism-return-logo prism-return-logo--custom" :src="brand.logoUrl" alt="" decoding="async" />
+          <span v-else-if="brand.logoMode !== 'hidden' && brand.title" class="prism-return-title">{{ brand.title }}</span>
+        </template>
+        <img v-else class="prism-return-logo" :src="oclrLogo" alt="" width="96" height="30" decoding="async" />
       </div>
     </div>
   </div>
