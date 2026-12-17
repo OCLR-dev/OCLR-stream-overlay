@@ -107,14 +107,14 @@ func TestNativeDialogCaptionIcons(t *testing.T) {
 						func() processStatus { return processStopped }, app.confirm)
 					return err
 				}},
-				{"退出 OCLR", func() error { app.beforeClose(ctx); return nil }},
+				{"退出直播服务", func() error { app.beforeClose(ctx); return nil }},
 			} {
 				t.Run(dialog.title, func(t *testing.T) { checkDialog(t, dialog.title, 7, 7, dialog.show) })
 			}
 			app.service = nil
-			t.Run("选择 OCLR 更新包", func(t *testing.T) {
+			t.Run("选择更新包", func(t *testing.T) {
 				app.installedUpdate = updateTarget{Channel: "preview", Version: "0.4.0"}
-				checkDialog(t, "选择 OCLR 更新包", 2, 0, app.InstallLocalUpdate)
+				checkDialog(t, "选择更新包", 2, 0, app.InstallLocalUpdate)
 				if app.closing || app.Snapshot().Busy {
 					t.Fatal("cancelled update left the launcher busy or closing")
 				}
