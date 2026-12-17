@@ -21,7 +21,7 @@ class WindowsPackageNamingTest(unittest.TestCase):
             update_metadata('0.4.9', -1, package)
 
     def test_custom_packages_keep_their_channel_and_template_identity(self):
-        label = 'OCLR-Custom-Match-Windows-x64'
+        label = 'Tourney-Overlay-Windows-x64'
         self.assertEqual(update_metadata('0.1.0', 80, label, custom=True)['updateChannel'], 'custom-match')
         self.assertEqual(update_metadata('0.1.0', 80, 'MyEvent', custom=True)['updateChannel'], 'custom-event')
         def event(config):
@@ -36,7 +36,7 @@ class WindowsPackageNamingTest(unittest.TestCase):
     def test_keeps_the_internal_folder_and_matches_the_checksum_filename(self):
         for package, version, suffix in [
             ('OCLR-Windows-x64', '0.4.7', '-v0.4.7'),
-            ('OCLR-Custom-Match-Windows-x64', '0.1.0', '-v0.1.0'),
+            ('Tourney-Overlay-Windows-x64', '0.1.0', '-v0.1.0'),
             ('OCLR-Windows-x64', None, ''),
         ]:
             with self.subTest(package=package, version=version), tempfile.TemporaryDirectory() as tmp:

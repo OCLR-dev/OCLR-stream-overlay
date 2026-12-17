@@ -1,4 +1,4 @@
-# Custom-Match Windows 使用说明
+# 通用赛事版 Windows 使用说明
 
 适用 Windows 10 / 11 x64。直播电脑需要 Microsoft Edge WebView2 Runtime、osu!stable 和 OBS Studio。便携包含启动器、服务和 tosu，可直接在 Windows 启动。
 
@@ -6,8 +6,8 @@
 
 ## 1. 下载、解压与启动
 
-1. 从赛事组织者领取赛事定制包，或在[Custom-Match 通用版](https://github.com/OCLR-dev/OCLR-stream-overlay/releases/tag/rolling-custom-match)下载最新的 Windows x64 ZIP。
-2. 将 ZIP 完整解压到一个文件夹，保留与 **OCLR-Custom-Match.exe** 同级的 `User.osk` 和随包的 `tosu/` 等目录，再双击启动器。如提示缺少 WebView2，安装 Microsoft Edge WebView2 Runtime 后重新打开。
+1. 从赛事组织者领取赛事定制包，或在[通用赛事版](https://github.com/OCLR-dev/OCLR-stream-overlay/releases/tag/rolling-custom-match)下载最新的 Windows x64 ZIP（`Tourney-Overlay-Windows-x64-*.zip`）。
+2. 将 ZIP 完整解压到一个文件夹，保留与 **Tourney-Overlay.exe** 同级的 `User.osk` 和随包的 `tosu/` 等目录，再双击启动器。如提示缺少 WebView2，安装 Microsoft Edge WebView2 Runtime 后重新打开。
 3. 等「服务」页显示就绪，再切到比赛控制台。启动器可最小化，浏览器也可通过 `http://127.0.0.1:3011/control` 打开控制台。
 
 ## 2. 录入本场比赛和 BP
@@ -16,7 +16,7 @@
 
 | 项目 | 填写方法 |
 | --- | --- |
-| 赛事与赛制 | 填赛事标题、阶段和奇数 BO（1–31），选择本场的 3v3 或 4v4 常规布局。 |
+| 赛事与赛制 | 填赛事标题、阶段和奇数 BO（1–31），选择本场的 `1v1` / `2v2` / `3v3` / `4v4` 常规人数，并按需配置 Ban 数、FM EZ 倍率、EX 开关与赛事 Logo。 |
 | 队伍与名单 | 填左侧红队和右侧蓝队的播出队名及名单。名单也用于 Winner 画面。 |
 | 图池 | 每行填写 `标签 谱面ID 标题`，标题可省略。支持 NM、HD、HR、DT、FM、CA 和 TB。 |
 | BP | 双方各 Ban 一次、随后交替 Pick 的赛事可选对应预设。其他赛制在「本场 BP 规则」逐行录入动作。 |
@@ -45,13 +45,13 @@
 
 ## 更新与存储
 
-- 直播结束先停止录制，再退出启动器。再次打开会恢复已保存的比赛。退出确认框标题栏显示启动器的 Liru 图标。
+- 直播结束先停止录制，再退出启动器。再次打开会恢复已保存的比赛。退出确认框标题栏显示启动器图标。
 - 启动器检测 Windows 的动画效果和透明效果。若有关闭的项目，直播控制台和 Showcase 会提示并提供前往 Windows 设置的按钮。启动器的「设置 → Windows 视觉效果」也可查看两个开关的实时状态。
-- [Custom-Match 通用版](https://github.com/OCLR-dev/OCLR-stream-overlay/releases/tag/rolling-custom-match)下播后点击「关于 → 检查更新」。有新构建时，启动器会自动下载并核对 SHA-256、渠道、版本和构建编号。确认安装后才会保存比赛、停止服务并原地重启。
-- 旧版若只有「从本地 ZIP 更新」，请从[Custom-Match 通用版](https://github.com/OCLR-dev/OCLR-stream-overlay/releases/tag/rolling-custom-match)下载 ZIP 和同名 `.zip.sha256`，放在同一目录后选择 ZIP 升级一次。之后直接检查更新即可。
+- [通用赛事版](https://github.com/OCLR-dev/OCLR-stream-overlay/releases/tag/rolling-custom-match)下播后点击「关于 → 检查更新」。有新构建时，启动器会自动下载并核对 SHA-256、渠道、版本和构建编号。确认安装后才会保存比赛、停止服务并原地重启。
+- 旧版若仍为 `OCLR-Custom-Match.exe` 或只有「从本地 ZIP 更新」，请先退出旧版，再完整解压新版 ZIP 到新目录启动。默认赛事数据已迁至 `%LOCALAPPDATA%\TourneyOverlay\StreamOverlay`，启动器设置在同级的 `StreamOverlayLauncher`；如需沿用旧版数据，退出后可将原 `%LOCALAPPDATA%\OCLR\CustomMatchTest`（及 `CustomMatchTestLauncher`）中的文件复制到新目录。
 - 赛事定制版仍从主办方获取本赛事的 ZIP 和校验文件，在「关于」选择「从本地 ZIP 更新」。
-- 如果启动器没有更新入口，首次升级请先退出，将新版解压到新目录。默认赛事数据在 `%LOCALAPPDATA%\OCLR\CustomMatchTest`，启动器设置在同级的 `CustomMatchTestLauncher`。备份时先退出，再复制这两个目录。
-- 可在桌面「设置 → 资料存储」启用完全便携模式。第一次复制现有资料后重新打开启动器。移动或更新时，连同程序旁的 `OCLR-portable` 和 `OCLR-data` 一起搬迁。启用后，程序目录中的工具路径使用相对地址。
+- 备份默认用户目录资料时，先退出启动器，再复制 `%LOCALAPPDATA%\TourneyOverlay\StreamOverlay` 与 `StreamOverlayLauncher`。
+- 可在桌面「设置 → 资料存储」启用完全便携模式。第一次复制现有资料后重新打开启动器。移动或更新时，连同程序旁的 `overlay-portable` 和 `overlay-data` 一起搬迁。启用后，程序目录中的工具路径使用相对地址。
 
 ## 常见问题
 

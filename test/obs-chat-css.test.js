@@ -5,7 +5,7 @@ import { ObsController } from '../server/obs/controller.js';
 import { SessionStore } from '../server/session/store.js';
 import { Studio } from './obs-fixture.js';
 
-const source = 'OCLR · 直播间弹幕';
+const source = 'Overlay · 直播间弹幕';
 const connect = { action: 'connect', port: 4455, password: 'test-only' };
 
 test('OBS reconnect migrates original chat CSS once and preserves custom CSS and scene adjustments', async t => {
@@ -27,8 +27,9 @@ test('OBS reconnect migrates original chat CSS once and preserves custom CSS and
   const input = studio.inputs.get(source);
   const css = input.inputSettings.css;
   // New rows fade in; blivechat's own translateY carries the older rows up.
-  assert.match(css, /@keyframes oclr-chat-line-in/);
-  assert.match(css, /yt-live-chat-text-message-renderer, yt-live-chat-paid-message-renderer, yt-live-chat-membership-item-renderer \{ animation: oclr-chat-line-in/);
+  assert.match(css, /@keyframes stream-chat-line-in/);
+  assert.match(css, /yt-live-chat-text-message-renderer, yt-live-chat-paid-message-renderer, yt-live-chat-membership-item-renderer \{ animation: stream-chat-line-in/);
+  const legacyAnimatedCss = css.replaceAll('stream-chat-line-in', 'oclr-chat-line-in');
   const baseCss = css.slice(0, css.indexOf('\nyt-live-chat-text-message-renderer, yt-live-chat-paid-message-renderer'));
   assert.ok(baseCss.length > 0 && baseCss !== css);
   const legacyCss = css.slice(0, css.indexOf('\nyt-live-chat-renderer { --scrollbar-width:'));
@@ -55,8 +56,13 @@ test('OBS reconnect migrates original chat CSS once and preserves custom CSS and
   await reconnect();
   assert.equal(input.inputSettings.css, css);
   assert.equal(writes().length, 3);
+  // Existing installs with the legacy OCLR animation name migrate cleanly once.
+  input.inputSettings.css = legacyAnimatedCss;
+  await reconnect();
+  assert.equal(input.inputSettings.css, css);
+  assert.equal(writes().length, 4);
   input.inputSettings.css = 'body { color: pink; }';
   await reconnect();
   assert.equal(input.inputSettings.css, 'body { color: pink; }');
-  assert.equal(writes().length, 3);
+  assert.equal(writes().length, 4);
 });

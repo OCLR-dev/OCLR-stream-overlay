@@ -140,7 +140,7 @@ func TestInvalidRestartAndToolNeverWritePreferences(t *testing.T) {
 	if err := a.ChooseTool("shell"); err == nil {
 		t.Fatal("arbitrary tool accepted")
 	}
-	if _, err := os.Stat(filepath.Join(local, "OCLR")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(local, appDataDir)); !os.IsNotExist(err) {
 		t.Fatal("invalid input changed local preferences")
 	}
 }

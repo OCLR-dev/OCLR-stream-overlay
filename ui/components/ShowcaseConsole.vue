@@ -122,9 +122,9 @@ const transition = computed(() => obs.state?.showcaseTransition);
 const transitionStatus = computed(() => {
   const state = transition.value;
   if (!obsConnected.value) return '连接本机 OBS 后可控制自动过场与遮罩。';
-  if (!obs.state?.showcase) return '请先在 OBS 中创建 OCLR · Showcase 场景。';
+  if (!obs.state?.showcase) return '请先在 OBS 中创建 Showcase 场景。';
   if (!state?.configured) return '将遮罩置于游戏采集上方，加载回放时自动遮挡。';
-  if (!state.active) return '请将 OBS 节目画面切换到 OCLR · Showcase。';
+  if (!state.active) return '请将 OBS 节目画面切换到 Showcase 场景。';
   if (state.error) return state.error;
   if (state.covered !== (state.phase === 'covered')) return '正在确认 OBS 遮罩…';
   return {
@@ -221,7 +221,7 @@ const setupAttention = computed(() => {
   if (!pool.value.length) list.push('尚未录入或导入演示图池');
   else if (missingCount.value) list.push(`有 ${missingCount.value} 个 Slot 尚未关联 .osr 回放`);
   if (!obsConnected.value) list.push('尚未连接本机 OBS');
-  else if (!obs.state?.showcase) list.push('尚未创建 OCLR · Showcase 场景');
+  else if (!obs.state?.showcase) list.push('尚未创建 Showcase 场景');
   else if (!transition.value?.configured) list.push('尚未启用自动过场遮罩');
   if (props.snapshot?.sourceStatus === 'tourney') list.push('tosu 正在读取 osu!Tourney，需改用普通 osu!Stable');
   return list;
@@ -425,7 +425,7 @@ onUnmounted(() => {
     <!-- 1. Single Unified Top Command Bar -->
     <header class="topbar showcase-topbar">
       <div class="topbar-left">
-        <span v-if="!desktopMode" class="brand-chip">OCLR SHOWCASE</span>
+        <span v-if="!desktopMode" class="brand-chip">{{ websiteAllowed ? 'OCLR SHOWCASE' : 'SHOWCASE' }}</span>
         <div class="seg-nav" role="group" aria-label="Showcase 页面">
           <button type="button" :aria-pressed="page === 'live'" :class="{ active: page === 'live' }" @click="page = 'live'">演示现场</button>
           <button type="button" :aria-pressed="page === 'setup'" :class="{ active: page === 'setup' }" @click="page = 'setup'">演示配置</button>
@@ -752,7 +752,7 @@ onUnmounted(() => {
           </template>
           <template v-else-if="!obs.state?.showcase">
             <button type="button" class="btn-primary full-width" :disabled="!!obs.pending" @click="obs.act('create-showcase')">
-              {{ obs.pending === 'create-showcase' ? '正在配置 OCLR · Showcase…' : '创建 OCLR · Showcase 场景' }}
+              {{ obs.pending === 'create-showcase' ? '正在配置 Showcase 场景…' : '创建 Showcase 场景' }}
             </button>
           </template>
           <template v-else>
@@ -822,7 +822,7 @@ onUnmounted(() => {
     <!-- Zoom Preview Dialog -->
     <dialog ref="zoomDialog" class="preview-zoom-dialog" aria-label="Showcase 画面放大预览" @close="zoomOpen = false">
       <div class="preview-zoom-head">
-        <strong>{{ obsConnected && previewMode === 'obs' ? `OBS 节目画面 · ${obs.state?.program || 'OCLR · Showcase'}` : 'Showcase 16:9 播出画布预览' }}</strong>
+        <strong>{{ obsConnected && previewMode === 'obs' ? `OBS 节目画面 · ${obs.state?.program || 'Showcase'}` : 'Showcase 16:9 播出画布预览' }}</strong>
         <button type="button" class="btn-xs" @click="closeZoomPreview">关闭</button>
       </div>
       <div class="preview-zoom-body">

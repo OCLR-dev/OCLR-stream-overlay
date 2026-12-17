@@ -19,6 +19,8 @@ NODE_SHA256 = 'cbc74b5e0982c9dbb41525fd8fb5dcd32fbee237863f7829072f4639a1ce5f20'
 NODE_URL = f'https://nodejs.org/dist/v{NODE_VERSION}/node-v{NODE_VERSION}-win-x64.zip'
 LAZER_VERSION = '0.6.1-20260729-main.0'
 LAZER_SHA256 = 'c26a3c2d1fa8854152ca69b239a7c8c29370f910e2a36e897e3958db2a2076ce'
+CUSTOM_PACKAGE_NAME = 'Tourney-Overlay-Windows-x64'
+CUSTOM_EXECUTABLE = 'Tourney-Overlay.exe'
 
 
 def sha(path):
@@ -34,7 +36,7 @@ def update_metadata(version, build_number, label, *, stable=False, custom=False,
     if custom:
         if stable:
             raise ValueError('Custom-Match packages cannot use the stable release channel')
-        channel = 'custom-match' if label == 'OCLR-Custom-Match-Windows-x64' and config is None else 'custom-event'
+        channel = 'custom-match' if label == CUSTOM_PACKAGE_NAME and config is None else 'custom-event'
     metadata = {'version': version or '', 'buildNumber': build_number, 'updateChannel': channel, 'label': label}
     if config is not None:
         canonical = json.dumps(config, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
@@ -76,7 +78,7 @@ def main():
         config = json.loads(args.custom_config.read_text(encoding='utf-8'))
         if config.get('format') != 'custom-match-config-v1':
             raise RuntimeError('Invalid custom match configuration')
-    package_name = args.package_name or ('OCLR-Custom-Match-Windows-x64' if custom else 'OCLR-Windows-x64')
+    package_name = args.package_name or (CUSTOM_PACKAGE_NAME if custom else 'OCLR-Windows-x64')
     update = update_metadata(args.version, args.build_number, package_name, stable=args.stable_release,
                              custom=custom, config=config)
     subprocess.run(['npm.cmd' if os.name == 'nt' else 'npm', 'run', 'build'], cwd=ROOT, check=True)
@@ -145,9 +147,12 @@ def main():
     flags = f'-H=windowsgui -s -w -X main.buildID={build} -X main.portableMarkerDigest={sha(marker)}'
     executable = 'OCLR.exe'
     if custom:
-        flags += ' -X main.servicePort=3011 -X main.entryScript=custom-portable.js -X main.dataSubdir=CustomMatchTest'
-        flags += r' -X main.instanceMutex=Local\OCLR.StreamOverlay.CustomMatchTest -X main.windowTitle=OCLR-Custom-Match'
-        executable = 'OCLR-Custom-Match.exe'
+        flags += ' -X main.servicePort=3011 -X main.entryScript=custom-portable.js -X main.appDataDir=TourneyOverlay -X main.dataSubdir=StreamOverlay'
+        flags += r' -X main.instanceMutex=Local\TourneyOverlay.StreamOverlay'
+        executable = CUSTOM_EXECUTABLE
+    else:
+        flags += ' -X main.appDataDir=OCLR -X main.dataSubdir=StreamOverlay'
+        flags += r' -X main.instanceMutex=Local\OCLR.StreamOverlay.Portable'
     subprocess.run([args.go, 'build', '-mod=readonly', '-tags', 'desktop,production', '-trimpath', '-ldflags', flags,
                     '-o', str(stage / executable), '.'], cwd=launcher_dir, env=env, check=True)
     guide_source = ROOT / 'docs' / ('custom-match-windows.md' if custom else 'windows-portable.md')

@@ -42,7 +42,7 @@ export function localReplayMetadata(filename, bytes) {
 export async function stageReplayFile(bytes) {
   const unavailable = () => new Error('无法保存本机回放，请检查直播机存储空间后重试。');
   const temporaryRoot = process.env.OCLR_REPLAY_TEMP || tmpdir();
-  const directory = await mkdir(temporaryRoot, { recursive: true }).then(() => mkdtemp(join(temporaryRoot, 'oclr-showcase-')))
+  const directory = await mkdir(temporaryRoot, { recursive: true }).then(() => mkdtemp(join(temporaryRoot, 'showcase-replay-')))
     .catch(() => { throw unavailable(); });
   const path = join(directory, 'Replay.osr');
   const dispose = () => rm(directory, { recursive: true, force: true }).catch(() => {});
@@ -71,7 +71,7 @@ async function configuredOsu(value, launcherSettings) {
 
 export async function stableReplayClient() {
   const launcherSettings = process.env.OCLR_LAUNCHER_SETTINGS;
-  const settings = launcherSettings || join(process.env.LOCALAPPDATA || '', 'OCLR', 'StreamOverlayLauncher', 'settings.json');
+  const settings = launcherSettings || join(process.env.LOCALAPPDATA || '', 'TourneyOverlay', 'StreamOverlayLauncher', 'settings.json');
   let prefs, executable;
   try {
     if (!isAbsolute(settings)) throw new Error();

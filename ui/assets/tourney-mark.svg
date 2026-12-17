@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Tourney Overlay">
+  <title>Tourney Overlay</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#251b3f"/>
+      <stop offset="100%" stop-color="#110d22"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#fa6bad" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#5cc7ff" stop-opacity="0.65"/>
+    </linearGradient>
+    <linearGradient id="left" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ff73a8"/>
+      <stop offset="100%" stop-color="#eb3875"/>
+    </linearGradient>
+    <linearGradient id="right" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6be0ff"/>
+      <stop offset="100%" stop-color="#299efa"/>
+    </linearGradient>
+    <linearGradient id="center" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fcf5ff"/>
+      <stop offset="100%" stop-color="#c2a3ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="3.84" y="3.84" width="56.32" height="56.32" rx="7.68" fill="url(#bg)" stroke="url(#rim)" stroke-width="1.4"/>
+  <polygon points="12.16,17.28 23.04,17.28 29.44,32.00 23.04,46.72 12.16,46.72 18.56,32.00" fill="url(#left)"/>
+  <polygon points="51.84,17.28 40.96,17.28 34.56,32.00 40.96,46.72 51.84,46.72 45.44,32.00" fill="url(#right)"/>
+  <polygon points="32.00,21.12 39.68,32.00 32.00,42.88 24.32,32.00" fill="url(#center)"/>
+  <polygon points="32.00,26.56 35.84,32.00 32.00,37.44 28.16,32.00" fill="#21173b" fill-opacity="0.72"/>
+  <circle cx="32" cy="32" r="2.18" fill="#fffaff"/>
+</svg>

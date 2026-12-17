@@ -10,7 +10,7 @@ import (
 func TestPortableStorageCopiesOnceAndKeepsBothProfiles(t *testing.T) {
 	local, packageDir := t.TempDir(), t.TempDir()
 	t.Setenv("LOCALAPPDATA", local)
-	appData := filepath.Join(local, "OCLR")
+	appData := filepath.Join(local, appDataDir)
 	write := func(path, value string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

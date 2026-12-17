@@ -1,14 +1,14 @@
-import { ensureDesktopAudio, presetScenes, windowOptions } from './presets.js';
+import { ensureDesktopAudio, presetNames, presetScenes, windowOptions } from './presets.js';
 
 const kind = 'wasapi_process_output_capture';
-const name = 'OCLR · osu!tourney 音频';
+const name = 'Overlay · osu!tourney 音频';
 const layouts = Object.keys(presetScenes);
 const titlePriority = 1;
 // With an empty selection, title matching could capture an untitled window.
 // Executable matching with an empty executable cannot select a process.
 const unboundPriority = 2;
 const targetOf = (preset, layout) => preset.sceneIds[layout]
-  ? { sceneUuid: preset.sceneIds[layout] } : { sceneName: presetScenes[layout] };
+  ? { sceneUuid: preset.sceneIds[layout] } : { sceneName: presetNames(preset).scenes[layout] };
 const sourceOf = input => input.inputUuid ? { sourceUuid: input.inputUuid } : { sourceName: input.inputName };
 const matches = (saved, input) => saved && (saved.uuid ? input.inputUuid === saved.uuid : input.inputName === saved.name);
 

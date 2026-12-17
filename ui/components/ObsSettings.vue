@@ -66,7 +66,7 @@ function connect() {
     <details v-else class="obs-layout-settings" :open="showcaseOnly"><summary><span class="obs-layout-label"><PanelsTopLeft :size="17" aria-hidden="true" />{{ showcaseOnly ? 'Showcase 场景' : '场景与捕获窗口' }}</span><span>{{ showcaseOnly ? (obs.state?.showcase ? '已配置' : '待配置') : (exEnabled ? (obs.state?.regular && obs.state?.ex ? '常规 / EX' : '待配置') : (obs.state?.regular ? `已配置 · ${currentMode}` : '待配置')) }}</span></summary>
       <template v-if="showcaseOnly">
         <div class="operator-inline">
-          <button :disabled="!!obs.pending" @click="obs.act('create-showcase')">{{ obs.pending === 'create-showcase' ? '正在配置 OCLR · Showcase…' : obs.state.showcase ? '更新 Showcase 场景' : '创建 OCLR · Showcase 场景' }}</button>
+          <button :disabled="!!obs.pending" @click="obs.act('create-showcase')">{{ obs.pending === 'create-showcase' ? '正在配置 Showcase 场景…' : obs.state.showcase ? '更新 Showcase 场景' : '创建 Showcase 场景' }}</button>
           <button :disabled="!!obs.pending" @click="obs.act('disconnect')">断开连接</button>
         </div>
         <p v-if="obs.state.showcase" role="status">{{ captureStatus }}</p>

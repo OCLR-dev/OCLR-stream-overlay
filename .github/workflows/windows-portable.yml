@@ -64,8 +64,10 @@ jobs:
           $version = $env:RELEASE_VERSION
           if (-not $version) { $version = (Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json).version }
           $package = 'OCLR-Windows-x64'
+          $guide = 'OCLR-Windows-Guide.html'
           if ($env:OCLR_CUSTOM_BUILD -eq 'true') {
-            $package = 'OCLR-Custom-Match-Windows-x64'
+            $package = 'Tourney-Overlay-Windows-x64'
+            $guide = 'Tourney-Overlay-Windows-Guide.html'
             python tools/packaging/build_windows.py --custom-match --version $version --build-number $env:GITHUB_RUN_NUMBER
           } else {
             python tools/packaging/build_windows.py --version $version --build-number $env:GITHUB_RUN_NUMBER
@@ -73,6 +75,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "name=$package" >> $env:GITHUB_OUTPUT
           "archive=$package-v$version" >> $env:GITHUB_OUTPUT
+          "guide=$guide" >> $env:GITHUB_OUTPUT
       - name: Build standalone Tourney skin for Custom-Match pull requests
         if: github.event_name == 'pull_request' && github.base_ref == 'test/custom-match'
         shell: pwsh
@@ -113,7 +116,7 @@ jobs:
               [IO.Path]::GetFileName($zip) -ne "$($manifest.label)-v$($manifest.version).zip") {
             throw 'Windows update metadata does not match its ZIP or release channel'
           }
-          Copy-Item -LiteralPath (Join-Path $app '使用说明.html') -Destination 'release/OCLR-Windows-Guide.html'
+          Copy-Item -LiteralPath (Join-Path $app '使用说明.html') -Destination 'release/${{ steps.bundle.outputs.guide }}'
           python tools/packaging/tourney_skin.py verify (Join-Path $app 'User.osk')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $app 'runtime/node.exe') tools/packaging/verify_windows.mjs $app release/windows-native.json
@@ -121,7 +124,7 @@ jobs:
       - name: Upload standalone Tourney skin
         uses: actions/upload-artifact@v6
         with:
-          name: OCLR-Tourney-Skin-${{ inputs.commit || github.sha }}
+          name: Tourney-Skin-${{ inputs.commit || github.sha }}
           path: release/${{ steps.bundle.outputs.name || 'skin-only' }}/User.osk
           if-no-files-found: error
           overwrite: true
@@ -133,7 +136,7 @@ jobs:
           path: |
             release/${{ steps.bundle.outputs.archive }}.zip
             release/${{ steps.bundle.outputs.archive }}.zip.sha256
-            release/OCLR-Windows-Guide.html
+            release/${{ steps.bundle.outputs.guide }}
             release/windows-native.json
           if-no-files-found: error
           overwrite: true

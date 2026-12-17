@@ -24,11 +24,12 @@ import (
 var frontend embed.FS
 var buildID string
 var entryScript = "portable.js"
+var appDataDir = "TourneyOverlay"
 var dataSubdir = "StreamOverlay"
-var windowTitle = "OCLR 直播服务"
+var windowTitle = "osu! 赛事直播工作台"
 
 // A link-time override is used only by isolated verification builds.
-var instanceMutex = "Local\\OCLR.StreamOverlay.Portable"
+var instanceMutex = "Local\\TourneyOverlay.StreamOverlay"
 var base = "http://127.0.0.1:3001"
 var user = syscall.NewLazyDLL("user32.dll")
 var kernel = syscall.NewLazyDLL("kernel32.dll")
@@ -97,7 +98,7 @@ func runLauncher() int {
 		storage, err = detectStorage(filepath.Dir(exe))
 	}
 	if err != nil {
-		message("无法读取 OCLR 的存储设置。请确认程序目录可访问后重试。")
+		message("无法读取存储设置。请确认程序目录可访问后重试。")
 		return 1
 	}
 	loadServicePort()
@@ -175,7 +176,7 @@ func runLauncher() int {
 	messages := windows.DefaultMessages()
 	messages.InstallationRequired = "需要 Microsoft Edge WebView2"
 	messages.UpdateRequired = "需要更新 Microsoft Edge WebView2"
-	messages.MissingRequirements = "启动界面需要 WebView2。请安装后重新打开 OCLR。"
+	messages.MissingRequirements = "启动界面需要 WebView2。请安装后重新打开本程序。"
 	messages.Webview2NotInstalled = "未找到 Microsoft Edge WebView2 Runtime。"
 	messages.DownloadPage = "即将打开 Microsoft 官方下载页面。"
 	webviewStarted := time.Now()

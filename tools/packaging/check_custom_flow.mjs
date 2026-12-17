@@ -144,7 +144,7 @@ try {
   await sleep(150); await get();
   const id = snapshot.session.id;
   const mapResults = structuredClone(snapshot.session.mapResults);
-  const saved = await readFile(join(directory, 'OCLR/CustomMatchTest/session.json'), 'utf8');
+  const saved = await readFile(join(directory, 'TourneyOverlay/StreamOverlay/session.json'), 'utf8');
   await stop(); await launch(); await get();
   assert.equal(snapshot.session.id, id);
   assert.deepEqual(snapshot.session.series, { a: 5, b: 4 });
@@ -152,7 +152,7 @@ try {
   assert.equal(snapshot.session.mapResults.length, 9);
   assert.equal(snapshot.session.scene, 'victory');
   assert.equal(snapshot.session.canUndo, true);
-  assert.equal(await readFile(join(directory, 'OCLR/CustomMatchTest/session.json'), 'utf8'), saved);
+  assert.equal(await readFile(join(directory, 'TourneyOverlay/StreamOverlay/session.json'), 'utf8'), saved);
   checks.push('Restart restores the exact saved Schema v3 session with nine recorded maps, 5:4, Winner and undo history.');
   report.passed = true;
 } catch (error) {

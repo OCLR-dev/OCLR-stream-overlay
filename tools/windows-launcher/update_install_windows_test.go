@@ -80,7 +80,7 @@ func TestPortableUpdatePreservesUserFilesAndRollsBackFailedLaunch(t *testing.T) 
 			addTestChecksums(old)
 			addTestChecksums(next)
 			writeInstalledTestFiles(t, root, old)
-			kept := map[string]string{"OCLR-data/settings.json": "preferences", "OCLR-portable": "", "tosu/tosu.env": "SERVER_PORT=3009", "app/notes.txt": "notes"}
+			kept := map[string]string{"overlay-data/settings.json": "preferences", "overlay-portable": "", "OCLR-data/legacy.json": "legacy", "OCLR-portable": "", "tosu/tosu.env": "SERVER_PORT=3009", "app/notes.txt": "notes"}
 			writeInstalledTestFiles(t, root, kept)
 			archive, sum := writeTestUpdateZip(t, next)
 			target, err := readPortableUpdateTarget(archive)
@@ -125,7 +125,8 @@ func TestPortableUpdatePreservesUserFilesAndRollsBackFailedLaunch(t *testing.T) 
 
 func TestUpdateRejectsUnexpectedFilesBeforeShutdown(t *testing.T) {
 	for name, change := range map[string]func(map[string]string){
-		"protected-user-data": func(files map[string]string) { files["OCLR-data/settings.json"] = "incoming" },
+		"protected-user-data":        func(files map[string]string) { files["overlay-data/settings.json"] = "incoming" },
+		"protected-legacy-user-data": func(files map[string]string) { files["OCLR-data/settings.json"] = "incoming" },
 		"duplicate-name":      func(files map[string]string) { files["OCLR.EXE"] = "duplicate" },
 		"wrong-manifest":      func(files map[string]string) { files["OCLR.exe"] = "damaged" },
 		"unmanaged-collision": func(files map[string]string) {

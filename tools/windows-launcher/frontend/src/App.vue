@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { LayoutDashboard, Settings2, ScrollText, Info, ExternalLink, Copy, Play, FolderOpen, RefreshCw, Power, ChevronRight, Monitor, PanelsTopLeft, ListMusic } from '@lucide/vue';
-import appIcon from '../../assets/oclr-stream.ico';
+import appIcon from '../../assets/tourney-overlay.ico';
 import { launcher } from './bridge';
 import type { LauncherState, OverlayRendering, UpdateInfo, WindowsVisualEffects } from './bridge';
 import ServiceFrame from './ServiceFrame.vue';
@@ -31,7 +31,7 @@ const updateChecked = ref(false);
 const updateError = ref('');
 const updateActivity = ref<'' | 'info' | 'check' | 'install' | 'local'>('');
 const channelNames: Record<string, string> = {
-  stable: '正式版', preview: '预览版', 'custom-match': 'Custom-Match', 'custom-event': '赛事定制版',
+  stable: '正式版', preview: '预览版', 'custom-match': '通用赛事版', 'custom-event': '赛事定制版',
 };
 const overlayRendering = ref<OverlayRendering>();
 const overlayRenderingReadError = ref('');
@@ -163,12 +163,12 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
 <template>
   <div class="shell">
     <aside>
-      <div class="brand"><img class="brand-mark" :src="appIcon" alt="" width="44" height="44" /><div><strong>OCLR</strong><small>直播工作台</small></div></div>
+      <div class="brand"><img class="brand-mark" :src="appIcon" alt="" width="44" height="44" /><div><strong>Tourney Overlay</strong><small>赛事直播工作台</small></div></div>
       <nav aria-label="启动器导航"><button v-for="item in pages" :key="item.id" :class="{ selected: page === item.id }" :aria-current="page === item.id ? 'page' : undefined" @click="page = item.id"><component :is="item.icon" :size="18" />{{ item.label }}</button></nav>
       <button class="exit" :disabled="locked" @click="act(() => launcher().Quit())"><Power :size="16" />退出服务</button>
     </aside>
     <main>
-      <header v-if="!workspace"><div><span class="eyebrow">OCLR STREAM OVERLAY</span><h1>{{ title }}</h1></div><span class="badge"><Monitor :size="14" />Windows</span></header>
+      <header v-if="!workspace"><div><span class="eyebrow">OSU! TOURNEY STREAM OVERLAY</span><h1>{{ title }}</h1></div><span class="badge"><Monitor :size="14" />Windows</span></header>
       <div v-show="workspace" class="workspace">
         <div v-if="error && workspace" class="notice error workspace-error" role="alert">{{ error }}</div>
         <div v-if="disabledVisualEffects" class="notice visual-effects-notice">
@@ -248,9 +248,9 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
         <section v-else-if="page === 'settings'" aria-label="启动器设置" class="stack">
           <article class="card">
             <h2>资料存储</h2>
-            <p>{{ state.portableStorage ? '完全便携：资料保存在 OCLR 程序目录。' : 'Windows 用户目录：更换程序目录时仍使用此电脑的资料。' }}</p>
+            <p>{{ state.portableStorage ? '完全便携：资料保存在程序目录。' : 'Windows 用户目录：更换程序目录时仍使用此电脑的资料。' }}</p>
             <p v-if="state.storagePath" class="path">{{ state.storagePath }}</p>
-            <p>切换会保存比赛并退出，暂时中断 OBS 输出。请在方便时切换，再重新打开 OCLR。</p>
+            <p>切换会保存比赛并退出，暂时中断 OBS 输出。请在方便时切换，再重新打开。</p>
             <button :disabled="locked" @click="changeStorage"><FolderOpen :size="16" />{{ state.portableStorage ? '切回 Windows 用户目录' : '启用完全便携模式' }}</button>
           </article>
           <article class="card"><h2>直播服务</h2><p>修改端口后重新启动。比赛记录会保留，OBS 输出会短暂中断。</p><label for="port">本机端口</label><div class="input-row"><input id="port" v-model="port" inputmode="numeric" maxlength="5" :disabled="locked" @input="portDirty = true" /><button :disabled="locked" @click="restart"><RefreshCw :size="16" />重新启动</button></div><div class="address-row"><code>{{ state.address }}/overlay</code><button :disabled="locked" @click="act(() => launcher().CopyAddresses(true), '控制台、OBS 与 Showcase 地址已复制。')"><Copy :size="15" />复制全部地址</button></div></article>
@@ -261,9 +261,9 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
                 aria-describedby="overlay-rendering-help" @change="changeOverlayRendering" />
               高分辨率渲染
             </label>
-            <p id="overlay-rendering-help">开启后，OCLR 比赛浏览器源以 3840×2160 渲染，OBS 画布仍为 1920×1080。切换时浏览器源会短暂刷新。</p>
+            <p id="overlay-rendering-help">开启后，比赛浏览器源以 3840×2160 渲染，OBS 画布仍为 1920×1080。切换时浏览器源会短暂刷新。</p>
             <p v-if="overlayRenderingReadError || overlayRendering?.error" role="alert">{{ overlayRenderingReadError || overlayRendering?.error }}</p>
-            <p v-else-if="overlayRendering?.highResolution && !overlayRendering.applied" role="status">已保存，连接 OCLR 管理的比赛场景后应用。</p>
+            <p v-else-if="overlayRendering?.highResolution && !overlayRendering.applied" role="status">已保存，连接启动器管理的比赛场景后应用。</p>
           </article>
           <article class="card">
             <h2>Windows 视觉效果</h2>
@@ -275,7 +275,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
           </article>
         </section>
         <section v-else-if="page === 'logs'" class="logs-page" aria-label="本机日志"><div class="section-heading"><h2>最近运行记录</h2><button :disabled="locked" @click="act(() => launcher().OpenLog())"><ExternalLink :size="15" />打开完整日志</button></div><p>遇到启动或连接问题时，可在这里查看原因。</p><pre ref="logElement" tabindex="0" aria-label="最近日志">{{ log || '暂无日志记录。' }}</pre></section>
-        <section v-else class="stack" aria-label="关于 OCLR"><article class="card about"><img class="brand-mark large" :src="appIcon" alt="" width="60" height="60" /><h2>OCLR 直播工作台</h2><p>开源许可 · MIT License<br>© 2026 OCLR Dev Team</p><p>直播控制台和 Showcase 可在本窗口使用。观众画面由 OBS 浏览器源显示。</p><button :disabled="locked" @click="act(() => launcher().OpenProject())">项目主页<ExternalLink :size="16" /></button></article>
+        <section v-else class="stack" aria-label="关于"><article class="card about"><img class="brand-mark large" :src="appIcon" alt="" width="60" height="60" /><h2>osu! 赛事直播工作台</h2><p>开源许可 · MIT License<br>面向社区自办 osu! 赛事的通用直播工具</p><p>直播控制台和 Showcase 可在本窗口使用。观众画面由 OBS 浏览器源显示。</p><button :disabled="locked" @click="act(() => launcher().OpenProject())">项目主页<ExternalLink :size="16" /></button></article>
           <article class="card" aria-labelledby="update-heading">
             <h2 id="update-heading">软件更新</h2>
             <p v-if="updateInfo">当前版本 <strong>{{ updateInfo.installedVersion || '开发版本' }}</strong><span v-if="channelNames[updateInfo.channel]"> · {{ channelNames[updateInfo.channel] }}</span><span v-if="updateInfo.buildNumber"> · 构建 {{ updateInfo.buildNumber }}</span></p>
