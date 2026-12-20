@@ -61,10 +61,7 @@ onUnmounted(() => clearTimeout(hideTimer));
         <span class="map-win-sheen" aria-hidden="true"></span>
         <div class="map-win-inner">
           <TeamFlag class="map-win-flag" :name="banner.name" decorative />
-          <div class="map-win-copy">
-            <span class="map-win-kicker">{{ banner.team === 'a' ? 'RED SIDE' : 'BLUE SIDE' }} · MAP VICTORY · 单图胜利</span>
-            <strong class="map-win-name">{{ banner.name }}</strong>
-          </div>
+          <strong class="map-win-name">{{ banner.name }}</strong>
           <span class="map-win-point">+1 PT</span>
         </div>
       </div>

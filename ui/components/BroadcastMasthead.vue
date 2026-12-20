@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useOverlay } from '../useOverlay';
-import { displaySlotLabel } from '../poolDisplay';
 import oclrLogo from '../assets/oclr-logo-white.svg';
 
-const { state, displayedScene, view } = useOverlay();
+const { displayedScene, view } = useOverlay();
 
 const showBrandGroup = computed(() => !view.value.isCustom || view.value.logoMode !== 'hidden');
 
@@ -21,32 +20,18 @@ const brandInitials = computed(() => {
 });
 
 const stageMetaLine = computed(() => {
-  if (view.value.warmup) return 'WARM-UP · 热身模式';
-  const parts: string[] = [];
-  const label = view.value.meta.label?.trim();
-  const format = view.value.meta.format?.trim();
-  if (label) parts.push(label);
-  if (format && (!label || !label.includes(format))) parts.push(format);
-  if (view.value.meta.target > 0) parts.push(`FIRST TO ${view.value.meta.target}`);
-  return parts.join(' · ') || 'MATCH BROADCAST';
+  if (view.value.warmup) return 'WARM-UP';
+  return view.value.meta.label?.trim() || 'MATCH BROADCAST';
 });
-
-const padRound = computed(() => String(view.value.roundNumber).padStart(2, '0'));
 
 const centerTagLabel = computed(() => {
   const scene = displayedScene.value;
   if (scene === 'playing') {
-    if (view.value.warmup) return 'WARM-UP · LIVE';
-    const slot = view.value.shared
-      ? displaySlotLabel(view.value.currentMap, view.value.pool)
-      : (view.value.mod || '');
-    return slot && slot !== '—'
-      ? `LIVE MATCH · MAP ${padRound.value} / ${slot}`
-      : `LIVE MATCH · MAP ${padRound.value}`;
+    return view.value.warmup ? 'WARM-UP · LIVE' : 'LIVE MATCH';
   }
   if (scene === 'mappool') return 'MAPPOOL';
   if (scene === 'waiting') return 'PRE-MATCH WAITING';
-  if (scene === 'roll') return 'ROLL · 先手裁定';
+  if (scene === 'roll') return 'ROLL';
   if (scene === 'pause') return 'MATCH PAUSED';
   if (view.value.drawnExhibition) return 'EXHIBITION DRAW';
   if (view.value.winnerTeam && view.value.isChampionship) return 'CHAMPION';
@@ -75,17 +60,14 @@ const centerTagLabel = computed(() => {
     </div>
 
     <div class="p-center-tag" :data-scene-tag="displayedScene">
-      <i aria-hidden="true"></i>
-      <span>{{ centerTagLabel }}</span>
+      <Transition name="masthead-tag">
+        <span :key="centerTagLabel" class="p-center-tag-inner">
+          <i aria-hidden="true"></i>
+          <span>{{ centerTagLabel }}</span>
+        </span>
+      </Transition>
     </div>
 
-    <div class="p-meta-right">
-      <span class="p-pill">{{ state.mode }} · {{ view.banCount }} BAN</span>
-      <span v-if="view.exEnabled" class="p-pill p-pill--ex" :data-ex-active="view.ex ? '1' : '0'">
-        {{ view.ex ? view.exLabel : 'EX RULE ON' }}
-      </span>
-      <span v-if="view.fmEzMultiplier > 1" class="p-pill p-pill--ez">FM EZ {{ view.fmEzMultiplier }}×</span>
-      <span class="p-round-label">{{ view.warmup ? 'WARM-UP' : `ROUND ${padRound}` }}</span>
-    </div>
+    <div class="p-meta-right" aria-hidden="true"></div>
   </header>
 </template>

@@ -327,6 +327,28 @@ const isBrush = (kind: 'ban' | 'pick' | 'clear', team: Team | null) =>
 const isRecommended = (kind: 'ban' | 'pick', team: Team) =>
   recommendedAction.value?.kind === kind && recommendedAction.value?.team === team;
 
+async function flipRecommendedPick() {
+  const state = s.value;
+  const cursor = state?.bpCursor;
+  if (!state || !cursor || cursor.current?.kind !== 'pick' || disabled.value) return;
+  const fromTeam = cursor.current.team;
+  const nextTeam: Team = fromTeam === 'a' ? 'b' : 'a';
+  const nextCurrent = { ...cursor.current, team: nextTeam };
+  const nextQueue = cursor.queue.map(item => ({ ...item }));
+  if (nextQueue.length > 0 && nextQueue[0]!.kind === 'pick' && nextQueue[0]!.team === nextTeam) {
+    nextQueue[0] = { ...nextQueue[0]!, team: fromTeam };
+  }
+  const payload: Record<string, unknown> = {
+    mode: cursor.mode,
+    current: nextCurrent,
+    queue: nextQueue,
+  };
+  if (cursor.mode === 'rule' && cursor.repeatTeam) {
+    payload.repeatTeam = fromTeam;
+  }
+  await run('set-bp-cursor', payload);
+}
+
 const modOrder = ['NM', 'HD', 'HR', 'DT', 'FM', 'CA', 'TB'] as const;
 const poolGroups = computed(() => {
   const pool = s.value?.pool || [];
@@ -1488,7 +1510,12 @@ onUnmounted(() => {
                   <div class="brush-meta">
                     <span class="pill" :class="{ live: s.auto.bp }">自动 BP {{ s.auto.bp ? '开' : '关' }}</span>
                     <span v-if="tiebreakerScore" class="pill ranking">已达决胜分 · TB</span>
-                    <span v-else-if="recommendedAction" class="pill">顺位：{{ names[recommendedAction.team] }} {{ recommendedAction.kind === 'ban' ? `Ban ${recommendedAction.slot! + 1}` : 'Pick' }}</span>
+                    <template v-else-if="recommendedAction">
+                      <span class="pill">顺位：{{ names[recommendedAction.team] }} {{ recommendedAction.kind === 'ban' ? `Ban ${recommendedAction.slot! + 1}` : 'Pick' }}</span>
+                      <button v-if="recommendedAction.kind === 'pick'" type="button" class="btn-xs" :disabled="disabled"
+                        title="若因断电、重启或跳步导致当前选图方相反，点击一键切换红蓝顺位"
+                        @click="flipRecommendedPick()">换{{ recommendedAction.team === 'a' ? '蓝' : '红' }}方选</button>
+                    </template>
                     <span v-else class="pill muted-pill" title="未设置 Roll 先手，选左侧画笔直接标 Ban / Pick">自由选图 · 未设先手</span>
                   </div>
                 </div>

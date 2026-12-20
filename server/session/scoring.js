@@ -3,12 +3,17 @@ import { fmEzMultiplierOf } from './rules.js';
 
 const SIDES = ['left', 'right'];
 
-function easyMod(value) {
+export function easyMod(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
   const mods = value.toUpperCase().replace(/[\s+]/g, '');
   if (mods === 'NONE') return false;
   if (!/^(?:NM|NF|EZ|HD|HR|DT|NC|HT|DC|SD|PF|FL|SO|V2|RX|AP|AT|TD)+$/.test(mods)) return null;
   return mods.includes('EZ');
+}
+
+function boostScore(score, multiplier) {
+  const adjusted = multiplier === 1.5 ? score + Math.round(score / 2) : Math.round(score * multiplier);
+  return validScore(adjusted) ? adjusted : null;
 }
 
 const playerKey = player => `${player.side}:${player.osuId}`;
@@ -50,7 +55,7 @@ function adjustedScore(player, fm, playingEzPlayers, multiplier = 1.5) {
 
 // Playing can use observed EZ Mods with current scores. Ranking and result
 // recording always use the actual frame and validate complete FM input.
-export function competitionScore(state, frame, exEvidence, playingEzPlayers, runMode = null, runId = null, preferredEntryId = null) {
+export function competitionScore(state, frame, exEvidence, playingEzPlayers, runMode = null, runId = null, preferredEntryId = null, runPlayers = null) {
   const room = frame?.tourney;
   const rawTotalScore = Object.fromEntries(SIDES.map(side => [side, validScore(room?.totalScore?.[side]) ? room.totalScore[side] : null]));
   const multiplier = fmEzMultiplierOf(state);
@@ -121,7 +126,41 @@ export function competitionScore(state, frame, exEvidence, playingEzPlayers, run
     const complete = members.length > 0 && players.every(player => SIDES.includes(player.side)) &&
       members.every(player => validScore(player.rawScore) && validScore(player.score)) &&
       validScore(rawSum) && rawSum === rawTotalScore[side] && validScore(sum);
-    return [side, complete ? sum : null];
+    if (complete) return [side, sum];
+
+    // If a player left the room/results screen early right after finishing,
+    // use this run's Playing observations when the EZ bonus is uniquely determined.
+    if (runPlayers && room?.scoreVisible === true && rawTotalScore[side] !== null &&
+        players.every(player => SIDES.includes(player.side))) {
+      const presentActive = members.filter(member => {
+        if (member.rawScore > 0) return true;
+        if (runPlayers.has(`${side}:${member.osuId}`)) return true;
+        const rawClient = active.find(c => c.osuId === member.osuId && c.side === side);
+        return validScore(rawClient?.judgements) && rawClient.judgements > 0;
+      });
+      if (presentActive.length > 0 && presentActive.every(member => validScore(member.rawScore) && validScore(member.score))) {
+        const presentRawSum = presentActive.reduce((acc, member) => acc + member.rawScore, 0);
+        const presentIds = new Set(presentActive.map(member => member.osuId));
+        const departed = [...runPlayers.values()].filter(player =>
+          player.side === side && !presentIds.has(player.osuId) && validScore(player.score) && player.score > 0,
+        );
+        const delta = rawTotalScore[side] - presentRawSum;
+        const departedMinSum = departed.reduce((acc, player) => acc + player.score, 0);
+        if (departed.length > 0 && delta > 0 && delta >= departedMinSum) {
+          const presentBonus = presentActive.reduce((acc, member) => acc + (member.score - member.rawScore), 0);
+          if (departed.every(player => player.ez === false)) {
+            const total = rawTotalScore[side] + presentBonus;
+            return [side, validScore(total) ? total : null];
+          }
+          if (departed.length === 1 && departed[0].ez === true) {
+            const boosted = boostScore(delta, multiplier);
+            const total = boosted !== null ? rawTotalScore[side] + presentBonus + (boosted - delta) : null;
+            return [side, validScore(total) ? total : null];
+          }
+        }
+      }
+    }
+    return [side, null];
   }));
 
   return {
@@ -137,13 +176,13 @@ export function competitionScore(state, frame, exEvidence, playingEzPlayers, run
   };
 }
 
-export function scoringLive(state, live, exEvidence, fmPlayingMods, runMode = null, runId = null, preferredEntryId = null) {
+export function scoringLive(state, live, exEvidence, fmPlayingMods, runMode = null, runId = null, preferredEntryId = null, runPlayers = null) {
   const frame = live.tosu.data;
   if (!frame?.tourney) return live;
   const playingEzPlayers = frame.tourney.ipcState === 3
     ? (fmPlayingMods?.key === fmPlayingKey(state, frame, runId, preferredEntryId) ? fmPlayingMods.ezPlayers : new Set())
     : undefined;
-  const score = competitionScore(state, frame, exEvidence, playingEzPlayers, runMode, runId, preferredEntryId);
+  const score = competitionScore(state, frame, exEvidence, playingEzPlayers, runMode, runId, preferredEntryId, runPlayers);
   return {
     ...live,
     tosu: { ...live.tosu, data: { ...frame, tourney: { ...frame.tourney, competitionScore: score } } },

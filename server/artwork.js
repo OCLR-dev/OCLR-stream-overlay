@@ -102,7 +102,13 @@ export function createArtworkHandler(config, fetchImpl, store, showcase = null, 
       }
     }
     if (localOnly) return fail(404);
-    const setId = positiveId(entry?.setId) ? entry.setId : positiveId(liveMap?.setId) ? liveMap.setId : (await metadataFor(id, entry, liveMap))?.setId;
+    const setId = positiveId(entry?.setId)
+      ? entry.setId
+      : positiveId(liveMap?.setId)
+        ? liveMap.setId
+        : positiveId(beatmaps?.setIdFor?.(id))
+          ? beatmaps.setIdFor(id)
+          : (await metadataFor(id, entry, liveMap))?.setId;
     const latest = snapshot();
     if (!setId || !(latest.session.pool.some(item => item.beatmapId === id) || match[2] === 'background' && matchingLive(latest, id))) return fail(404);
     const cover = match[2] === 'list' || match[2] === 'fullsize' ? match[2] : 'cover';

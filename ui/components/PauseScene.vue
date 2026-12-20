@@ -51,7 +51,6 @@ const pauseSubtitle = computed(() => {
           </div>
 
           <div class="p-pm-clock-block">
-            <small>{{ view.pauseClock ? 'REMAINING TIME // 暂停剩余倒计时' : 'INTERMISSION // 比赛暂停中' }}</small>
             <div v-if="view.pauseClock" class="p-pm-clock pause-countdown" :class="{ 'is-ended': view.pauseTimerEnded }" data-pause-countdown>
               <strong :class="{ 'is-soon': view.pauseTimerEnded }">{{ view.pauseTimerEnded ? '即将开始…' : view.pauseClock }}</strong>
             </div>
@@ -73,7 +72,6 @@ const pauseSubtitle = computed(() => {
         <section class="p-pause-ledger pause-side">
           <div class="p-pl-title">
             <strong>PAUSE LEDGER</strong>
-            <span>MATCH TIMEOUT STATUS</span>
           </div>
 
           <div class="p-pl-rows">

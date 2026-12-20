@@ -22,14 +22,19 @@ import PrismSceneTransition from './components/PrismSceneTransition.vue';
 const shared = location.pathname === '/overlay';
 const controller = createOverlay(shared);
 provide(overlayKey, controller);
-const { state, displayedScene, prism, view, motionReady, motionScope } = controller;
+const { state, displayedScene, prism, view, roomTotals, motionReady, motionScope } = controller;
 const { stage, scale } = useCanvasFit();
 const canvasEl = ref<HTMLElement | null>(null);
 
-// Chat mounts once outside the scene stack. Match Chat stays mounted even during
-// Playing (visually hidden via CSS) so recent room chat history is never lost.
+// Chat mounts once outside the scene stack. Match Chat stays visible during
+// Playing pre-start (Ready), and hides smoothly once live play / Ranking starts.
 const chatScene = new Set(['waiting', 'roll', 'mappool', 'playing', 'victory', 'pause']);
 const chatVisible = computed(() => chatScene.has(displayedScene.value));
+const matchChatHidden = computed(() => {
+  if (displayedScene.value !== 'playing') return false;
+  if (!view.value.shared) return true;
+  return view.value.roomIpc === 3 || view.value.roomIpc === 4 || roomTotals.value;
+});
 const playingScoreBar = computed(() => scoreDifference(view.value.scoreA, view.value.scoreB));
 const canvasLead = computed(() => {
   if (displayedScene.value !== 'playing') return 'equal';
@@ -56,13 +61,11 @@ const canvasStyle = computed(() => ({
 }));
 
 const returnInfo = computed(() => ({
-  stageLine: view.value.warmup ? 'WARM-UP · 热身模式' : `${view.value.meta.label}${view.value.meta.format && !view.value.meta.label.includes(view.value.meta.format) ? ` · ${view.value.meta.format}` : ''}`,
-  targetLine: view.value.warmup ? 'WARM-UP' : view.value.meta.target > 0 ? `FIRST TO ${view.value.meta.target}` : view.value.seriesTarget,
+  stageLine: view.value.warmup ? 'WARM-UP' : view.value.meta.label,
   names: view.value.names,
   series: view.value.series,
   warmup: view.value.warmup,
   nextPhase: view.value.returnNextPhase,
-  poolMeta: view.value.returnPoolMeta,
   nextTeam: view.value.bpCurrent?.team ?? (view.value.matchPointTeam === 'a' || view.value.matchPointTeam === 'b' ? view.value.matchPointTeam : null),
 }));
 
@@ -217,6 +220,7 @@ onUnmounted(clearPrismCanvasStyles);
           :data-winner-team="view.winnerTeam || (view.drawnExhibition ? 'draw' : 'none')"
           :data-championship="view.isChampionship ? '1' : '0'"
           :data-stream-chat="view.showStreamChat ? '1' : '0'"
+          :data-match-chat-hidden="matchChatHidden ? '1' : '0'"
           :data-logo="view.logoMode"
           :aria-label="`1920×1080 ${view.brand || `OCLR ${view.season}`} ${shared ? '共享直播输出' : '直播布局示意画布'}，当前场景：${sceneLabels[displayedScene]}，常规 ${state.mode}，当前 ${view.modeLabel}`"
           :style="canvasStyle">

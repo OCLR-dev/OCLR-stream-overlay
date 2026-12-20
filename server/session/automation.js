@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { tosuRoomTeams } from '../../src/tosu.js';
 import { resultFacts } from './room-facts.js';
-import { competitionScore } from './scoring.js';
+import { competitionScore, easyMod } from './scoring.js';
 import { poolEntryForFrame } from './ex-scoring.js';
 import {
   observedTransition,
@@ -38,6 +38,7 @@ export class RoomAutomation {
     this.scoreCandidate = null;
     this.presentation = null;
     this.initialPick = null;
+    this.rankingSwitchedMapId = null;
     this.suppressRoomReturn = false;
     this.preserveExOnRoomReturn = false;
     this.notice = null;
@@ -120,8 +121,9 @@ export class RoomAutomation {
   ingest(state, frame, now = Date.now(), exScoreEvidence = null) {
     // Pipeline 1: Room binding (always syncs tosu room teams, never holds/locks).
     const teams = tosuRoomTeams(frame);
+    let bindingChanged = false;
     if (teams) {
-      const bindingChanged = state.auto.profile !== 'stable-tourney' ||
+      bindingChanged = state.auto.profile !== 'stable-tourney' ||
         state.auto.left !== teams.left || state.auto.right !== teams.right;
       const namesChanged = state.match.teams.a.name !== teams.left || state.match.teams.b.name !== teams.right;
       const changedRoom = Boolean(this.sourceRoom && (this.sourceRoom.left !== teams.left || this.sourceRoom.right !== teams.right));
@@ -192,6 +194,29 @@ export class RoomAutomation {
     if (!this.baseline) {
       this.baseline = { mapId, ipc };
       this.readyMapId = [1, 2].includes(ipc) ? mapId : null;
+      let resumedRun = false;
+      if (!bindingChanged && ipc === 3 && !state.warmup && state.ex.team === null && state.activePick?.started === true) {
+        const pickedEntry = entryOf(state, state.activePick.entryId);
+        if (pickedEntry?.beatmapId === mapId && !state.mapResults.some(r => r.entryId === pickedEntry.id)) {
+          this.activeRun = {
+            id: randomUUID(),
+            mapId,
+            entryId: pickedEntry.id,
+            startedAt: now,
+            exMode: state.match.mode,
+            ranking: null,
+            awardedResultId: null,
+            awardedFinalScore: null,
+            fixedEx: false,
+            confirmedPlayers: null,
+            retracted: false,
+            players: new Map(),
+            resumed: true,
+          };
+          recordPlayingPlayers(this.activeRun.players, room.players);
+          resumedRun = true;
+        }
+      }
       if (config.scenes && ipc === 3 && !state.warmup && !seriesComplete(state) && !state.winnerConfirmed &&
           (state.scene !== 'playing' || state.sceneOverride)) {
         state = observedTransition(
@@ -204,7 +229,7 @@ export class RoomAutomation {
       }
       if (!this.pendingMap) {
         const baseNote = ipc === 3
-          ? '正在接收 Playing 实时队分；中途接入不补记胜负'
+          ? (resumedRun ? '已重新连上同图 Playing，继续追踪本局自动计胜' : '正在接收 Playing 实时队分；中途接入不补记胜负')
           : '已建立房间基线，等待新的换图 / Playing 转换';
         return { state, note: state.sceneOverride ? `保持所选画面，实时数据继续更新。${baseNote}` : baseNote };
       }
@@ -220,6 +245,7 @@ export class RoomAutomation {
       this.pendingMap = [1, 2].includes(ipc)
         ? { mapId, at: now, frames: 1, eventId: randomUUID() }
         : null;
+      this.rankingSwitchedMapId = ipc === 4 ? mapId : null;
       this.readyMapId = null;
       this.notice = null;
 
@@ -269,6 +295,10 @@ export class RoomAutomation {
           note = '已返回房间，自动回到图池';
         }
       }
+      if (this.rankingSwitchedMapId === mapId && !this.pendingMap) {
+        this.pendingMap = { mapId, at: now, frames: 1, eventId: randomUUID() };
+      }
+      this.rankingSwitchedMapId = null;
     }
 
     // Pipeline 2: Auto BP & lobby pre-start Pick replacement (400ms debounce, >= 2 frames).
@@ -350,7 +380,9 @@ export class RoomAutomation {
           fixedEx: false,
           confirmedPlayers: null,
           retracted: false,
+          players: new Map(),
         };
+        recordPlayingPlayers(this.activeRun.players, room.players);
         this.readyMapId = null;
         this.scoreCandidate = null;
       } else if (this.activeRun && this.activeRun.mapId === mapId) {
@@ -362,6 +394,8 @@ export class RoomAutomation {
           this.activeRun.ranking = null;
           this.scoreCandidate = null;
         }
+        this.activeRun.players ??= new Map();
+        recordPlayingPlayers(this.activeRun.players, room.players);
       }
 
       const playingEvent = !previousPresentation || previousPresentation.ipc !== 3 || previousPresentation.mapId !== mapId;
@@ -390,7 +424,8 @@ export class RoomAutomation {
     // Pipeline 4: Auto Result Awarding & post-award late score-change auto-retraction.
     if (ipc === 4 && this.activeRun && this.activeRun.mapId === mapId) {
       const { state: scoringState, awarded } = this.scoringContext(state, frame);
-      const calculation = competitionScore(scoringState, frame, exScoreEvidence, undefined, this.activeRun.exMode, this.activeRun.id, this.activeRun.entryId);
+      const runPlayers = this.activeRun.players ?? null;
+      const calculation = competitionScore(scoringState, frame, exScoreEvidence, undefined, this.activeRun.exMode, this.activeRun.id, this.activeRun.entryId, runPlayers);
       const fixedEx = calculation.rule === 'ex-slots';
       const totals = calculation.totalScore;
       const clients = (room.players || []).filter(p => p.osuId > 0);
@@ -467,7 +502,7 @@ export class RoomAutomation {
                 }
               }
 
-              const evidence = resultFacts(fixedEx ? { players: calculation.players, totalScore: totals } : room);
+              const evidence = resultFacts(fixedEx ? { players: calculation.players, totalScore: totals } : room, fixedEx ? null : runPlayers);
               if (poolOk && automaticResultEligible(state, evidence)) {
                 const payload = {
                   entryId: matchedEntry?.id ?? null,
@@ -518,5 +553,24 @@ export class RoomAutomation {
       note = `${config.scenes ? '画面人工覆盖中，下一次有效换图 / 比赛开始 / 结算时自动接回。' : '自动选画面已关闭，保持人工画面；比赛数据跟随继续。'}${note}`;
     }
     return { state, note };
+  }
+}
+
+function recordPlayingPlayers(store, players) {
+  if (!store || !Array.isArray(players)) return;
+  for (const player of players) {
+    if (!(player?.osuId > 0) || !['left', 'right'].includes(player.side)) continue;
+    const key = `${player.side}:${player.osuId}`;
+    const prev = store.get(key);
+    const ez = easyMod(player.mods);
+    const score = Number.isSafeInteger(player.score) && player.score >= 0 ? player.score : (prev?.score ?? null);
+    const judgements = Number.isSafeInteger(player.judgements) && player.judgements >= 0 ? player.judgements : (prev?.judgements ?? null);
+    store.set(key, {
+      osuId: player.osuId,
+      side: player.side,
+      score,
+      judgements,
+      ez: ez !== null ? ez : (prev?.ez ?? null),
+    });
   }
 }

@@ -6,7 +6,8 @@ import MapInfo from './MapInfo.vue';
 import { scoreDifference } from '../scoreDifference';
 import ScoreDifferenceLabel from './ScoreDifferenceLabel.vue';
 
-const { state, displayedScene, view, scoreMotion, scoreScope } = useOverlay();
+const { state, displayedScene, view, roomTotals, scoreMotion, scoreScope } = useOverlay();
+const isReady = computed(() => displayedScene.value === 'playing' && !roomTotals.value);
 const scoreBar = computed(() => scoreDifference(
   view.value.scoreA,
   view.value.scoreB
@@ -23,7 +24,7 @@ const effectiveLead = computed(() => (view.value.shared ? actualLead.value : sta
     :inert="displayedScene !== 'playing'" :aria-hidden="displayedScene !== 'playing'" data-scene-panel="playing" aria-label="Playing">
     <div class="scene-body playing-body"><PovGrid /></div>
     <footer class="scene-footer playing-footer">
-      <div class="score-stage" id="scoreStage" :data-lead="effectiveLead" role="group"
+      <div class="score-stage" id="scoreStage" :data-lead="effectiveLead" :data-ready="isReady ? '1' : undefined" role="group"
         :style="{ '--score-position': `${50 + scoreBar.scale * 50}%` }"
         :aria-label="`左队 RED ${view.names.a} ${view.scoreA}，右队 BLUE ${view.names.b} ${view.scoreB}`">
         <div class="score-track" aria-hidden="true">
