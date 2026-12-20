@@ -11,10 +11,13 @@ export interface MapInfoSource {
   metadataEnabled?: boolean;
   artworkUrl?: string | null;
   currentMap: DisplayMap | null;
+  pool?: ReadonlyArray<{ mod?: string | null }>;
   mod?: string;
   parameterMode: ParameterMode;
   mapParameters: { id: number | null; checksum?: string | null; stats: BeatmapStats | null; time: { lastObject: number | null } } | null;
   pickTeam?: string | null;
+  pickTeamName?: string | null;
+  warmup?: boolean;
   ex?: boolean;
   exTeam?: string;
   exLabel?: string;

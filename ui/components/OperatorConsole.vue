@@ -22,6 +22,7 @@ import { formatRosterInput, parseRosterInput } from '../rosterInput';
 import { displayRoster, observedRoomPlayers } from '../rosterDisplay';
 import { formatTeamScore } from '../scoreFormat';
 import { scoreDifference } from '../scoreDifference';
+import { applyConsoleAccent, clearConsoleAccent } from '../consoleAccent';
 import '../control.css';
 
 const { snapshot, connection, error, busy, command, presentationEpoch } = useSession();
@@ -147,6 +148,16 @@ const fmEzMultiplier = computed(() => (s.value?.match.custom ? (s.value.match.fm
 const allowSameModBan = computed(() => (s.value?.match.custom ? s.value.match.allowSameModBan !== false : false));
 const logoMode = computed(() => s.value?.match.logoMode || (s.value?.match.logoUpdatedAt ? 'image' : 'text'));
 const logoUrl = computed(() => (s.value?.match.logoUpdatedAt ? `/api/custom-logo?v=${encodeURIComponent(s.value.match.logoUpdatedAt)}` : null));
+const accentColor = computed(() => s.value?.match.accentColor || '#d9483b');
+const showStreamChat = computed(() => (s.value?.match.custom ? s.value.match.showStreamChat === true : true));
+const ACCENT_PRESETS = [
+  { hex: '#d9483b', label: '朱红（默认）' },
+  { hex: '#1d4ed8', label: '钴蓝' },
+  { hex: '#0f766e', label: '黛青' },
+  { hex: '#b45309', label: '赭金' },
+  { hex: '#be185d', label: '绯梅' },
+  { hex: '#14161a', label: '纯墨' },
+] as const;
 
 const canShowWinner = (team: Team) => {
   const state = s.value;
@@ -1012,6 +1023,10 @@ onMounted(() => {
   }, 250);
   document.body.classList.add('is-control');
   if (desktopMode) document.body.classList.add('is-desktop-shell');
+  applyConsoleAccent(accentColor.value);
+});
+watch(accentColor, value => {
+  if (document.body.classList.contains('is-control')) applyConsoleAccent(value);
 });
 onUnmounted(() => {
   window.removeEventListener('message', previewReady);
@@ -1023,6 +1038,7 @@ onUnmounted(() => {
   for (const timer of settingTimers.values()) clearTimeout(timer);
   settingQueue.clear();
   document.body.classList.remove('is-control', 'is-desktop-shell');
+  clearConsoleAccent();
 });
 </script>
 
@@ -1188,6 +1204,27 @@ onUnmounted(() => {
                   <img v-if="logoUrl" class="custom-logo-preview" :src="logoUrl" alt="已上传的赛事 Logo 预览" />
                 </div>
                 <span class="operator-hint">{{ logoMessage || '支持 PNG / JPEG / WebP / SVG（最大 2 MiB），自动同步到顶栏、转场与 Showcase。' }}</span>
+                <div class="custom-accent-row">
+                  <span class="custom-accent-label">主题强调色</span>
+                  <div class="custom-accent-swatches" role="group" aria-label="主题强调色预设">
+                    <button v-for="preset in ACCENT_PRESETS" :key="preset.hex" type="button"
+                      class="accent-swatch" :class="{ active: accentColor.toLowerCase() === preset.hex }"
+                      :style="{ backgroundColor: preset.hex }"
+                      :title="`${preset.label} ${preset.hex}`" :aria-label="`主题强调色：${preset.label}`"
+                      :disabled="disabled"
+                      @click="run('setting', { field: 'accentColor', value: preset.hex })"></button>
+                    <input type="color" class="accent-color-picker" aria-label="自定义主题强调色"
+                      :value="accentColor" :disabled="disabled"
+                      @change="run('setting', { field: 'accentColor', value: ($event.target as HTMLInputElement).value })">
+                    <button v-if="accentColor.toLowerCase() !== '#d9483b'" type="button" class="btn-ghost-sm" :disabled="disabled"
+                      @click="run('setting', { field: 'accentColor', value: '' })">重置</button>
+                  </div>
+                </div>
+                <label class="operator-check">
+                  <input type="checkbox" :checked="showStreamChat" :disabled="disabled"
+                    @change="run('setting', { field: 'showStreamChat', value: ($event.target as HTMLInputElement).checked })">
+                  显示右下角直播间弹幕窗（开启后在 /overlay 与 /showcase?clean=1 预留暗底弹幕岛供 OBS 合成）
+                </label>
               </div>
             </details>
 

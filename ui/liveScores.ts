@@ -118,3 +118,15 @@ export function liveBeatmap(envelope: Envelope | null | undefined, connection: s
   if (!map || !validBeatmapId(map.id)) return null;
   return { ...map, id: map.id };
 }
+
+const RECEIVED_SCORE = /^\d[\d']*$/;
+export function shouldShowRoomTotals(
+  displayedScene: string,
+  fixedExScores: boolean,
+  showPlayingScores: boolean,
+  scoreA: string,
+  scoreB: string,
+) {
+  return displayedScene === 'playing' &&
+    (fixedExScores && showPlayingScores || RECEIVED_SCORE.test(scoreA) && RECEIVED_SCORE.test(scoreB));
+}

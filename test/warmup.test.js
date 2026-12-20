@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { SessionStore } from '../server/session/store.js';
 import { newSession, transition } from '../server/session/model.js';
+import { shouldShowRoomTotals } from '../ui/liveScores.ts';
 
 const send = (state, type, payload = {}) => transition(state, { id: randomUUID(), version: state.version, type, payload });
 
@@ -87,4 +88,13 @@ test('warmup prevents auto-awarding while enabled; turning warmup off before Pla
   await h.feed(1001, 4);
   assert.deepEqual(h.s.series, { a: 1, b: 0 });
   assert.equal(h.s.mapResults.length, 1);
+});
+
+test('roomTotals is only active on Playing and stays false on mappool/pause even during warmup with live scores', () => {
+  assert.equal(shouldShowRoomTotals('playing', false, true, "1'234'567", "1'111'111"), true);
+  assert.equal(shouldShowRoomTotals('playing', true, true, '—', '—'), true);
+  assert.equal(shouldShowRoomTotals('mappool', false, true, "1'234'567", "1'111'111"), false);
+  assert.equal(shouldShowRoomTotals('pause', false, true, "1'234'567", "1'111'111"), false);
+  assert.equal(shouldShowRoomTotals('mappool', true, true, "1'234'567", "1'111'111"), false);
+  assert.equal(shouldShowRoomTotals('pause', true, true, '—', '—'), false);
 });

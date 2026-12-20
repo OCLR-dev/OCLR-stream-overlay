@@ -304,8 +304,8 @@ function onRawBlur() {
   width: 24px;
   height: 24px;
   border-radius: 6px;
-  background: rgba(189, 155, 234, 0.14);
-  color: var(--op-purple, #d8c2ff);
+  background: color-mix(in srgb, var(--op-purple, #e8675b) 16%, transparent);
+  color: var(--op-purple, #e8675b);
   font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;

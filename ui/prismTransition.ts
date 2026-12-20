@@ -3,11 +3,14 @@ import type { Scene } from './model';
 export type PrismDirection = 'to-playing' | 'to-mappool';
 
 export const PRISM_TIMING = {
-  closeMs: 690,
-  holdEnterMs: 1000,
-  holdLeaveMs: 400,
-  openMs: 690,
+  closeMs: 650,
+  holdEnterMs: 3500,
+  holdLeaveMs: 3500,
+  openMs: 650,
   doorTravelPx: 1120,
+  blindCount: 6,
+  blindTravelPx: 760,
+  blindStaggerSpan: 0.24,
 } as const;
 
 export interface PrismPhases {
@@ -23,9 +26,9 @@ export interface PrismFrame {
   swapped: boolean;
   displayedScene: 'mappool' | 'playing';
   leftX: number;
-  rightX: number;
-  beamOpacity: number;
-  beamScaleX: number;
+  blindYs: number[];
+  holdProgress: number;
+  approachScale: number;
   enterOpacity: number;
   enterScale: number;
   returnOpacity: number;
@@ -46,12 +49,6 @@ export function inverseEaseInOutCubic(value: number): number {
   const y = clamp(value);
   return y < 0.5 ? Math.cbrt(y / 4) : 1 - Math.cbrt((1 - y) / 4);
 }
-const easeOutQuart = (t: number) => 1 - (1 - t) ** 4;
-const easeOutBack = (t: number) => {
-  const c1 = 1.35;
-  const c3 = c1 + 1;
-  return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2;
-};
 
 export function prismDirection(from: Scene, to: Scene): PrismDirection | null {
   if (from === 'mappool' && to === 'playing') return 'to-playing';
@@ -65,6 +62,34 @@ export function prismPhases(direction: PrismDirection): PrismPhases {
   const closeEnd = PRISM_TIMING.closeMs / totalMs;
   const holdEnd = (PRISM_TIMING.closeMs + holdMs) / totalMs;
   return { totalMs, holdMs, closeEnd, holdEnd, swapAt: (closeEnd + holdEnd) * 0.5 };
+}
+
+function evaluateBlinds(t: number, ph: PrismPhases): number[] {
+  const count = PRISM_TIMING.blindCount;
+  const travel = PRISM_TIMING.blindTravelPx;
+  const span = PRISM_TIMING.blindStaggerSpan;
+  const width = 1 - span;
+
+  if (t < ph.closeEnd) {
+    const closeU = seg(t, 0, ph.closeEnd);
+    return Array.from({ length: count }, (_, i) => {
+      const start = (i / (count - 1)) * span;
+      const p = easeInOutCubic(seg(closeU, start, start + width));
+      return lerp(-travel, 0, p);
+    });
+  }
+  if (t < ph.holdEnd) {
+    return Array.from({ length: count }, () => 0);
+  }
+  // Open in reverse column order so mid-flight reversal at openU = 1 - closeU
+  // matches every single blind's exact Y displacement with zero jump.
+  const openU = seg(t, ph.holdEnd, 1);
+  return Array.from({ length: count }, (_, i) => {
+    const rev = count - 1 - i;
+    const start = (rev / (count - 1)) * span;
+    const p = easeInOutCubic(seg(openU, start, start + width));
+    return lerp(0, -travel, p);
+  });
 }
 
 export function evaluatePrismFrame(direction: PrismDirection, rawProgress: number): PrismFrame {
@@ -85,25 +110,19 @@ export function evaluatePrismFrame(direction: PrismDirection, rawProgress: numbe
     : t < ph.holdEnd
       ? 0
       : lerp(0, -travel, openP);
-  const rightX = t < ph.closeEnd
-    ? lerp(travel, 0, closeP)
-    : t < ph.holdEnd
-      ? 0
-      : lerp(0, travel, openP);
 
-  const beamP = seg(t, ph.closeEnd - 0.05, ph.closeEnd + 0.14);
-  const beamEnv = Math.sin(beamP * Math.PI);
-  const beamOpacity = (toPlaying ? 0.92 : 0.42) * beamEnv;
-  const beamScaleX = lerp(0.08, 1, easeOutQuart(beamP));
+  const blindYs = evaluateBlinds(t, ph);
+  const holdProgress = seg(t, ph.closeEnd, ph.holdEnd);
+  const approachScale = lerp(1.34, 0.96, easeOutCubic(holdProgress));
+
+  // Smooth callout fade-in after blinds close and fade-out before blinds lift.
+  const calloutIn = seg(t, ph.closeEnd - 0.015, ph.closeEnd + 0.055);
+  const calloutOut = seg(t, ph.holdEnd - 0.05, ph.holdEnd + 0.015);
+  const calloutEnv = clamp(easeOutCubic(calloutIn)) * (1 - easeInCubic(calloutOut));
 
   if (toPlaying) {
-    const holdIn = seg(t, ph.closeEnd - 0.04, ph.closeEnd + 0.08);
-    const holdDrift = seg(t, ph.closeEnd, ph.holdEnd);
-    const holdOut = seg(t, ph.holdEnd - 0.05, ph.holdEnd + 0.06);
-    const enterOpacity = clamp(easeOutCubic(holdIn)) * (1 - easeInCubic(holdOut));
-    const enterScale = lerp(0.86, 0.985, easeOutBack(holdIn))
-      * lerp(1, 1.03, holdDrift)
-      * lerp(1, 1.08, easeInCubic(holdOut));
+    const enterOpacity = calloutEnv;
+    const enterScale = lerp(0.96, 1, easeOutCubic(calloutIn)) * lerp(1, 0.985, easeInCubic(calloutOut));
 
     const rosterProgress = easeInOutCubic(1 - seg(t, 0, ph.closeEnd * 0.92));
     const mapCardProgress = easeInOutCubic(seg(t, ph.holdEnd + (1 - ph.holdEnd) * 0.06, 1));
@@ -111,18 +130,16 @@ export function evaluatePrismFrame(direction: PrismDirection, rawProgress: numbe
     const mappoolHeadProgress = easeInOutCubic(1 - seg(t, 0, ph.closeEnd * 0.85));
 
     return {
-      progress: t, swapped, displayedScene, leftX, rightX,
-      beamOpacity, beamScaleX,
+      progress: t, swapped, displayedScene, leftX, blindYs,
+      holdProgress, approachScale,
       enterOpacity, enterScale,
       returnOpacity: 0, returnScale: 1,
       rosterProgress, mapCardProgress, scoreBarProgress, mappoolHeadProgress,
     };
   }
 
-  const retIn = seg(t, ph.closeEnd - 0.04, ph.closeEnd + 0.08);
-  const retOut = seg(t, ph.holdEnd - 0.04, ph.holdEnd + 0.06);
-  const returnOpacity = easeOutCubic(retIn) * (1 - easeInCubic(retOut)) * 0.92;
-  const returnScale = lerp(0.84, 1, easeOutCubic(retIn));
+  const returnOpacity = calloutEnv;
+  const returnScale = lerp(0.96, 1, easeOutCubic(calloutIn)) * lerp(1, 0.985, easeInCubic(calloutOut));
 
   const mapCardProgress = easeInOutCubic(1 - seg(t, 0, ph.closeEnd * 0.92));
   const rosterProgress = easeInOutCubic(seg(t, ph.holdEnd + (1 - ph.holdEnd) * 0.06, 1));
@@ -130,8 +147,8 @@ export function evaluatePrismFrame(direction: PrismDirection, rawProgress: numbe
   const mappoolHeadProgress = easeInOutCubic(seg(t, ph.holdEnd + (1 - ph.holdEnd) * 0.12, 1));
 
   return {
-    progress: t, swapped, displayedScene, leftX, rightX,
-    beamOpacity, beamScaleX,
+    progress: t, swapped, displayedScene, leftX, blindYs,
+    holdProgress, approachScale,
     enterOpacity: 0, enterScale: 1,
     returnOpacity, returnScale,
     rosterProgress, mapCardProgress, scoreBarProgress, mappoolHeadProgress,
@@ -143,9 +160,8 @@ export type PrismTransitionDecision =
   | { action: 'cancel' }
   | { action: 'noop' };
 
-// Compute the exact progress in `nextDirection` where the prism doors sit at
-// the same horizontal position as `currentFrame`, preventing any jump or flash
-// when reversing mid-transition.
+// Compute the exact progress in `nextDirection` where both leftX AND all
+// 6 staggered blindYs sit at the exact same positions as `currentFrame`.
 export function prismReversalProgress(
   nextDirection: PrismDirection,
   currentFrame: Pick<PrismFrame, 'leftX' | 'swapped'>,
@@ -153,18 +169,11 @@ export function prismReversalProgress(
   const nextPhases = prismPhases(nextDirection);
   const openness = clamp(Math.abs(currentFrame.leftX) / PRISM_TIMING.doorTravelPx);
   if (!currentFrame.swapped) {
-    // Still showing the target scene underneath: open smoothly back out from
-    // the exact current door position without swapping scenes.
     return nextPhases.holdEnd + inverseEaseInOutCubic(openness) * (1 - nextPhases.holdEnd);
   }
-  // Already swapped to the opposite scene: resume closing from the exact
-  // current door position (or stay 100% closed at closeEnd when openness === 0).
   return inverseEaseInOutCubic(1 - openness) * nextPhases.closeEnd;
 }
 
-// Decide how a live target-scene change interacts with an idle or in-flight
-// transition. Never queues transitions and never plays during silent baselines
-// or reduced-motion mode.
 export function decidePrismTransition(input: {
   displayedScene: Scene;
   targetScene: Scene;
@@ -201,9 +210,6 @@ export function decidePrismTransition(input: {
 
 export type MapConfirmMark = readonly [status: string, team: 'a' | 'b' | null];
 
-// While a prism transition obscures the mappool, freeze the Ban/Pick emphasis
-// baseline so any new confirmation received mid-transition plays cleanly once
-// the mappool finishes uncovering.
 export function resolveMapConfirmEmphasis(
   live: MapConfirmMark,
   baseline: MapConfirmMark | undefined,

@@ -1,9 +1,9 @@
 import { computed, inject, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch, type InjectionKey } from 'vue';
-import { banLabel, changeBan, changeField, derive, mapIcons, mapLabels, mapMods, normalizeScene, parseLocation, scenes, serializeState, teamNames, urlKeys, type Field, type RosterMember, type Team } from './model';
+import { banLabel, changeBan, changeField, derive, mapIcons, mapLabels, mapMods, normalizeScene, parseLocation, scenes, serializeState, teamNames, urlKeys, type Field, type RosterMember, type Scene, type Team } from './model';
 import { useSession } from './session';
 import { useMotionReady } from './motion';
 import { poolDisplay, poolWinner } from './poolDisplay';
-import { liveBeatmap, livePlayingMap, liveRoom, liveRoomChat, liveTeamScores, playingPickTeam, resultTeamScores } from './liveScores';
+import { liveBeatmap, livePlayingMap, liveRoom, liveRoomChat, liveTeamScores, playingPickTeam, resultTeamScores, shouldShowRoomTotals } from './liveScores';
 import { retainRankingScores, type RankingScoreHold } from './rankingScoreHold';
 import { matchFormat } from './matchFormat';
 import { formatTeamScore } from './scoreFormat';
@@ -129,6 +129,9 @@ export function createOverlay(shared = false) {
     const pauseRemainingMs = pauseTimer ? Math.max(0, Math.min(pauseTimer.durationSeconds * 1000, pauseTimer.endsAt - clock.value)) : 0;
     const pauseSecondsLeft = Math.ceil(pauseRemainingMs / 1000);
     const pauseClock = pauseTimer ? `${String(Math.floor(pauseSecondsLeft / 60)).padStart(2, '0')}:${String(pauseSecondsLeft % 60).padStart(2, '0')}` : '';
+    const pauseProgress = pauseTimer && pauseTimer.durationSeconds > 0
+      ? Number((pauseRemainingMs / (pauseTimer.durationSeconds * 1000)).toFixed(4))
+      : 0;
     const pauseTeam = shared && s?.pauseType === 'tactical' ? s.pauseTeam : null;
     const pauseTeamName = pauseTeam ? names[pauseTeam] : null;
     const pool = shared ? (s?.pool || []).map(entry => {
@@ -172,8 +175,42 @@ export function createOverlay(shared = false) {
     const logoUrl = isCustom && s?.match.logoUpdatedAt
       ? `/api/custom-logo?v=${encodeURIComponent(s.match.logoUpdatedAt)}`
       : null;
+    const accentColor = isCustom && s?.match.accentColor && /^#[0-9a-fA-F]{6}$/.test(s.match.accentColor)
+      ? s.match.accentColor
+      : '#d9483b';
+    const showStreamChat = isCustom ? s?.match.showStreamChat === true : true;
     const recordedWinsA = s ? s.mapResults.filter(r => r.winner === 'a').length : 0;
     const recordedWinsB = s ? s.mapResults.filter(r => r.winner === 'b').length : 0;
+    const roundNumber = shared
+      ? Math.max(1, (s?.mapResults.length ?? 0) + (s?.activePick ? 1 : 0))
+      : Math.max(1, (series.a ?? 0) + (series.b ?? 0) + 1);
+    const openMapsCount = pool.filter(entry => entry.mod !== 'TB' && entry.status === 'open').length;
+    const tbEntry = pool.find(entry => entry.mod === 'TB') || null;
+    const bpCurrent = s?.bpCursor?.current || null;
+    const matchPointTeam = meta.target && series.a !== null && series.b !== null
+      ? (series.a === meta.target - 1 && series.b === meta.target - 1
+        ? 'tb'
+        : series.a === meta.target - 1
+          ? 'a'
+          : series.b === meta.target - 1
+            ? 'b'
+            : null)
+      : null;
+    const returnNextPhase = (() => {
+      if (s?.warmup) return 'WARM-UP · 热身阶段';
+      if (matchPointTeam === 'tb') return 'TIEBREAKER · 决胜局';
+      if (bpCurrent) {
+        const teamLabel = bpCurrent.team === 'a' ? names.a : names.b;
+        return bpCurrent.kind === 'ban' ? `${teamLabel} 禁用 (BAN)` : `${teamLabel} 选图 (PICK)`;
+      }
+      if (matchPointTeam === 'a' || matchPointTeam === 'b') {
+        return `MATCH POINT · ${names[matchPointTeam]}`;
+      }
+      return 'MAPPOOL · 等待下一轮 BP';
+    })();
+    const returnPoolMeta = pool.length
+      ? `MAPPOOL · 剩余 ${openMapsCount} 张${tbEntry ? ' · TB 就绪' : ''}`
+      : 'MAPPOOL';
     return {
       ...base,
       ex: exEnabled && base.ex,
@@ -182,6 +219,15 @@ export function createOverlay(shared = false) {
       banCount,
       logoMode,
       logoUrl,
+      accentColor,
+      showStreamChat,
+      roundNumber,
+      openMapsCount,
+      returnNextPhase,
+      returnPoolMeta,
+      bpCurrent,
+      matchPointTeam,
+      fmEzMultiplier: isCustom ? (s?.match.fmEzMultiplier ?? 1) : 1,
       meta,
       brand: isCustom ? s!.match.title : null,
       seriesTarget,
@@ -213,13 +259,21 @@ export function createOverlay(shared = false) {
         return { mod: entry.mod, number: entry.label.match(/(\d+)$/)?.[1] || null };
       },
       scoreA, scoreB, resultA, resultB, pool, currentMap, mapParameters, liveBeatmap: liveMap,
-      pauseTimer, pauseClock, pauseTimerEnded: !!pauseTimer && pauseSecondsLeft === 0,
+      pauseTimer, pauseClock, pauseProgress, pauseTimerEnded: !!pauseTimer && pauseSecondsLeft === 0,
       pauseTeam,
       pauseTeamName,
       pauseTypeLabel: pauseTeamName ? `战术暂停 · ${pauseTeamName}` : base.pauseTypeLabel,
       pauseA: shared ? (pauseTeam === 'a' ? '本次使用中' : '—') : base.pauseA,
       pauseB: shared ? (pauseTeam === 'b' ? '本次使用中' : '—') : base.pauseB,
-      pickTeam: playingPickTeam(s, currentMap),
+      pickTeam: shared
+        ? playingPickTeam(s, currentMap)
+        : (state.mapType === 'tb' ? null : (state.lead.startsWith('right') ? 'b' : 'a')),
+      pickTeamName: (() => {
+        const team = shared
+          ? playingPickTeam(s, currentMap)
+          : (state.mapType === 'tb' ? null : (state.lead.startsWith('right') ? 'b' : 'a'));
+        return team === 'a' || team === 'b' ? names[team] : null;
+      })(),
       showPlayingScores: !shared || !!scores,
       fixedExScores: envelope?.live.tosu.data?.tourney?.competitionScore?.rule === 'ex-slots',
       parameterMode: mapParameterMode(envelope?.live.sources?.tosu === 'simulated', currentMap?.mod),
@@ -289,7 +343,7 @@ export function createOverlay(shared = false) {
       scene: state.scene, clean: String(state.clean), mode: state.mode,
       activeMode: `${view.value.count}v${view.value.count}`, lead: state.lead,
     });
-    document.title = state.clean ? '干净输出 · Esc 退出 · OCLR S11 Neon Broadcast' : 'OCLR S11 直播 UI · Neon Broadcast 视觉评审';
+    document.title = state.clean ? '干净输出 · Esc 退出 · Paper & Ink 播出界面' : 'osu! 赛事直播 UI · Paper & Ink 视觉评审';
   }, { immediate: true, flush: 'sync' });
   onMounted(() => {
     if (shared) return;
@@ -321,14 +375,19 @@ export function createOverlay(shared = false) {
       names: view.value.names,
       pickTeam: view.value.pickTeam,
       currentMap: view.value.currentMap,
+      pool: view.value.pool,
       mapParameters: view.value.mapParameters,
       parameterMode: view.value.parameterMode,
     })),
   });
   const displayedScene = prism.displayedScene;
-  const receivedScore = (value: string) => /^\d[\d']*$/.test(value);
-  const roomTotals = computed(() => (displayedScene.value === 'playing' || view.value.warmup) &&
-    (view.value.fixedExScores && view.value.showPlayingScores || receivedScore(view.value.scoreA) && receivedScore(view.value.scoreB)));
+  const roomTotals = computed(() => shouldShowRoomTotals(
+    displayedScene.value,
+    view.value.fixedExScores,
+    view.value.showPlayingScores,
+    view.value.scoreA,
+    view.value.scoreB,
+  ));
   // Header totals and the difference share a lifecycle: only fresh Playing
   // updates interpolate; joining, Ranking and a new run establish exact baselines.
   const scoreMotion = computed(() => roomTotals.value && motionReady.value &&

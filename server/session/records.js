@@ -344,6 +344,8 @@ export function validateSessionV3(session) {
       check(state.match.allowSameModBan === undefined || typeof state.match.allowSameModBan === 'boolean', 'match.allowSameModBan');
       check(state.match.logoMode === undefined || ['text', 'image', 'hidden'].includes(state.match.logoMode), 'match.logoMode');
       check(state.match.logoUpdatedAt === undefined || state.match.logoUpdatedAt === null || typeof state.match.logoUpdatedAt === 'string', 'match.logoUpdatedAt');
+      check(state.match.accentColor === undefined || (typeof state.match.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(state.match.accentColor)), 'match.accentColor');
+      check(state.match.showStreamChat === undefined || typeof state.match.showStreamChat === 'boolean', 'match.showStreamChat');
     }
     const expectedBans = state.match.custom && Number.isSafeInteger(state.match.banCount) ? state.match.banCount : 2;
     for (const team of SIDES) {

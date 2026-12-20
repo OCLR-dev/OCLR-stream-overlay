@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { poolDisplay, poolWinner } from '../ui/poolDisplay.ts';
+import { displaySlotLabel, poolDisplay, poolWinner } from '../ui/poolDisplay.ts';
 import { newSession } from '../server/session/model.js';
 import type { MapResult, Session } from '../ui/session.ts';
 
@@ -59,4 +59,24 @@ test('TB display has no team Pick attribution; its recorded winner remains visib
   s.mapResults = [];
   assert.deepEqual(poolDisplay(s, 'tb'), { status: 'open', team: null });
   assert.equal(poolWinner(s, 'tb'), null);
+});
+
+test('displaySlotLabel omits trailing 1 for a single TB while preserving multi-TB and standard slot labels', () => {
+  const singlePool = [
+    { mod: 'NM', label: 'NM1' },
+    { mod: 'HD', label: 'HD1' },
+    { mod: 'TB', label: 'TB1' },
+  ];
+  assert.equal(displaySlotLabel({ mod: 'TB', label: 'TB1' }, singlePool), 'TB');
+  assert.equal(displaySlotLabel({ mod: 'TB', label: 'TB' }, singlePool), 'TB');
+  assert.equal(displaySlotLabel({ mod: 'NM', label: 'NM1' }, singlePool), 'NM1');
+
+  const multiTbPool = [
+    { mod: 'NM', label: 'NM1' },
+    { mod: 'TB', label: 'TB1' },
+    { mod: 'TB', label: 'TB2' },
+  ];
+  assert.equal(displaySlotLabel({ mod: 'TB', label: 'TB1' }, multiTbPool), 'TB1');
+  assert.equal(displaySlotLabel({ mod: 'TB', label: 'TB2' }, multiTbPool), 'TB2');
+  assert.equal(displaySlotLabel(null, singlePool), '');
 });

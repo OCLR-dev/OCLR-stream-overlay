@@ -139,6 +139,8 @@ export function newCustomSession(options = {}) {
     allowSameModBan: true,
     logoMode: 'text',
     logoUpdatedAt: null,
+    accentColor: '#d9483b',
+    showStreamChat: false,
   });
   s.auto.wsUrl = '';
   return s;
@@ -1119,6 +1121,12 @@ function applyCommand(s, command) {
         s.match.logoUpdatedAt = value;
         if (value && s.match.logoMode !== 'hidden') s.match.logoMode = 'image';
         if (!value && s.match.logoMode === 'image') s.match.logoMode = 'text';
+      } else if (field === 'accentColor') {
+        requireValue(s.match.custom && (value === '' || value === null || (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value))), '主题强调色须为 6 位 Hex 色值（如 #d9483b）');
+        s.match.accentColor = value ? value.toLowerCase() : '#d9483b';
+      } else if (field === 'showStreamChat') {
+        requireValue(s.match.custom && typeof value === 'boolean', '直播间弹幕窗开关无效');
+        s.match.showStreamChat = value;
       } else if (field === 'source') {
         requireValue(['4x3', '16x9'].includes(value), '游戏源比例无效');
         s.match.source = value;
@@ -1139,6 +1147,7 @@ function applyCommand(s, command) {
         stageName: '阶段名称', bestOf: 'BO', title: '比赛标题', mode: '常规人数', source: '游戏源比例',
         exEnabled: 'EX 规则开关', fmEzMultiplier: 'FM EZ 倍率', banCount: '每队 Ban 数量',
         allowSameModBan: '同 Mod Ban 规则', logoMode: '赛事 Logo 显示方式', logoUpdatedAt: '赛事 Logo',
+        accentColor: '主题强调色', showStreamChat: '直播间弹幕窗显示',
         'team-name': '队名', roster: '队伍名单', pool: '本场图池',
       }[field]}，保留比赛进度与记录`;
     }
@@ -1270,6 +1279,14 @@ function applyCommand(s, command) {
         fresh.match.logoMode = s.match.logoMode || 'image';
       } else if (s.match.custom && s.match.logoMode === 'hidden') {
         fresh.match.logoMode = 'hidden';
+      }
+      if (s.match.custom) {
+        if (typeof s.match.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.match.accentColor)) {
+          fresh.match.accentColor = s.match.accentColor;
+        }
+        if (typeof s.match.showStreamChat === 'boolean') {
+          fresh.match.showStreamChat = s.match.showStreamChat;
+        }
       }
       if (p.keepRoomBinding) {
         requireValue(s.auto.profile === 'stable-tourney' && s.auto.left && s.auto.right, '尚未收到 tosu 房间队名');

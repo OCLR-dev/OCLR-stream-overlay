@@ -1,6 +1,18 @@
 import type { Team } from './model';
 import type { Session } from './session';
 
+export function displaySlotLabel(
+  entry: { mod?: string | null; label?: string | null } | null | undefined,
+  pool?: ReadonlyArray<{ mod?: string | null }> | null,
+): string {
+  const raw = entry?.label?.trim() || '';
+  if (entry?.mod === 'TB' && /^TB1$/i.test(raw)) {
+    const tbCount = pool ? pool.filter(item => item.mod === 'TB').length : 1;
+    if (tbCount <= 1) return 'TB';
+  }
+  return raw;
+}
+
 export function customWaitingPoolRule(session: Pick<Session, 'match' | 'pool' | 'bpCursor'>) {
   const { match, bpCursor, pool } = session;
   const singleBan = match.bpPreset === 'single-ban-alternate' && bpCursor?.mode !== 'manual';
