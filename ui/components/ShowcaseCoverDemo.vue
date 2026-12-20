@@ -7,7 +7,6 @@ import { modColor } from '../modColors';
 import { coverEnterTotal, coverLeaveTotal, COVER_TIMING, type CoverStage } from '../showcaseCover';
 import MapInfoCard from './MapInfoCard.vue';
 import ChatBox from './ChatBox.vue';
-import SpectrumGrid from './SpectrumGrid.vue';
 import ShowcaseAmbient from './ShowcaseAmbient.vue';
 import ShowcaseCover from './ShowcaseCover.vue';
 import seasonLogo from '../assets/oclr-s11-logo-white.svg';
@@ -46,7 +45,7 @@ function buildPool(size: PoolSize): PoolEntry[] {
 function demoArtwork(entry: PoolEntry) {
   const tone = modColor(entry.mod).bg;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
-<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${tone}"/><stop offset="1" stop-color="#1b1035"/></linearGradient>
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${tone}"/><stop offset="1" stop-color="#14161a"/></linearGradient>
 <radialGradient id="r" cx=".72" cy=".3" r=".6"><stop offset="0" stop-color="#ffffff" stop-opacity=".35"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>
 <rect width="1280" height="720" fill="url(#g)"/><rect width="1280" height="720" fill="url(#r)"/>
 <g fill="none" stroke="#ffffff" stroke-opacity=".22" stroke-width="3">${Array.from({ length: 9 }, (_, i) => `<circle cx="${180 + i * 120}" cy="${520 - (i * 47) % 260}" r="${40 + (i * 23) % 60}"/>`).join('')}</g>
@@ -288,7 +287,6 @@ onUnmounted(stop);
       <div class="canvas-sizer" :style="{ width: `${1920 * scale}px`, height: `${1080 * scale}px` }">
         <div class="broadcast-canvas showcase-canvas" :style="{ transform: `scale(${scale})` }" data-showcase-canvas>
           <div class="showcase-stage-ambient" aria-hidden="true">
-            <SpectrumGrid />
             <ShowcaseAmbient />
           </div>
           <div class="showcase-game victory-body" aria-hidden="true"></div>
@@ -331,12 +329,12 @@ onUnmounted(stop);
 .cover-demo-group h2 { margin: 0; font-size: 16px; }
 .cover-demo-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .cover-demo .showcase-controls .cover-demo-buttons button { min-height: 40px; padding: 6px 10px; }
-.cover-demo .showcase-controls button[aria-pressed='true'] { border-color: var(--purple-light); background: #422363; }
+.cover-demo .showcase-controls button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-bg); color: var(--accent-ink); }
 .cover-demo-state { margin: 0; padding: 8px 10px; border: 1px solid var(--review-line); border-radius: 4px; color: var(--muted); }
 .cover-demo-state[data-tone='ok'] { border-color: #4ade80; color: var(--ink); }
 .cover-demo-state[data-tone='leak'] { border-color: #ff6b6b; color: #ffd0d0; background: #3a0d18; }
 .cover-demo-log { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; }
-.cover-demo-log time { display: inline-block; min-width: 54px; color: #8f7fb0; font-family: var(--mono); }
+.cover-demo-log time { display: inline-block; min-width: 54px; color: var(--dim); font-family: var(--mono); }
 .cover-demo-log [data-tone='ok'] { color: #a7f3c0; }
 .cover-demo-log [data-tone='leak'] { color: #ffabc1; }
 .cover-demo-field { display: grid; gap: 6px; }

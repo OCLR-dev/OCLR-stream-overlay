@@ -9,6 +9,7 @@ import { SessionStore } from '../server/session/store.js';
 import { competitionScore } from '../server/session/scoring.js';
 import { captureTransform, modeSlots } from '../server/obs/presets.js';
 import { createCustomLogoHandler } from '../server/custom-logo.js';
+import { sessionFromTemplate } from '../server/custom-template.js';
 import { ShowcaseStore } from '../server/showcase.js';
 import { operatorNextStep } from '../ui/operatorHints.ts';
 
@@ -134,31 +135,112 @@ test('custom match supports configurable banCount (0..4) and allows same-mod ban
   assert.equal(rule3.bpCursor.queue[1].slot, 2);
 });
 
-test('OBS captureTransform and modeSlots match broadcast.css 1920x1080 cutouts for 1v1–4v4', () => {
+test('OBS captureTransform and modeSlots match Paper & Ink 1920x1080 cutouts for all 8 combinations (1v1–4v4 × 4:3/16:9)', () => {
   assert.deepEqual(modeSlots(1), ['A1', 'B1']);
   assert.deepEqual(modeSlots(2), ['A1', 'A2', 'B1', 'B2']);
   assert.deepEqual(modeSlots(3), ['A1', 'A2', 'A3', 'B1', 'B2', 'B3']);
   assert.deepEqual(modeSlots(4), ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4']);
 
-  // 1v1 4x3: A1 at (240, 360), B1 at (1200, 360)
-  assert.equal(captureTransform('A1', '4x3', 1).positionX, 240);
-  assert.equal(captureTransform('A1', '4x3', 1).positionY, 360);
-  assert.equal(captureTransform('B1', '4x3', 1).positionX, 1200);
-  assert.equal(captureTransform('B1', '16x9', 1).positionY, 405);
+  const box = (pos, source, count) => {
+    const t = captureTransform(pos, source, count);
+    return [t.positionX, t.positionY, t.boundsWidth, t.boundsHeight];
+  };
 
-  // 2v2 4x3: A1 (0,360), A2 (480,360), B1 (960,360), B2 (1440,360)
-  assert.equal(captureTransform('A1', '4x3', 2).positionX, 0);
-  assert.equal(captureTransform('A2', '4x3', 2).positionX, 480);
-  assert.equal(captureTransform('A2', '4x3', 2).positionY, 360);
-  assert.equal(captureTransform('B2', '16x9', 2).positionY, 405);
+  // 1v1: full-width 960×720 (4:3) and 960×540 (16:9)
+  assert.deepEqual(box('A1', '4x3', 1), [0, 86, 960, 720]);
+  assert.deepEqual(box('B1', '4x3', 1), [960, 86, 960, 720]);
+  assert.deepEqual(box('A1', '16x9', 1), [0, 176, 960, 540]);
+  assert.deepEqual(box('B1', '16x9', 1), [960, 176, 960, 540]);
 
-  // 3v3 4x3: A3 centered at (240, 540), B3 centered at (1200, 540)
-  assert.equal(captureTransform('A3', '4x3', 3).positionX, 240);
-  assert.equal(captureTransform('A3', '4x3', 3).positionY, 540);
-  assert.equal(captureTransform('B3', '4x3', 3).positionX, 1200);
-  // Boolean legacy arg still maps true -> 3, false -> 4
-  assert.equal(captureTransform('A3', '4x3', true).positionX, 240);
-  assert.equal(captureTransform('A3', '4x3', false).positionX, 0);
+  // 2v2: full-width 480×360 row (4:3) and 608×342 2×2 per side (16:9)
+  assert.deepEqual(box('A1', '4x3', 2), [0, 266, 480, 360]);
+  assert.deepEqual(box('A2', '4x3', 2), [480, 266, 480, 360]);
+  assert.deepEqual(box('B1', '4x3', 2), [960, 266, 480, 360]);
+  assert.deepEqual(box('B2', '4x3', 2), [1440, 266, 480, 360]);
+  assert.deepEqual(box('A1', '16x9', 2), [332, 98, 608, 342]);
+  assert.deepEqual(box('A2', '16x9', 2), [332, 452, 608, 342]);
+  assert.deepEqual(box('B1', '16x9', 2), [980, 98, 608, 342]);
+  assert.deepEqual(box('B2', '16x9', 2), [980, 452, 608, 342]);
+
+  // 3v3 (upright triangle: top 1 centered + bottom 2, zero shrink 480×360) & boolean EX legacy arg
+  assert.deepEqual(box('A1', '4x3', 3), [240, 84, 480, 360]);
+  assert.deepEqual(box('A2', '4x3', 3), [0, 448, 480, 360]);
+  assert.deepEqual(box('A3', '4x3', 3), [480, 448, 480, 360]);
+  assert.deepEqual(box('B1', '4x3', 3), [1200, 84, 480, 360]);
+  assert.deepEqual(box('B2', '4x3', 3), [960, 448, 480, 360]);
+  assert.deepEqual(box('B3', '4x3', 3), [1440, 448, 480, 360]);
+  assert.deepEqual(box('A1', '16x9', 3), [240, 140, 480, 270]);
+  assert.deepEqual(box('A2', '16x9', 3), [0, 482, 480, 270]);
+  assert.deepEqual(box('B1', '16x9', 3), [1200, 140, 480, 270]);
+  assert.deepEqual(box('A1', '4x3', true), [240, 84, 480, 360]);
+  assert.deepEqual(box('A3', '4x3', false), [0, 448, 480, 360]);
+
+  // 4v4: full-width 480×360 (4:3) and 480×270 (16:9)
+  assert.deepEqual(box('A1', '4x3', 4), [0, 84, 480, 360]);
+  assert.deepEqual(box('A4', '4x3', 4), [480, 448, 480, 360]);
+  assert.deepEqual(box('B1', '4x3', 4), [960, 84, 480, 360]);
+  assert.deepEqual(box('B4', '4x3', 4), [1440, 448, 480, 360]);
+  assert.deepEqual(box('A1', '16x9', 4), [0, 140, 480, 270]);
+  assert.deepEqual(box('B4', '16x9', 4), [1440, 482, 480, 270]);
+});
+
+test('custom match validates, persists, and propagates accentColor and showStreamChat across session, template, next-match and Showcase', async t => {
+  let s = newCustomSession();
+  assert.equal(s.match.accentColor, '#d9483b');
+  assert.equal(s.match.showStreamChat, false);
+
+  // Validation guards
+  assert.throws(() => set(s, 'accentColor', 'red'), /Hex/);
+  assert.throws(() => set(s, 'accentColor', '#123'), /Hex/);
+  assert.throws(() => set(s, 'showStreamChat', 'yes'), /弹幕窗/);
+  assert.throws(() => set(newSession(), 'accentColor', '#1d4ed8'), /Hex/);
+
+  // Valid updates + reset
+  s = set(s, 'accentColor', '#0F766E');
+  assert.equal(s.match.accentColor, '#0f766e');
+  s = set(s, 'showStreamChat', true);
+  assert.equal(s.match.showStreamChat, true);
+
+  // Persist & reload through SessionStore
+  const dir = await mkdtemp(join(tmpdir(), 'custom-theme-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'session.json');
+  const store = new SessionStore({ file, state: s });
+  t.after(() => store.close());
+  await store.save(store.state);
+  const restored = await SessionStore.open(file);
+  t.after(() => restored.close());
+  assert.equal(restored.state.match.accentColor, '#0f766e');
+  assert.equal(restored.state.match.showStreamChat, true);
+
+  // Showcase brand propagates accentColor and showStreamChat
+  const showcase = new ShowcaseStore(restored, { websiteEnabled: false });
+  await showcase.ready;
+  assert.equal(showcase.snapshot().brand?.accentColor, '#0f766e');
+  assert.equal(showcase.snapshot().brand?.showStreamChat, true);
+
+  // next-match preserves accentColor and showStreamChat
+  await restored.command({ id: randomUUID(), version: restored.state.version, type: 'next-match', payload: {} });
+  assert.equal(restored.state.match.accentColor, '#0f766e');
+  assert.equal(restored.state.match.showStreamChat, true);
+
+  // Empty string resets accentColor back to default
+  const reset = set(restored.state, 'accentColor', '');
+  assert.equal(reset.match.accentColor, '#d9483b');
+
+  // Template import syncs accentColor and showStreamChat
+  const fromTpl = sessionFromTemplate({
+    format: 'custom-match-config-v1',
+    title: 'Test Cup',
+    stageName: 'Finals',
+    bestOf: 9,
+    accentColor: '#1d4ed8',
+    showStreamChat: true,
+    teams: { a: { name: 'Red', roster: [] }, b: { name: 'Blue', roster: [] } },
+    pool,
+  });
+  assert.equal(fromTpl.match.accentColor, '#1d4ed8');
+  assert.equal(fromTpl.match.showStreamChat, true);
 });
 
 test('custom logo handler validates uploads, updates session & Showcase brand, and supports delete', async t => {

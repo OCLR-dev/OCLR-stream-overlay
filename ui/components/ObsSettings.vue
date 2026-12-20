@@ -151,10 +151,10 @@ function connect() {
 .obs-slots label { min-width: 0; }
 .obs-layout-settings > * + * { margin-top: 14px; }
 .obs-layout-settings summary span { color: var(--op-muted); font-size: 13px; margin-left: 8px; }
-.obs-program { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: #291c3c; border-radius: 8px; }
+.obs-program { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--surface-2, #1f232b); border: 1px solid var(--op-line); border-radius: 8px; }
 .obs-program > svg { color: var(--op-purple); flex-shrink: 0; }
 .obs-program strong { font-size: 14px; font-weight: 500; }
 .obs-program p { font-size: 12px; margin-top: 2px; }
-.obs-layout-settings summary .obs-layout-label { display: inline-flex; float: none; align-items: center; gap: 8px; margin-left: 0; color: #eadcfb; font-size: 14px; }
+.obs-layout-settings summary .obs-layout-label { display: inline-flex; float: none; align-items: center; gap: 8px; margin-left: 0; color: var(--ink, #f2efe9); font-size: 14px; }
 .obs-settings button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 </style>

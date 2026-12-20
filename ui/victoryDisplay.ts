@@ -1,6 +1,7 @@
 import type { RosterMember, Team } from './model';
 import type { MapResult, PoolEntry } from './session';
 import { formatTeamScore } from './scoreFormat.ts';
+import { displaySlotLabel } from './poolDisplay.ts';
 
 export type DemoWinner = 'pending' | 'a' | 'b' | 'draw';
 
@@ -53,7 +54,7 @@ export function buildRecapRounds(mapResults: readonly MapResult[], pool: readonl
       beatmapId: entry?.beatmapId || result.beatmapId || 0,
       ...(entry?.setId ? { setId: entry.setId } : {}),
       mod,
-      label: entry?.label || result.label || mod,
+      label: displaySlotLabel(entry || { mod, label: result.label }, pool) || mod,
       title: entry?.title || result.title || '',
       pickedBy,
       winner,

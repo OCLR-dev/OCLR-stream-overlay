@@ -41,10 +41,14 @@ yt-live-chat-text-message-renderer, yt-live-chat-paid-message-renderer, yt-live-
 }`;
 const legacyAnimatedCss = `${baseCss}${legacyEntryCss}`;
 const entryCss = legacyEntryCss.replaceAll('oclr-chat-line-in', 'stream-chat-line-in');
-const css = `${baseCss}${entryCss}`;
+const prevAnimatedCss = `${baseCss}${entryCss}`;
+const neutralThemeCss = `
+#author-name { color: #93c5fd !important; }
+#message { color: #f3f4f6 !important; }`;
+const css = `${prevAnimatedCss}${neutralThemeCss}`;
 // Upgrade our own earlier presets once, but never overwrite operator CSS.
-const presets = [css, legacyAnimatedCss, baseCss, scrollbarCss, legacyCss];
-const upgrades = [legacyAnimatedCss, baseCss, scrollbarCss, legacyCss];
+const presets = [css, prevAnimatedCss, legacyAnimatedCss, baseCss, scrollbarCss, legacyCss];
+const upgrades = [prevAnimatedCss, legacyAnimatedCss, baseCss, scrollbarCss, legacyCss];
 
 export function chatIdentityCode(value) {
   const code = typeof value === 'string' ? value.trim() : '';

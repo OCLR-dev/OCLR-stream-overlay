@@ -300,7 +300,7 @@ test('Showcase uses an opaque OBS layer above the game and validates actual cove
   assert.equal(obs.snapshot().showcaseTransition.artwork, true);
   assert.equal(mask().sceneItemEnabled, true);
   assert.equal(mask().sceneItemLocked, true);
-  assert.deepEqual(studio.inputs.get(showcaseCover).inputSettings, { width: 1600, height: 800, color: 0xff281633 });
+  assert.deepEqual(studio.inputs.get(showcaseCover).inputSettings, { width: 1600, height: 800, color: 0xffecf1f3 });
   assert.equal(mask().transform.positionX, 160);
   assert.equal(mask().transform.positionY, 100);
 
@@ -699,4 +699,14 @@ test('local Showcase keeps the game covered for a different checksum and advance
   await delay(50);
   await obs.tail;
   assert.equal(mask().sceneItemEnabled, true);
+});
+
+test('legacy purple Showcase cover color does not fail cover validation and auto-upgrades to xuan paper', async t => {
+  const { studio, obs, mask } = await setupReplay(t);
+  studio.inputs.get(showcaseCover).inputSettings.color = 0xff281633;
+  studio.cut(showcaseScene);
+  await obs.tail;
+  await obs.command({ action: 'cover-showcase' });
+  assert.equal(mask().sceneItemEnabled, true);
+  assert.equal(studio.inputs.get(showcaseCover).inputSettings.color, 0xffecf1f3);
 });

@@ -8,7 +8,6 @@ import ShowcaseCoverDemo from './components/ShowcaseCoverDemo.vue';
 import ShowcaseCoverOutput from './components/ShowcaseCoverOutput.vue';
 import './styles.css';
 import './broadcast.css';
-import './lazer-ribbons.css';
 
 // Issue #57 local preview: /showcase?cover-demo=1 is a self-contained review page.
 const coverDemo = location.pathname === '/showcase' && new URLSearchParams(location.search).has('cover-demo');

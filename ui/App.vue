@@ -4,12 +4,12 @@ import { vSceneReveal } from './motion';
 import { createOverlay, overlayKey, useCanvasFit } from './useOverlay';
 import { sceneLabels } from './model';
 import { scoreDifference } from './scoreDifference';
+import { broadcastAccentVars } from './consoleAccent';
 import type { PrismFrame } from './prismTransition';
 import ReviewControls from './components/ReviewControls.vue';
+import BroadcastMasthead from './components/BroadcastMasthead.vue';
 import BroadcastHeader from './components/BroadcastHeader.vue';
 import BroadcastAmbient from './components/BroadcastAmbient.vue';
-import SpectrumGrid from './components/SpectrumGrid.vue';
-import LazerRibbonEdge from './components/LazerRibbonEdge.vue';
 import ChatPanel from './components/ChatPanel.vue';
 import WaitingScene from './components/WaitingScene.vue';
 import MappoolScene from './components/MappoolScene.vue';
@@ -25,9 +25,9 @@ provide(overlayKey, controller);
 const { state, displayedScene, prism, view, motionReady, motionScope } = controller;
 const { stage, scale } = useCanvasFit();
 const canvasEl = ref<HTMLElement | null>(null);
-// Chat mounts once outside the scene stack. Scene changes only toggle its
-// visibility, so neither chat surface is re-created or reloaded. Pause keeps
-// the same bottom chat and map layout as Playing.
+
+// Chat mounts once outside the scene stack. Match Chat stays mounted even during
+// Playing (visually hidden via CSS) so recent room chat history is never lost.
 const chatScene = new Set(['waiting', 'roll', 'mappool', 'playing', 'victory', 'pause']);
 const chatVisible = computed(() => chatScene.has(displayedScene.value));
 const playingScoreBar = computed(() => scoreDifference(view.value.scoreA, view.value.scoreB));
@@ -52,20 +52,30 @@ const activeMapMod = computed(() => {
 const canvasStyle = computed(() => ({
   transform: `scale(${scale.value})`,
   '--lead-intensity': leadIntensity.value,
+  ...broadcastAccentVars(view.value.accentColor),
 }));
 
-// Drive per-frame footer, header, and lead-glow choreography directly on the
-// target elements so rAF updates never mutate inherited CSS custom properties
-// on .broadcast-canvas (which would force full-tree style recalculation).
+const returnInfo = computed(() => ({
+  stageLine: view.value.warmup ? 'WARM-UP · 热身模式' : `${view.value.meta.label}${view.value.meta.format && !view.value.meta.label.includes(view.value.meta.format) ? ` · ${view.value.meta.format}` : ''}`,
+  targetLine: view.value.warmup ? 'WARM-UP' : view.value.meta.target > 0 ? `FIRST TO ${view.value.meta.target}` : view.value.seriesTarget,
+  names: view.value.names,
+  series: view.value.series,
+  warmup: view.value.warmup,
+  nextPhase: view.value.returnNextPhase,
+  poolMeta: view.value.returnPoolMeta,
+  nextTeam: view.value.bpCurrent?.team ?? (view.value.matchPointTeam === 'a' || view.value.matchPointTeam === 'b' ? view.value.matchPointTeam : null),
+}));
+
 interface PrismCanvasTargets {
   rosterFooter: HTMLElement | null;
   rosterA: HTMLElement | null;
   rosterB: HTMLElement | null;
-  mappoolHead: HTMLElement | null;
-  playingRule: HTMLElement | null;
   playingMapRow: HTMLElement | null;
   playingScoreStage: HTMLElement | null;
   playingScoreTrack: HTMLElement | null;
+  headerChaseScores: HTMLElement | null;
+  headerChaseReady: HTMLElement | null;
+  headerTurnCue: HTMLElement | null;
   leadLeft: HTMLElement | null;
   leadRight: HTMLElement | null;
 }
@@ -75,7 +85,7 @@ let stopPrismFrames: (() => void) | null = null;
 let lastRoster = '';
 let lastMapCard = '';
 let lastScoreBar = '';
-let lastMpHead = '';
+let lastMappoolHead = '';
 let lastLeadKey = '';
 
 function queryPrismTargets(): PrismCanvasTargets | null {
@@ -85,11 +95,12 @@ function queryPrismTargets(): PrismCanvasTargets | null {
     rosterFooter: root.querySelector("[data-scene-panel='mappool'] .roster-footer"),
     rosterA: root.querySelector("[data-scene-panel='mappool'] .roster-footer .roster-grid[data-roster='a']"),
     rosterB: root.querySelector("[data-scene-panel='mappool'] .roster-footer .roster-grid[data-roster='b']"),
-    mappoolHead: root.querySelector("[data-scene-panel='mappool'] .mappool-head"),
-    playingRule: root.querySelector("[data-scene-panel='playing'] .playing-footer-rule"),
     playingMapRow: root.querySelector("[data-scene-panel='playing'] .playing-footer .map-row"),
     playingScoreStage: root.querySelector("[data-scene-panel='playing'] .playing-footer .score-stage"),
     playingScoreTrack: root.querySelector("[data-scene-panel='playing'] .playing-footer .score-track"),
+    headerChaseScores: root.querySelector('.broadcast-header .p-chase-scores'),
+    headerChaseReady: root.querySelector('.broadcast-header .p-chase-ready'),
+    headerTurnCue: root.querySelector('.broadcast-header .p-turn-cue'),
     leadLeft: root.querySelector('.canvas-mood-layer--lead-left'),
     leadRight: root.querySelector('.canvas-mood-layer--lead-right'),
   };
@@ -114,19 +125,10 @@ function applyPrismCanvasFrame(f: PrismFrame) {
   const roster = f.rosterProgress.toFixed(3);
   if (roster !== lastRoster) {
     lastRoster = roster;
-    const shift = ((1 - f.rosterProgress) * 58).toFixed(2);
+    const shift = ((1 - f.rosterProgress) * 42).toFixed(2);
     if (targets.rosterFooter) targets.rosterFooter.style.opacity = roster;
     if (targets.rosterA) targets.rosterA.style.transform = `translate3d(-${shift}px, 0, 0)`;
     if (targets.rosterB) targets.rosterB.style.transform = `translate3d(${shift}px, 0, 0)`;
-  }
-
-  const mpHead = f.mappoolHeadProgress.toFixed(3);
-  if (mpHead !== lastMpHead) {
-    lastMpHead = mpHead;
-    if (targets.mappoolHead) {
-      targets.mappoolHead.style.opacity = mpHead;
-      targets.mappoolHead.style.transform = `translate3d(0, ${((1 - f.mappoolHeadProgress) * -8).toFixed(2)}px, 0)`;
-    }
   }
 
   const mapCard = f.mapCardProgress.toFixed(3);
@@ -134,7 +136,7 @@ function applyPrismCanvasFrame(f: PrismFrame) {
     lastMapCard = mapCard;
     if (targets.playingMapRow) {
       targets.playingMapRow.style.opacity = mapCard;
-      targets.playingMapRow.style.transform = `scale(${(0.91 + 0.09 * f.mapCardProgress).toFixed(4)})`;
+      targets.playingMapRow.style.transform = `scale(${(0.95 + 0.05 * f.mapCardProgress).toFixed(4)})`;
     }
   }
 
@@ -142,12 +144,16 @@ function applyPrismCanvasFrame(f: PrismFrame) {
   if (scoreBar !== lastScoreBar) {
     lastScoreBar = scoreBar;
     const scaleX = `scaleX(${f.scoreBarProgress.toFixed(4)})`;
-    if (targets.playingRule) {
-      targets.playingRule.style.opacity = scoreBar;
-      targets.playingRule.style.transform = scaleX;
-    }
     if (targets.playingScoreStage) targets.playingScoreStage.style.opacity = scoreBar;
     if (targets.playingScoreTrack) targets.playingScoreTrack.style.transform = scaleX;
+    if (targets.headerChaseScores) targets.headerChaseScores.style.opacity = scoreBar;
+    if (targets.headerChaseReady) targets.headerChaseReady.style.opacity = scoreBar;
+  }
+
+  const mappoolHead = f.mappoolHeadProgress.toFixed(3);
+  if (mappoolHead !== lastMappoolHead) {
+    lastMappoolHead = mappoolHead;
+    if (targets.headerTurnCue) targets.headerTurnCue.style.opacity = mappoolHead;
   }
 
   applyPrismLead(f.scoreBarProgress);
@@ -160,20 +166,15 @@ function clearPrismCanvasStyles() {
     if (targets.rosterFooter) targets.rosterFooter.style.opacity = '';
     if (targets.rosterA) targets.rosterA.style.transform = '';
     if (targets.rosterB) targets.rosterB.style.transform = '';
-    if (targets.mappoolHead) {
-      targets.mappoolHead.style.opacity = '';
-      targets.mappoolHead.style.transform = '';
-    }
-    if (targets.playingRule) {
-      targets.playingRule.style.opacity = '';
-      targets.playingRule.style.transform = '';
-    }
     if (targets.playingMapRow) {
       targets.playingMapRow.style.opacity = '';
       targets.playingMapRow.style.transform = '';
     }
     if (targets.playingScoreStage) targets.playingScoreStage.style.opacity = '';
     if (targets.playingScoreTrack) targets.playingScoreTrack.style.transform = '';
+    if (targets.headerChaseScores) targets.headerChaseScores.style.opacity = '';
+    if (targets.headerChaseReady) targets.headerChaseReady.style.opacity = '';
+    if (targets.headerTurnCue) targets.headerTurnCue.style.opacity = '';
     if (targets.leadLeft) targets.leadLeft.style.opacity = '';
     if (targets.leadRight) targets.leadRight.style.opacity = '';
   }
@@ -181,7 +182,7 @@ function clearPrismCanvasStyles() {
   lastRoster = '';
   lastMapCard = '';
   lastScoreBar = '';
-  lastMpHead = '';
+  lastMappoolHead = '';
   lastLeadKey = '';
 }
 
@@ -210,8 +211,14 @@ onUnmounted(clearPrismCanvasStyles);
       <div class="canvas-sizer" id="canvasSizer" :style="{ width: `${1920 * scale}px`, height: `${1080 * scale}px` }">
         <div ref="canvasEl" class="broadcast-canvas" id="broadcastCanvas"
           :class="[`mode-${state.mode}`, `layout-${view.count}v${view.count}`, `source-${state.source}`, { 'shared-output': shared, 'motion-ready': motionReady, 'is-prism-transition': prism.active.value }]"
-          :data-mode="state.mode" :data-base-mode="state.mode" :data-active-mode="`${view.count}v${view.count}`" :data-ex-layout="view.ex ? '1' : '0'" :data-ex-team="view.ex ? state.exTeam : 'none'" :data-lead="canvasLead" :data-map-mod="activeMapMod" :data-current-scene="displayedScene" :data-winner-team="view.winnerTeam || (view.drawnExhibition ? 'draw' : 'none')" :data-championship="view.isChampionship ? '1' : '0'"
-          :aria-label="`1920×1080 ${view.brand || `OCLR ${view.season}`}  ${shared ? '共享直播输出' : '直播布局示意画布'}，当前场景：${sceneLabels[displayedScene]}，常规 ${state.mode}，当前 ${view.modeLabel}`"
+          :data-mode="state.mode" :data-base-mode="state.mode" :data-active-mode="`${view.count}v${view.count}`"
+          :data-ex-layout="view.ex ? '1' : '0'" :data-ex-team="view.ex ? state.exTeam : 'none'"
+          :data-lead="canvasLead" :data-map-mod="activeMapMod" :data-current-scene="displayedScene"
+          :data-winner-team="view.winnerTeam || (view.drawnExhibition ? 'draw' : 'none')"
+          :data-championship="view.isChampionship ? '1' : '0'"
+          :data-stream-chat="view.showStreamChat ? '1' : '0'"
+          :data-logo="view.logoMode"
+          :aria-label="`1920×1080 ${view.brand || `OCLR ${view.season}`} ${shared ? '共享直播输出' : '直播布局示意画布'}，当前场景：${sceneLabels[displayedScene]}，常规 ${state.mode}，当前 ${view.modeLabel}`"
           :style="canvasStyle">
           <div class="canvas-mood-glow" aria-hidden="true">
             <div class="canvas-mood-layer canvas-mood-layer--ex-a"></div>
@@ -221,9 +228,9 @@ onUnmounted(clearPrismCanvasStyles);
             <div class="canvas-mood-layer canvas-mood-layer--lead-right"></div>
             <div class="canvas-mood-layer canvas-mood-layer--victory"></div>
           </div>
-          <SpectrumGrid />
           <BroadcastAmbient />
-          <LazerRibbonEdge />
+          <BroadcastMasthead />
+          <div class="p-bottom-backdrop" aria-hidden="true"></div>
           <BroadcastHeader />
           <!-- One Playing capture grid remains mounted through gameplay and Ranking. -->
           <div class="scene-stack" v-scene-reveal="{ value: displayedScene, scope: motionScope, enabled: motionReady && !prism.active.value }">
@@ -244,7 +251,8 @@ onUnmounted(clearPrismCanvasStyles);
           :scale="scale"
           :direction="prism.direction.value"
           :callout="prism.callout.value"
-          :brand="{ custom: view.isCustom, title: view.brand || '', logoMode: view.logoMode, logoUrl: view.logoUrl }"
+          :return-info="returnInfo"
+          :brand="{ custom: view.isCustom, title: view.brand || '', logoMode: view.logoMode, logoUrl: view.logoUrl, accentColor: view.accentColor }"
           :get-frame="prism.getFrame"
           :subscribe-frame="prism.subscribeFrame" />
       </div>

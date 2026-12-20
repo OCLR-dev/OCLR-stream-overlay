@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ObsController } from '../server/obs/controller.js';
 import { ObsSocket } from '../server/obs/socket.js';
-import { capture, exPositions, presetScenes, slots } from '../server/obs/presets.js';
+import { capture, CAPTURE_LAYOUT_VERSION, captureTransform, exPositions, modeSlots, presetScenes, slots } from '../server/obs/presets.js';
 import { showcaseScene } from '../server/obs/showcase.js';
 import { createOverlayServer } from '../server/app.js';
 import { SessionStore } from '../server/session/store.js';
@@ -132,23 +132,23 @@ test('presets share inputs, exactly match both capture aspects, and preserve adj
   assert.equal(studio.inputs.get(browser).inputSettings.url, overlayUrl());
   assert.equal(studio.inputs.get(browser).inputSettings.width, 1920);
   assert.deepEqual(obs.snapshot().rows.map(r => r.status), slots.map(() => '已绑定'));
-  for (const [aspect, offset, height] of [['4x3', 0, 360], ['16x9', 45, 270]]) {
+  for (const [aspect, topY, botY, height] of [['4x3', 84, 448, 360], ['16x9', 140, 482, 270]]) {
     await act('setting', { field: 'source', value: aspect }); await obs.tail;
     for (const [name, lineup, xs, ys] of [
-      [regular, slots, [0,480,0,480,960,1440,960,1440], [180,180,540,540,180,180,540,540]],
-      [ex, exPositions, [0,480,240,960,1440,1200], [180,180,540,180,180,540]],
+      [regular, slots, [0,480,0,480,960,1440,960,1440], [topY,topY,botY,botY,topY,topY,botY,botY]],
+      [ex, exPositions, [240,0,480,1200,960,1440], [topY,botY,botY,topY,botY,botY]],
     ]) {
       const visible = studio.scenes.get(name).filter(i => i.sceneItemEnabled && i.inputKind === 'game_capture');
       assert.deepEqual(visible.map(i => i.sourceName), lineup.map(capture));
       for (const [i, item] of visible.entries()) assert.deepEqual(item.transform, {
-        alignment: 5, positionX: xs[i], positionY: ys[i] + offset, boundsType: 'OBS_BOUNDS_SCALE_INNER',
+        alignment: 5, positionX: xs[i], positionY: ys[i], boundsType: 'OBS_BOUNDS_SCALE_INNER',
         boundsAlignment: 0, boundsWidth: 480, boundsHeight: height });
     }
   }
   await obs.command({ action: 'lineup', position: 'A2', slot: 'A4' });
   assert.equal(current(studio, ex, 'A2').sceneItemEnabled, false);
-  assert.equal(current(studio, ex, 'A4').transform.positionX, 480);
-  assert.equal(current(studio, regular, 'A4').transform.positionY, 585);
+  assert.equal(current(studio, ex, 'A4').transform.positionX, 0);
+  assert.equal(current(studio, regular, 'A4').transform.positionY, 482);
   await obs.command({ action: 'lineup', position: 'B1', slot: 'B3' });
   assert.deepEqual(obs.snapshot().lineup, ['A1', 'A4', 'A3', 'B3', 'B2', 'B1']);
   assert.deepEqual(cuts(studio), []);
@@ -1186,4 +1186,107 @@ test('an operator-owned application audio name collision is preserved and new pr
   assert.equal(own.name, applicationAudio + ' (2)');
   assert.equal(studio.inputs.get(own.name).inputSettings.window, clientWindow(0).itemValue);
   assert.deepEqual(studio.scenes.get('休息').map(item => item.sourceName), [applicationAudio]);
+});
+
+function mergeRects(rects) {
+  const byBand = new Map();
+  for (const [x1, y1, x2, y2] of rects) {
+    const key = `${y1}:${y2}`;
+    const list = byBand.get(key) || [];
+    list.push([x1, x2]);
+    byBand.set(key, list);
+  }
+  const merged = [];
+  for (const [key, xs] of byBand.entries()) {
+    const [y1, y2] = key.split(':').map(Number);
+    xs.sort((a, b) => a[0] - b[0]);
+    for (const [x1, x2] of xs) {
+      const prev = merged.at(-1);
+      if (prev && prev[1] === y1 && prev[3] === y2 && prev[2] === x1) {
+        prev[2] = x2;
+      } else {
+        merged.push([x1, y1, x2, y2]);
+      }
+    }
+  }
+  return merged.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+}
+
+test('broadcast.css shared-output clip-path cutouts exactly match captureTransform rectangle unions for all 8 layouts', async () => {
+  const css = await readFile(new URL('../ui/broadcast.css', import.meta.url), 'utf8');
+  for (const count of [1, 2, 3, 4]) {
+    for (const source of ['4x3', '16x9']) {
+      const pattern = new RegExp(
+        `body\\.is-shared-output\\s+\\.broadcast-canvas\\[data-current-scene='playing'\\]\\.layout-${count}v${count}\\.source-${source}\\s*\\{[^}]*clip-path:\\s*path\\(evenodd,\\s*'([^']+)'\\)`,
+      );
+      const match = css.match(pattern);
+      assert.ok(match, `missing clip-path rule for ${count}v${count} ${source}`);
+      const subpaths = [...match[1].matchAll(/M(\d+) (\d+)H(\d+)V(\d+)H(\d+)Z/g)].map(m => {
+        const [, x1, y1, x2, y2, xClose] = m.map(Number);
+        assert.equal(xClose, x1, `subpath must close on x1 for ${count}v${count} ${source}`);
+        return [x1, y1, x2, y2];
+      });
+      assert.deepEqual(subpaths[0], [0, 0, 1920, 1080], `outer canvas path mismatch for ${count}v${count} ${source}`);
+      const cssCutouts = mergeRects(subpaths.slice(1));
+      const obsRects = mergeRects(modeSlots(count).map(slot => {
+        const t = captureTransform(slot, source, count);
+        return [t.positionX, t.positionY, t.positionX + t.boundsWidth, t.positionY + t.boundsHeight];
+      }));
+      assert.deepEqual(cssCutouts, obsRects, `clip-path vs captureTransform mismatch for ${count}v${count} ${source}`);
+    }
+  }
+});
+
+test('legacy obs-settings.json without appliedLayoutVersion migrates regular and ex captures once on reconnect', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'oclr-obs-layout-v2-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'obs-settings.json');
+  const studio = new Studio();
+  const store = new SessionStore();
+  t.after(() => store.close());
+
+  const first = new ObsController({ file, overlayUrl, Socket: studio.Socket, retryMs: 15, scanMs: 20000 });
+  await first.start(store);
+  await ready(first);
+  await first.command({ action: 'create' });
+  await first.tail;
+  assert.equal(first.profile.preset.appliedLayoutVersion, CAPTURE_LAYOUT_VERSION);
+  first.close();
+
+  // Simulate an older saved profile (v1 layout version missing + old y=180/540 coordinates).
+  const saved = JSON.parse(await readFile(file, 'utf8'));
+  delete saved.profiles[0].preset.appliedLayoutVersion;
+  saved.profiles[0].preset.appliedSource = '4x3';
+  saved.profiles[0].preset.appliedMode = '4v4';
+  saved.profiles[0].preset.lineupDirty = false;
+  await writeFile(file, JSON.stringify(saved, null, 2));
+  for (const sceneName of [regular, ex]) {
+    for (const item of studio.scenes.get(sceneName)) {
+      if (item.inputKind === 'game_capture') item.transform.positionY = 180;
+    }
+  }
+
+  const migrated = new ObsController({ file, overlayUrl, Socket: studio.Socket, retryMs: 15, scanMs: 20000 });
+  t.after(() => migrated.close());
+  await migrated.start(store);
+  await until(() => migrated.snapshot().phase === 'ready');
+  await migrated.tail;
+
+  // Both regular and EX scenes must now hold exact v2 coordinates.
+  assert.equal(current(studio, regular, 'A1').transform.positionY, 84);
+  assert.equal(current(studio, regular, 'A3').transform.positionY, 448);
+  assert.equal(current(studio, ex, 'A1').transform.positionX, 240);
+  assert.equal(current(studio, ex, 'A1').transform.positionY, 84);
+  assert.equal(current(studio, ex, 'A2').transform.positionX, 0);
+  assert.equal(current(studio, ex, 'A2').transform.positionY, 448);
+  const persisted = JSON.parse(await readFile(file, 'utf8'));
+  assert.equal(persisted.profiles[0].preset.appliedLayoutVersion, CAPTURE_LAYOUT_VERSION);
+
+  // Subsequent manual operator adjustments must be preserved across repeated create.
+  current(studio, ex, 'B3').transform.positionY = 226;
+  const before = writes(studio).length;
+  await migrated.command({ action: 'create' });
+  await migrated.tail;
+  assert.equal(writes(studio).length, before);
+  assert.equal(current(studio, ex, 'B3').transform.positionY, 226);
 });

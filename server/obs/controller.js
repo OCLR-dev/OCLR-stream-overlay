@@ -10,7 +10,7 @@ import { chatIdentityCode, ensureStreamChat } from './stream-chat.js';
 import { buildShowcase, installShowcaseCover, installShowcaseArtwork, setShowcaseCover, showcaseNames } from './showcase.js';
 import { normalizeShowcaseTokens, ordinaryClient, ShowcaseReplay, showcaseTokensUrl } from './showcase-replay.js';
 import { TosuClient } from '../../src/tosu.js';
-import { applyOverlayRendering, arrangeCaptures, buildPreset, exPositions, inspectWindows, measureScenes, newPreset, presetNames, presetScenes } from './presets.js';
+import { applyOverlayRendering, arrangeCaptures, buildPreset, CAPTURE_LAYOUT_VERSION, exPositions, inspectWindows, measureScenes, newPreset, presetNames, presetScenes } from './presets.js';
 import { ensureTournamentAudio } from './audio.js';
 
 const defaults = () => ({ enabled: false, port: 4455, password: '', profiles: [] });
@@ -540,10 +540,11 @@ export class ObsController {
     const source = this.source;
     const mode = this.mode ?? '4v4';
     const modeChanged = (preset.appliedMode ?? '4v4') !== mode;
-    if (preset.appliedSource === source && !modeChanged && !preset.lineupDirty) return;
-    const targets = preset.appliedSource === source && !modeChanged ? ['ex'] : ['regular', 'ex'];
+    const layoutChanged = (preset.appliedLayoutVersion ?? 1) !== CAPTURE_LAYOUT_VERSION;
+    if (preset.appliedSource === source && !modeChanged && !layoutChanged && !preset.lineupDirty) return;
+    const targets = preset.appliedSource === source && !modeChanged && !layoutChanged ? ['ex'] : ['regular', 'ex'];
     await arrangeCaptures(call, preset, source, targets, mode);
-    await this.saveProfile({ ...profile, preset: { ...preset, appliedSource: source, appliedMode: mode, lineupDirty: false } });
+    await this.saveProfile({ ...profile, preset: { ...preset, appliedSource: source, appliedMode: mode, appliedLayoutVersion: CAPTURE_LAYOUT_VERSION, lineupDirty: false } });
   }
 
   async syncOverlayRendering() {

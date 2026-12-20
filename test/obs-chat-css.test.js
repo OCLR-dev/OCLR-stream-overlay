@@ -26,14 +26,19 @@ test('OBS reconnect migrates original chat CSS once and preserves custom CSS and
   await obs.command({ action: 'stream-chat', code: 'TESTONLY000001' });
   const input = studio.inputs.get(source);
   const css = input.inputSettings.css;
-  // New rows fade in; blivechat's own translateY carries the older rows up.
+  // New rows fade in; neutral ice-blue author color overrides legacy purple.
   assert.match(css, /@keyframes stream-chat-line-in/);
   assert.match(css, /yt-live-chat-text-message-renderer, yt-live-chat-paid-message-renderer, yt-live-chat-membership-item-renderer \{ animation: stream-chat-line-in/);
-  const legacyAnimatedCss = css.replaceAll('stream-chat-line-in', 'oclr-chat-line-in');
-  const baseCss = css.slice(0, css.indexOf('\nyt-live-chat-text-message-renderer, yt-live-chat-paid-message-renderer'));
-  assert.ok(baseCss.length > 0 && baseCss !== css);
-  const legacyCss = css.slice(0, css.indexOf('\nyt-live-chat-renderer { --scrollbar-width:'));
-  assert.ok(legacyCss.length > 0 && legacyCss !== css);
+  assert.match(css, /#author-name \{ color: #93c5fd !important; \}/);
+
+  const prevAnimatedCss = css.slice(0, css.indexOf('\n#author-name { color: #93c5fd !important; }'));
+  assert.ok(prevAnimatedCss.length > 0 && prevAnimatedCss !== css);
+  const legacyAnimatedCss = prevAnimatedCss.replaceAll('stream-chat-line-in', 'oclr-chat-line-in');
+  const baseCss = prevAnimatedCss.slice(0, prevAnimatedCss.indexOf('\nyt-live-chat-text-message-renderer, yt-live-chat-paid-message-renderer'));
+  assert.ok(baseCss.length > 0 && baseCss !== prevAnimatedCss);
+  const legacyCss = prevAnimatedCss.slice(0, prevAnimatedCss.indexOf('\nyt-live-chat-renderer { --scrollbar-width:'));
+  assert.ok(legacyCss.length > 0 && legacyCss !== prevAnimatedCss);
+
   input.inputSettings.css = legacyCss;
   const items = [...studio.scenes.values()].flat().filter(item => item.sourceName === source);
   for (const item of items) { item.sceneItemLocked = false; item.transform.positionX += 7; }
@@ -47,22 +52,33 @@ test('OBS reconnect migrates original chat CSS once and preserves custom CSS and
   assert.deepEqual(Object.keys(writes()[0].inputSettings), ['css']);
   await reconnect();
   assert.equal(writes().length, 1);
-  input.inputSettings.css = css.slice(0, css.indexOf('\nyt-live-chat-text-message-renderer { background:'));
+
+  input.inputSettings.css = prevAnimatedCss.slice(0, prevAnimatedCss.indexOf('\nyt-live-chat-text-message-renderer { background:'));
   await reconnect();
   assert.equal(input.inputSettings.css, css);
   assert.equal(writes().length, 2);
+
   // Existing installs still carry the preset from before the entry animation.
   input.inputSettings.css = baseCss;
   await reconnect();
   assert.equal(input.inputSettings.css, css);
   assert.equal(writes().length, 3);
+
   // Existing installs with the legacy OCLR animation name migrate cleanly once.
   input.inputSettings.css = legacyAnimatedCss;
   await reconnect();
   assert.equal(input.inputSettings.css, css);
   assert.equal(writes().length, 4);
+
+  // Existing installs with the previous neutral-named animated preset upgrade cleanly to #93c5fd.
+  input.inputSettings.css = prevAnimatedCss;
+  await reconnect();
+  assert.equal(input.inputSettings.css, css);
+  assert.equal(writes().length, 5);
+
+  // Operator custom CSS is never overwritten.
   input.inputSettings.css = 'body { color: pink; }';
   await reconnect();
   assert.equal(input.inputSettings.css, 'body { color: pink; }');
-  assert.equal(writes().length, 4);
+  assert.equal(writes().length, 5);
 });

@@ -1,5 +1,9 @@
 # Third-party notices
 
+## Broadcast fonts
+
+The broadcast UI bundles **Barlow** (Copyright 2017 The Barlow Project Authors) and **IBM Plex Mono** (Copyright © 2017 IBM Corp.) under the SIL Open Font License 1.1. See `licenses/Barlow-OFL.txt` and `licenses/IBMPlexMono-OFL.txt`.
+
 ## Tourney skin
 
 The bundled `User.osk` contains **User - Clear Skin Ultra + Darker**. Its original `skin.ini` credits **Fatal3ty / niles (mixed skin)** and is included in the archive.

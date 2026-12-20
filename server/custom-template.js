@@ -9,7 +9,7 @@ export function sessionFromTemplate(template) {
   let s = newCustomSession();
   const apply = (type, payload) => { s = transition(s, { id: randomUUID(), version: s.version, type, payload }); };
   for (const field of ['title', 'stageName', 'bestOf']) apply('setting', { field, value: template[field] });
-  for (const field of ['mode', 'source', 'exEnabled', 'fmEzMultiplier', 'banCount', 'allowSameModBan', 'logoMode']) {
+  for (const field of ['mode', 'source', 'exEnabled', 'fmEzMultiplier', 'banCount', 'allowSameModBan', 'logoMode', 'accentColor', 'showStreamChat']) {
     if (template[field] !== undefined) apply('setting', { field, value: template[field] });
   }
   for (const team of ['a', 'b']) {

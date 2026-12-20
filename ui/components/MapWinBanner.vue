@@ -56,11 +56,18 @@ onUnmounted(() => clearTimeout(hideTimer));
 <template>
   <div v-if="banner" class="map-win-layer" aria-hidden="true">
     <div :key="banner.sequence" class="map-win-banner" :data-team="banner.team" data-map-win-banner>
-      <div class="map-win-copy">
-        <strong class="map-win-name">{{ banner.name }}</strong>
-        <span class="map-win-suffix">赢得本图</span>
+      <span class="map-win-blade" aria-hidden="true"></span>
+      <div class="map-win-plate">
+        <span class="map-win-sheen" aria-hidden="true"></span>
+        <div class="map-win-inner">
+          <TeamFlag class="map-win-flag" :name="banner.name" decorative />
+          <div class="map-win-copy">
+            <span class="map-win-kicker">{{ banner.team === 'a' ? 'RED SIDE' : 'BLUE SIDE' }} · MAP VICTORY · 单图胜利</span>
+            <strong class="map-win-name">{{ banner.name }}</strong>
+          </div>
+          <span class="map-win-point">+1 PT</span>
+        </div>
       </div>
-      <TeamFlag class="map-win-flag" :name="banner.name" decorative />
     </div>
   </div>
 </template>

@@ -87,6 +87,8 @@ export class ShowcaseStore {
       title: match.title || '',
       logoMode: match.logoMode || (match.logoUpdatedAt ? 'image' : 'text'),
       logoUrl: match.logoUpdatedAt ? `/api/custom-logo?v=${encodeURIComponent(match.logoUpdatedAt)}` : null,
+      accentColor: match.accentColor || '#d9483b',
+      showStreamChat: match.showStreamChat === true,
     } : null;
     const snapshot = {
       poolToken: this.currentPoolToken(), pool,

@@ -134,6 +134,8 @@ export interface Session {
     allowSameModBan?: boolean;
     logoMode?: 'text' | 'image' | 'hidden';
     logoUpdatedAt?: string | null;
+    accentColor?: string;
+    showStreamChat?: boolean;
     stage: MatchStage;
     mode: MatchMode;
     source: '4x3' | '16x9';

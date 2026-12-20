@@ -125,9 +125,10 @@ onUnmounted(() => {
 .control-select-trigger { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; text-align: left; }
 .control-select-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .control-select-arrow { flex: 0 0 7px; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
-.control-select-menu { position: fixed; z-index: 10000; overflow: auto; padding: 4px; border: 1px solid #b68afa; border-radius: 6px; background: #251739; color: #f3eeff; box-shadow: 0 8px 28px #09041199; font: 15px/1.5 var(--sans, system-ui); box-sizing: border-box; }
-.control-select-menu button { display: flex; align-items: start; gap: 8px; width: 100%; min-height: 44px; padding: 9px 10px; border: 0; border-radius: 3px; text-align: left; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.control-select-menu { position: fixed; z-index: 10000; overflow: auto; padding: 4px; border: 1px solid var(--accent, var(--line-strong, #434a59)); border-radius: 6px; background: var(--surface-2, #1f232b); color: var(--ink, #f2efe9); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.58); font: 15px/1.5 var(--sans, system-ui); box-sizing: border-box; }
+.control-select-menu button { display: flex; align-items: start; gap: 8px; width: 100%; min-height: 44px; padding: 9px 10px; border: 0; border-radius: 4px; text-align: left; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .control-select-menu button > span { width: 18px; flex: 0 0 18px; }
-.control-select-menu button.is-active { background: #583480; }.control-select-menu button[aria-selected='true'] { font-weight: 650; }
+.control-select-menu button.is-active { background: var(--accent-bg, #d9483b); color: var(--accent-ink, #ffffff); }
+.control-select-menu button[aria-selected='true'] { font-weight: 650; }
 .control-select-menu button:disabled { opacity: .45; cursor: default; }
 </style>

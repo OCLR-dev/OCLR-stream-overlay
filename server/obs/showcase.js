@@ -220,7 +220,12 @@ export const showcaseArtwork = 'Overlay · Showcase 过场美术';
 const artworkTransform = { alignment: 5, positionX: 0, positionY: 0, scaleX: 1, scaleY: 1,
   rotation: 0, boundsType: 'OBS_BOUNDS_NONE', cropTop: 0, cropRight: 0, cropBottom: 0, cropLeft: 0 };
 const coverKinds = ['color_source_v3', 'color_source_v2', 'color_source'];
-const coverSettings = { width: 1600, height: 800, color: 0xff281633 };
+const coverSettings = { width: 1600, height: 800, color: 0xffecf1f3 };
+const legacyCoverColors = new Set([0xff281633]);
+const matchesCoverSettings = (settings, { allowLegacy = false } = {}) =>
+  settings?.width === coverSettings.width &&
+  settings?.height === coverSettings.height &&
+  (settings?.color === coverSettings.color || (allowLegacy && legacyCoverColors.has(settings?.color)));
 const coverTransform = { alignment: 5, positionX: 160, positionY: 100, scaleX: 1, scaleY: 1,
   rotation: 0, boundsType: 'OBS_BOUNDS_NONE', cropTop: 0, cropRight: 0, cropBottom: 0, cropLeft: 0 };
 const coverError = () => new ObsError('Showcase 遮挡未确认，请在 OBS 核对过场来源与层级，或重新设置。');
@@ -251,7 +256,7 @@ export async function installShowcaseCover(call, showcase, save) {
   if (!input && previous?.inputUuid && inputs.some(i => i.inputUuid === previous.inputUuid)) throw coverError();
   if (input && !previous.inputUuid) {
     const { inputSettings } = await call('GetInputSettings', { inputName: names.cover });
-    if (!Object.entries(coverSettings).every(([key, value]) => inputSettings[key] === value)) throw coverError();
+    if (!matchesCoverSettings(inputSettings, { allowLegacy: true })) throw coverError();
   }
   const { inputKinds } = await call('GetInputKindList');
   const kind = coverKinds.find(value => inputKinds.includes(value));
@@ -332,8 +337,11 @@ export async function setShowcaseCover(call, showcase, enabled, current) {
       call('GetInputSettings', { inputName: names.cover }),
       call('GetSceneItemTransform', item),
     ]);
-    if (!Object.entries(coverSettings).every(([key, value]) => inputSettings[key] === value) ||
+    if (!matchesCoverSettings(inputSettings, { allowLegacy: true }) ||
         !Object.entries(coverTransform).every(([key, value]) => sceneItemTransform[key] === value)) throw coverError();
+    if (inputSettings.color !== coverSettings.color) {
+      await call('SetInputSettings', { inputName: names.cover, inputSettings: { color: coverSettings.color }, overlay: true });
+    }
   }
   if (!current()) return null;
   const art = showcase.transition.artwork;

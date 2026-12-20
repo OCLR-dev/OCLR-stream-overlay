@@ -21,6 +21,8 @@ export interface ShowcaseBrand {
   title: string;
   logoMode: 'text' | 'image' | 'hidden';
   logoUrl: string | null;
+  accentColor?: string;
+  showStreamChat?: boolean;
 }
 
 export interface ShowcaseSnapshot {

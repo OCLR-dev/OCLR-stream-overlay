@@ -8,6 +8,7 @@ import * as mapMetadata from '../ui/mapMetadata.ts';
 import * as mapParameters from '../ui/mapParameters.ts';
 import * as mapStats from '../ui/mapStats.ts';
 import * as modColors from '../ui/modColors.ts';
+import * as poolDisplay from '../ui/poolDisplay.ts';
 import * as prismTransition from '../ui/prismTransition.ts';
 import { usePrismSceneTransition } from '../ui/usePrismTransition.ts';
 
@@ -50,6 +51,7 @@ function compileComponent(relativePath: string, id: string, deps: Record<string,
     .replace(/import\s*\{([^}]+)\}\s*from\s*["']\.\.\/mapParameters["'];?/g, (_, names) => `const {${names.replace(/\bas\b/g, ':')}} = mapParameters;`)
     .replace(/import\s*\{([^}]+)\}\s*from\s*["']\.\.\/mapStats["'];?/g, (_, names) => `const {${names.replace(/\bas\b/g, ':')}} = mapStats;`)
     .replace(/import\s*\{([^}]+)\}\s*from\s*["']\.\.\/modColors["'];?/g, (_, names) => `const {${names.replace(/\bas\b/g, ':')}} = modColors;`)
+    .replace(/import\s*\{([^}]+)\}\s*from\s*["']\.\.\/poolDisplay["'];?/g, (_, names) => `const {${names.replace(/\bas\b/g, ':')}} = poolDisplay;`)
     .replace(/import\s*\{([^}]+)\}\s*from\s*["']\.\.\/motion["'];?/g, (_, names) => `const {${names.replace(/\bas\b/g, ':')}} = motion;`)
     .replace(/import\s*\{([^}]+)\}\s*from\s*["']\.\.\/prismTransition["'];?/g, (_, names) => `const {${names.replace(/\bas\b/g, ':')}} = prismTransition;`)
     .replace(/import\s*\{([^}]+)\}\s*from\s*["']\.\.\/useOverlay["'];?/g, (_, names) => `const {${names.replace(/\bas\b/g, ':')}} = useOverlayMod;`)
@@ -62,13 +64,13 @@ function compileComponent(relativePath: string, id: string, deps: Record<string,
 const overlayKey = Symbol('map-metadata-component-test');
 const StubArtwork = Vue.defineComponent({ name: 'MapArtwork', render: () => null });
 const MapColumnsComponent = compileComponent('../ui/components/MapColumns.vue', 'map-columns-test', {
-  Vue, mapMetadata, mapParameters, mapStats, modColors, prismTransition,
+  Vue, mapMetadata, mapParameters, mapStats, modColors, poolDisplay, prismTransition,
   motion: { vEmphasize: {} },
   useOverlayMod: { useOverlay: () => Vue.inject(overlayKey) },
   MapArtwork: StubArtwork,
 });
 const MapInfoCardComponent = compileComponent('../ui/components/MapInfoCard.vue', 'map-info-card-test', {
-  Vue, mapMetadata, mapParameters, mapStats, modColors,
+  Vue, mapMetadata, mapParameters, mapStats, modColors, poolDisplay,
   MapArtwork: StubArtwork,
 });
 
@@ -152,4 +154,38 @@ test('late old reads cannot overwrite a new digest and a partial result can reco
   t.after(mapMetadata.syncPoolMetadata({ '123:NM': b }));
   await flushAsync();
   assert.equal(mapMetadata.poolMetadata(entry)?.calculation?.stars, 6);
+});
+
+test('MapInfoCard hides TB decider pick badge and top bar during warmup, and shows them in live TB', async t => {
+  const tbEntry = { id: 'tb', beatmapId: 999, mod: 'TB', label: 'TB1', title: 'Decider Song', artist: 'Artist', difficulty: 'TB' };
+  const source = Vue.ref({
+    shared: true,
+    warmup: true,
+    currentMap: tbEntry,
+    pool: [tbEntry],
+    mod: 'TB',
+    parameterMode: 'official' as const,
+    mapParameters: null,
+    pickTeam: null,
+    pickTeamName: null,
+  });
+  const root = hostNode('root');
+  const app = hostRenderer.createApp({
+    setup() {
+      return () => Vue.h(MapInfoCardComponent, { source: source.value });
+    },
+  });
+  app.mount(root);
+  t.after(() => app.unmount());
+
+  const card = () => root.children[0] as any;
+  assert.equal(card().props['data-has-pick'], '0');
+  assert.equal(card().props['data-tb-decider'], '0');
+  assert.doesNotMatch(textOf(root), /DECIDER/);
+
+  source.value = { ...source.value, warmup: false };
+  await Vue.nextTick();
+  assert.equal(card().props['data-has-pick'], '1');
+  assert.equal(card().props['data-tb-decider'], '1');
+  assert.match(textOf(root), /DECIDER/);
 });

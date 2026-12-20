@@ -10,6 +10,7 @@ import type { MapInfoSource } from '../mapInfo';
 import ShowcaseCanvas from './ShowcaseCanvas.vue';
 import ShowcaseWebsite from './ShowcaseWebsite.vue';
 import ObsSettings from './ObsSettings.vue';
+import { applyConsoleAccent, clearConsoleAccent } from '../consoleAccent';
 import '../control.css';
 
 const props = defineProps<{
@@ -411,12 +412,17 @@ watch(() => props.connection, value => {
 
 onMounted(() => {
   document.body.classList.add('is-control', 'is-showcase-console');
+  applyConsoleAccent(props.snapshot?.brand?.accentColor);
+});
+watch(() => props.snapshot?.brand?.accentColor, value => {
+  if (document.body.classList.contains('is-showcase-console')) applyConsoleAccent(value);
 });
 onUnmounted(() => {
   clearTimeout(pending);
   clearTimeout(pendingStage);
   clearTimeout(toastTimer);
   document.body.classList.remove('is-control', 'is-showcase-console');
+  clearConsoleAccent();
 });
 </script>
 

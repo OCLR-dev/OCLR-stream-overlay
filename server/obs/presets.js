@@ -1,5 +1,6 @@
 import { ObsError } from './socket.js';
 
+export const CAPTURE_LAYOUT_VERSION = 2;
 export const presetScenes = { regular: 'Overlay · 常规', ex: 'Overlay · EX 3v3' };
 export const legacyPresetScenes = { regular: 'OCLR · 常规 4v4', ex: 'OCLR · EX 3v3' };
 export const slots = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4'];
@@ -49,19 +50,60 @@ export function modeSlots(count = 4) {
 }
 
 export function captureTransform(position, source, countOrEx = 4) {
-  const count = typeof countOrEx === 'number' ? countOrEx : (countOrEx ? 3 : 4);
+  const count = typeof countOrEx === 'number'
+    ? Math.max(1, Math.min(4, countOrEx))
+    : (countOrEx ? 3 : 4);
+  const isB = position[0] === 'B';
   const n = Number(position[1]) - 1;
-  const sideX = position[0] === 'B' ? 960 : 0;
-  const xOffset = (count === 1 && n === 0) || (count === 3 && n === 2) ? 240 : (n % 2) * 480;
-  const baseY = count <= 2 ? 360 : (n < 2 ? 180 : 540);
+  const is16 = source === '16x9';
+  let positionX;
+  let positionY;
+  let boundsWidth;
+  let boundsHeight;
+
+  if (count === 1) {
+    boundsWidth = 960;
+    boundsHeight = is16 ? 540 : 720;
+    positionX = isB ? 960 : 0;
+    positionY = is16 ? 176 : 86;
+  } else if (count === 2) {
+    if (is16) {
+      boundsWidth = 608;
+      boundsHeight = 342;
+      positionX = isB ? 980 : 332;
+      positionY = n === 0 ? 98 : 452;
+    } else {
+      boundsWidth = 480;
+      boundsHeight = 360;
+      positionX = (isB ? 960 : 0) + (n % 2) * 480;
+      positionY = 266;
+    }
+  } else if (count === 3) {
+    // Upright triangle (正三角): top 1 centered + bottom 2, zero shrink (480×360 in 4:3)
+    boundsWidth = 480;
+    boundsHeight = is16 ? 270 : 360;
+    if (n === 0) {
+      positionX = isB ? 1200 : 240;
+      positionY = is16 ? 140 : 84;
+    } else {
+      positionX = (isB ? 960 : 0) + (n === 2 ? 480 : 0);
+      positionY = is16 ? 482 : 448;
+    }
+  } else {
+    boundsWidth = 480;
+    boundsHeight = is16 ? 270 : 360;
+    positionX = (isB ? 960 : 0) + (n % 2) * 480;
+    positionY = n < 2 ? (is16 ? 140 : 84) : (is16 ? 482 : 448);
+  }
+
   return {
     alignment: 5,
-    positionX: sideX + xOffset,
-    positionY: baseY + (source === '16x9' ? 45 : 0),
+    positionX,
+    positionY,
     boundsType: 'OBS_BOUNDS_SCALE_INNER',
     boundsAlignment: 0,
-    boundsWidth: 480,
-    boundsHeight: source === '16x9' ? 270 : 360,
+    boundsWidth,
+    boundsHeight,
   };
 }
 
@@ -200,9 +242,10 @@ export async function buildPreset(call, preset, overlayUrl, source, checkpoint, 
   const pendingLocks = { ...preset.pendingLocks };
   const appliedSource = pending.length === layouts.length ? source : preset.appliedSource;
   const appliedMode = pending.length === layouts.length ? mode : preset.appliedMode;
+  const appliedLayoutVersion = pending.length === layouts.length ? CAPTURE_LAYOUT_VERSION : preset.appliedLayoutVersion;
   const saveProgress = () => checkpoint({
     ...preset, ready: false, pendingLayouts: [...remaining], pendingLocks: { ...pendingLocks },
-    appliedSource, appliedMode, sceneIds: { ...sceneIds }, inputIds: { ...inputIds },
+    appliedSource, appliedMode, appliedLayoutVersion, sceneIds: { ...sceneIds }, inputIds: { ...inputIds },
   });
   await saveProgress();
   for (const layout of pending) {
@@ -247,7 +290,7 @@ export async function buildPreset(call, preset, overlayUrl, source, checkpoint, 
     remaining.delete(layout);
     if (remaining.size) await saveProgress();
   }
-  return { ...preset, sceneIds, inputIds, ready: true, pendingLayouts: [], pendingLocks: {}, appliedSource, appliedMode,
+  return { ...preset, sceneIds, inputIds, ready: true, pendingLayouts: [], pendingLocks: {}, appliedSource, appliedMode, appliedLayoutVersion,
     lineupDirty: pending.includes('ex') ? false : preset.lineupDirty };
 }
 

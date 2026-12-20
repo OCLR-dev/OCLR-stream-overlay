@@ -9,6 +9,7 @@ import { poolMetadata } from './mapMetadata.ts';
 import { mapParameterDisplay, type ParameterMode, type TestMapMetadata } from './mapParameters.ts';
 import type { MapInfoSource } from './mapInfo.ts';
 import { starRatingDisplay } from './mapStats.ts';
+import { displaySlotLabel } from './poolDisplay.ts';
 
 export interface PrismCalloutSource {
   shared: boolean;
@@ -29,6 +30,7 @@ export interface PrismCalloutSource {
     artist?: string | null;
     difficulty?: string | null;
   } | null;
+  pool?: ReadonlyArray<{ mod?: string | null }>;
   mapParameters: MapInfoSource['mapParameters'];
   parameterMode: ParameterMode;
 }
@@ -40,6 +42,7 @@ const EMPTY_CALLOUT: PrismMapCallout = {
   kicker: '',
   title: '',
   subtitle: '',
+  stats: [],
   accentTone: 'neutral',
 };
 
@@ -65,6 +68,7 @@ export function buildPrismCallout(source: PrismCalloutSource, metadata: TestMapM
       kicker: isTb ? 'TIEBREAKER · 决胜图' : source.ex ? source.exLabel : 'UP NEXT',
       title: '谱面标题占位',
       subtitle: '难度',
+      stats: [],
       accentTone: isTb ? 'tb' : exTone || 'neutral',
     };
   }
@@ -81,6 +85,14 @@ export function buildPrismCallout(source: PrismCalloutSource, metadata: TestMapM
   const parameters = mapParameterDisplay(map.beatmapId ?? null, source.parameterMode, source.mapParameters, metadata, mod);
   const star = starRatingDisplay(parameters.stars);
   const bpmRow = parameters.rows.find(row => row.label === 'BPM');
+  const stats: string[] = [];
+  if (star.value && star.value !== '—') stats.push(`★ ${star.value}`);
+  for (const key of ['CS', 'AR', 'OD', 'BPM', 'TIME'] as const) {
+    const row = parameters.rows.find(item => item.label === key);
+    if (row?.value && row.value !== '—') {
+      stats.push(key === 'TIME' ? row.value : `${key} ${row.value}`);
+    }
+  }
 
   const parts: string[] = [];
   if (difficulty) parts.push(`[${difficulty}]`);
@@ -101,11 +113,12 @@ export function buildPrismCallout(source: PrismCalloutSource, metadata: TestMapM
 
   return {
     hasMap: true,
-    slot: map.label || mod || 'MAP',
+    slot: displaySlotLabel(map, source.pool) || mod || 'MAP',
     mod,
     kicker,
     title,
     subtitle: parts.join(' · '),
+    stats,
     accentTone,
   };
 }
