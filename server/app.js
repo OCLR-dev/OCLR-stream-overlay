@@ -109,7 +109,7 @@ export async function readBoundedJson(response) {
 
 export function createOverlayServer(config, fetchImpl = fetch, uiRoot = UI_ROOT, session = null) {
   const showcase = new ShowcaseStore(config.session || session, { obs: () => config.obs, websiteEnabled: !config.customMatch });
-  const beatmaps = new PoolPreparation();
+  const beatmaps = new PoolPreparation({ fetchImpl });
   if (config.session || session) beatmaps.attach(config.session || session);
   const artwork = createArtworkHandler(config, fetchImpl, config.session || session, showcase, beatmaps);
   const playerArt = createPlayerArtHandler(fetchImpl);

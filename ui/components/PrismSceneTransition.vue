@@ -27,12 +27,10 @@ export interface PrismBrand {
 
 export interface PrismReturnInfo {
   stageLine: string;
-  targetLine: string;
   names: { a: string; b: string };
   series: { a: number | null; b: number | null };
   warmup: boolean;
   nextPhase: string;
-  poolMeta: string;
   nextTeam: 'a' | 'b' | null;
 }
 
@@ -59,7 +57,7 @@ const slotEyebrow = computed(() => {
 
 const teamInitial = (name: string | undefined) => {
   const clean = (name || '').trim();
-  return [...clean][0]?.toUpperCase() || '?';
+  return Array.from(clean).slice(0, 2).join('').toLocaleUpperCase() || '?';
 };
 
 const isBlackInk = (color: string | null | undefined) => {
@@ -242,9 +240,9 @@ onUnmounted(() => {
           </svg>
         </div>
 
-        <div class="p-tr-return-card">
+        <div class="p-tr-return-card" :data-has-foot="returnInfo?.nextPhase ? '1' : '0'">
           <div class="p-tr-ret-top">
-            <span>RETURNING TO MAPPOOL // <b>{{ returnInfo?.stageLine || 'MAPPOOL' }}</b></span>
+            <span class="p-tr-ret-stage">{{ returnInfo?.stageLine || 'MAPPOOL' }}</span>
             <span class="p-tr-ret-brand">
               <template v-if="brand?.custom">
                 <img v-if="brand.logoMode === 'image' && brand.logoUrl" class="p-tr-ret-logo" :src="brand.logoUrl" alt="" decoding="async" />
@@ -258,34 +256,28 @@ onUnmounted(() => {
             <div class="p-tr-ret-team p-tr-ret-team--a">
               <div class="p-tr-ret-id">
                 <div class="p-tr-ret-flag">{{ teamInitial(returnInfo?.names.a) }}</div>
-                <div class="p-tr-ret-copy">
-                  <div class="p-tr-ret-name">{{ returnInfo?.names.a || 'RED TEAM' }}</div>
-                  <div class="p-tr-ret-sub">RED TEAM · {{ returnInfo?.targetLine || 'SERIES' }}</div>
-                </div>
+                <div class="p-tr-ret-name">{{ returnInfo?.names.a || 'RED' }}</div>
               </div>
               <div class="p-tr-ret-score">{{ returnInfo?.warmup ? '—' : (returnInfo?.series.a ?? '—') }}</div>
             </div>
 
             <div class="p-tr-ret-crest">
               <div class="p-tr-ret-circle">VS</div>
-              <small>{{ returnInfo?.warmup ? 'WARM-UP' : 'SERIES' }}</small>
             </div>
 
             <div class="p-tr-ret-team p-tr-ret-team--b">
               <div class="p-tr-ret-id">
                 <div class="p-tr-ret-flag">{{ teamInitial(returnInfo?.names.b) }}</div>
-                <div class="p-tr-ret-copy">
-                  <div class="p-tr-ret-name">{{ returnInfo?.names.b || 'BLUE TEAM' }}</div>
-                  <div class="p-tr-ret-sub">BLUE TEAM · {{ returnInfo?.targetLine || 'SERIES' }}</div>
-                </div>
+                <div class="p-tr-ret-name">{{ returnInfo?.names.b || 'BLUE' }}</div>
               </div>
               <div class="p-tr-ret-score">{{ returnInfo?.warmup ? '—' : (returnInfo?.series.b ?? '—') }}</div>
             </div>
           </div>
 
-          <div class="p-tr-ret-foot">
-            <span>NEXT PHASE // <b :data-next-team="returnInfo?.nextTeam || undefined">{{ returnInfo?.nextPhase || 'MAPPOOL' }}</b></span>
-            <span>{{ returnInfo?.poolMeta || 'MAPPOOL' }}</span>
+          <div v-if="returnInfo?.nextPhase" class="p-tr-ret-foot">
+            <b :data-next-team="returnInfo.nextTeam || undefined">
+              <template v-if="returnInfo.nextTeam === 'a'">‹ </template>{{ returnInfo.nextPhase }}<template v-if="returnInfo.nextTeam === 'b'"> ›</template>
+            </b>
           </div>
         </div>
       </div>

@@ -774,21 +774,31 @@ function applyCommand(s, command) {
       const at = isoAt(s);
       s.picks[entry.id] = { team: p.team, at, source: 'manual' };
       s.activePick = { entryId: entry.id, team: p.team, at, started: false };
-      if (s.bpCursor?.current?.kind === 'pick') {
-        if (s.bpCursor.current.team === p.team) {
-          s.bpCursor.current = null;
-          delete s.bpCursor.advancedFromResultId;
-        } else if (s.bpCursor.mode === 'rule' && s.bpCursor.preset === 'single-ban-alternate') {
-          s.bpCursor.repeatTeam = opposite(p.team);
-          s.bpCursor.current = null;
-          s.bpCursor.queue = [];
-          delete s.bpCursor.advancedFromResultId;
-        } else {
-          const matchIdx = s.bpCursor.queue.findIndex(item => item.kind === 'pick' && item.team === p.team);
-          if (matchIdx >= 0) {
-            s.bpCursor.queue.splice(matchIdx, 1);
-            s.bpCursor.queue.unshift(s.bpCursor.current);
+      if (s.bpCursor) {
+        if (s.bpCursor.current?.kind === 'pick') {
+          if (s.bpCursor.current.team === p.team) {
             s.bpCursor.current = null;
+            delete s.bpCursor.advancedFromResultId;
+          } else if (s.bpCursor.mode === 'rule' && (s.bpCursor.preset === 'single-ban-alternate' || (!s.bpCursor.queue.length && s.bpCursor.repeatTeam))) {
+            s.bpCursor.repeatTeam = opposite(p.team);
+            s.bpCursor.current = null;
+            s.bpCursor.queue = [];
+            delete s.bpCursor.advancedFromResultId;
+          } else {
+            const matchIdx = s.bpCursor.queue.findIndex(item => item.kind === 'pick' && item.team === p.team);
+            if (matchIdx >= 0) {
+              s.bpCursor.queue.splice(matchIdx, 1);
+              s.bpCursor.queue.unshift(s.bpCursor.current);
+              s.bpCursor.current = null;
+              delete s.bpCursor.advancedFromResultId;
+            }
+          }
+        } else if (!s.bpCursor.current) {
+          if (s.bpCursor.queue.length > 0 && s.bpCursor.queue[0].kind === 'pick' && s.bpCursor.queue[0].team === p.team) {
+            s.bpCursor.queue.shift();
+            delete s.bpCursor.advancedFromResultId;
+          } else if (s.bpCursor.mode === 'rule' && !s.bpCursor.queue.length && s.bpCursor.repeatTeam) {
+            s.bpCursor.repeatTeam = opposite(p.team);
             delete s.bpCursor.advancedFromResultId;
           }
         }

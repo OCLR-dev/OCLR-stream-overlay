@@ -11,12 +11,16 @@ interface Emphasis {
 
 // Presentation only: never queue animations or write back to match state.
 const running = new Map<HTMLElement, Animation>();
+const cardRunning = new Map<HTMLElement, Animation>();
 let preference: MediaQueryList | undefined;
 function reducedMotion() {
   if (!preference) {
     preference = matchMedia('(prefers-reduced-motion: reduce)');
     preference.addEventListener('change', event => {
-      if (event.matches) for (const animation of running.values()) animation.cancel();
+      if (event.matches) {
+        for (const animation of running.values()) animation.cancel();
+        for (const animation of cardRunning.values()) animation.cancel();
+      }
     });
   }
   return preference.matches;
@@ -30,33 +34,70 @@ export function shouldEmphasize(next: Emphasis, previous: Emphasis) {
 function cancelEmphasis(element: HTMLElement) {
   running.get(element)?.cancel();
   running.delete(element);
+  cardRunning.get(element)?.cancel();
+  cardRunning.delete(element);
 }
 
 function emphasize(element: HTMLElement, kind?: Emphasis['kind'], value?: unknown) {
   cancelEmphasis(element);
   if (kind === 'confirm') {
     const isBan = Array.isArray(value) && value[0] === 'banned';
+    const team = Array.isArray(value) ? value[1] : null;
+    const fromRight = !isBan && team === 'b';
     const frames: Keyframe[] = isBan
-      // BAN: crisp ink stamp press onto xuan paper, brief hold, soft lift-off.
+      // BAN: decisive ink stamp press onto xuan paper, clear hold, clean lift-off.
       ? [
-          { opacity: 0, transform: 'scale(1.24) rotate(-5deg)', easing: 'cubic-bezier(.16, 1, .3, 1)' },
-          { opacity: 1, transform: 'scale(0.97) rotate(-1.5deg)', offset: .11, easing: 'ease-out' },
-          { opacity: 1, transform: 'scale(1) rotate(-2deg)', offset: .17 },
-          { opacity: 1, transform: 'scale(1) rotate(-2deg)', offset: .78, easing: 'ease-in' },
+          { opacity: 0, transform: 'scale(1.42) rotate(-5.5deg)', easing: 'cubic-bezier(.14, 1, .28, 1)' },
+          { opacity: 1, transform: 'scale(0.95) rotate(-1.4deg)', offset: .1, easing: 'ease-out' },
+          { opacity: 1, transform: 'scale(1) rotate(-2deg)', offset: .15 },
+          { opacity: 1, transform: 'scale(1) rotate(-2deg)', offset: .79, easing: 'ease-in' },
           { opacity: 0, transform: 'scale(0.98) rotate(-2deg)' },
         ]
-      // PICK: ink ribbon sweeps left-to-right, holds, then pulls away to the right unveiling the locked card.
-      : [
-          { opacity: 1, clipPath: 'inset(0 100% 0 0)', easing: 'cubic-bezier(.16, 1, .3, 1)' },
-          { opacity: 1, clipPath: 'inset(0 0% 0 0)', offset: .15 },
-          { opacity: 1, clipPath: 'inset(0 0% 0 0)', offset: .76, easing: 'cubic-bezier(.4, 0, .2, 1)' },
-          { opacity: 1, clipPath: 'inset(0 0 0 100%)' },
-        ];
-    const duration = isBan ? 1550 : 1600;
+      // PICK: directional ink ribbon sweeps from the picking team's side, holds, then pulls off unveiling the focused card.
+      : fromRight
+        ? [
+            { opacity: 1, clipPath: 'inset(0 0 0 100%)', easing: 'cubic-bezier(.14, 1, .28, 1)' },
+            { opacity: 1, clipPath: 'inset(0 0 0 0%)', offset: .13 },
+            { opacity: 1, clipPath: 'inset(0 0 0 0%)', offset: .78, easing: 'cubic-bezier(.4, 0, .2, 1)' },
+            { opacity: 1, clipPath: 'inset(0 100% 0 0)' },
+          ]
+        : [
+            { opacity: 1, clipPath: 'inset(0 100% 0 0)', easing: 'cubic-bezier(.14, 1, .28, 1)' },
+            { opacity: 1, clipPath: 'inset(0 0% 0 0)', offset: .13 },
+            { opacity: 1, clipPath: 'inset(0 0% 0 0)', offset: .78, easing: 'cubic-bezier(.4, 0, .2, 1)' },
+            { opacity: 1, clipPath: 'inset(0 0 0 100%)' },
+          ];
+    const duration = isBan ? 2100 : 2200;
     const animation = element.animate(frames, { duration, easing: 'linear' });
     running.set(element, animation);
     animation.onfinish = () => { if (running.get(element) === animation) running.delete(element); };
     animation.oncancel = animation.onfinish;
+
+    const card = typeof element.closest === 'function' ? element.closest<HTMLElement>('.map-entry') : null;
+    if (card) {
+      const isTb = card.classList.contains('p-tb-card');
+      const cardFrames: Keyframe[] = isBan
+        ? [
+            { transform: 'scale(1)', easing: 'cubic-bezier(.22, 1, .36, 1)' },
+            { transform: 'scale(0.974)', offset: .26, easing: 'ease-out' },
+            { transform: 'scale(1)' },
+          ]
+        : isTb
+          ? [
+              { transform: 'scale(1)', easing: 'cubic-bezier(.18, 1, .32, 1)' },
+              { transform: 'scale(1.024)', offset: .3, easing: 'ease-out' },
+              { transform: 'scale(1.012)' },
+            ]
+          : [
+              { transform: 'scale(1)', easing: 'cubic-bezier(.18, 1, .32, 1)' },
+              { transform: 'scale(1.044)', offset: .28, easing: 'ease-out' },
+              { transform: 'scale(1.022)' },
+            ];
+      const cardAnim = card.animate(cardFrames, { duration: isBan ? 320 : 440, easing: 'linear' });
+      cardRunning.set(element, cardAnim);
+      cardAnim.onfinish = () => { if (cardRunning.get(element) === cardAnim) cardRunning.delete(element); };
+      cardAnim.oncancel = cardAnim.onfinish;
+    }
     return;
   }
   const frames: Keyframe[] = kind === 'pip'

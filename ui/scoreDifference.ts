@@ -1,6 +1,6 @@
-// Square-root display scale: 1,000,000 points fills the 620px half-track.
+// Square-root display scale: 400,000 points fills the 920px half-track.
 // A real tie stays at zero; the teams' total scores never affect length.
-const FULL_SCALE_DIFFERENCE = 1_000_000;
+const FULL_SCALE_DIFFERENCE = 400_000;
 
 export function scoreDifference(left: string, right: string) {
   const parse = (value: string) => {

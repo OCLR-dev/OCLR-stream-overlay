@@ -45,29 +45,22 @@ const mapSubtitle = computed(() => {
 });
 const isTbDecider = computed(() => mapMod.value === 'TB' && !view.value.warmup);
 const effectivePickTeam = computed(() => (view.value.warmup ? null : view.value.pickTeam || null));
-const slotEyebrow = computed(() => {
-  if (view.value.warmup) return 'WARM-UP';
-  if (isTbDecider.value) return 'DECIDER';
-  if (effectivePickTeam.value === 'a') return 'RED PICK';
-  if (effectivePickTeam.value === 'b') return 'BLUE PICK';
-  return 'SLOT';
-});
 const mapKicker = computed(() => {
-  if (view.value.warmup) return 'WARM-UP // 热身模式';
-  if (isTbDecider.value) return 'TIEBREAKER · 决胜图';
+  if (view.value.warmup) return 'WARM-UP';
+  if (isTbDecider.value) return 'FINAL DECIDER';
   if (effectivePickTeam.value === 'a') {
-    return view.value.pickTeamName ? `◀ RED PICK · ${view.value.pickTeamName}` : '◀ RED TEAM PICK · 红队选图';
+    return view.value.pickTeamName ? `◀ RED PICK · ${view.value.pickTeamName}` : '◀ RED PICK';
   }
   if (effectivePickTeam.value === 'b') {
-    return view.value.pickTeamName ? `BLUE PICK · ${view.value.pickTeamName} ▶` : 'BLUE TEAM PICK · 蓝队选图 ▶';
+    return view.value.pickTeamName ? `BLUE PICK · ${view.value.pickTeamName} ▶` : 'BLUE PICK ▶';
   }
-  return 'NOW PLAYING // CURRENT BEATMAP';
+  return 'NOW PLAYING';
 });
 const pickBadge = computed(() => {
   if (view.value.warmup) return null;
-  if (isTbDecider.value) return { kind: 'tb' as const, top: 'DECIDER', team: 'TB', sub: '决胜图' };
-  if (effectivePickTeam.value === 'a') return { kind: 'a' as const, top: 'PICK', team: 'RED', sub: '红队选图' };
-  if (effectivePickTeam.value === 'b') return { kind: 'b' as const, top: 'PICK', team: 'BLUE', sub: '蓝队选图' };
+  if (isTbDecider.value) return { kind: 'tb' as const, top: 'DECIDER', team: 'TB' };
+  if (effectivePickTeam.value === 'a') return { kind: 'a' as const, top: 'PICK', team: 'RED' };
+  if (effectivePickTeam.value === 'b') return { kind: 'b' as const, top: 'PICK', team: 'BLUE' };
   return null;
 });
 watch(() => view.value.metadataEnabled && view.value.currentMap?.beatmapId, (id, _, cleanup) => {
@@ -114,10 +107,9 @@ const telemetryRows = computed(() => {
 
 <template>
   <div class="map-row p-map-card" :data-mod="mapMod" :data-pick="effectivePickTeam || 'none'" :data-has-pick="pickBadge ? '1' : '0'" :data-tb-decider="isTbDecider ? '1' : '0'" :style="modColorStyle(mapMod)">
-    <div v-if="pickBadge" class="p-map-pick" :data-pick-kind="pickBadge.kind" :aria-label="pickBadge.sub">
+    <div v-if="pickBadge" class="p-map-pick" :data-pick-kind="pickBadge.kind" :aria-label="`${pickBadge.team} ${pickBadge.top}`">
       <span class="p-map-pick-kicker">{{ pickBadge.top }}</span>
       <strong class="p-map-pick-team">{{ pickBadge.team }}</strong>
-      <small class="p-map-pick-sub">{{ pickBadge.sub }}</small>
     </div>
     <div class="p-map-art">
       <MapArtwork :key="view.currentMap?.setId ?? metadata?.setId ?? undefined" :beatmap-id="view.currentMap?.beatmapId" :source-url="view.artworkUrl" :live="!!view.mapParameters" />
@@ -152,7 +144,6 @@ const telemetryRows = computed(() => {
     </div>
 
     <div class="map-slot p-map-slot" :style="{ '--slot-shadow': slotShadow }">
-      <span>{{ slotEyebrow }}</span>
       <b :title="mapLabel">{{ mapLabel }}</b>
     </div>
   </div>

@@ -45,7 +45,7 @@ const banTeam = computed(() => (state.banFirst === 'a' || state.banFirst === 'b'
             :data-team="team" :data-roll-state="panelState(team)">
             <div class="p-roll-panel-head">
               <div>
-                <small>{{ team === 'a' ? 'RED TEAM ROLL · !ROLL 100' : 'BLUE TEAM ROLL · !ROLL 100' }}</small>
+                <small>{{ team === 'a' ? 'RED TEAM' : 'BLUE TEAM' }}</small>
                 <h3 :title="view.names[team]">{{ view.names[team] }}</h3>
               </div>
               <span v-if="rollDiff?.winner === team" class="p-roll-win-stamp" :data-team="team">
@@ -77,23 +77,23 @@ const banTeam = computed(() => (state.banFirst === 'a' || state.banFirst === 'b'
           <template v-if="hasOrder">
             <div class="p-rd-side">
               <template v-if="pickTeam">
-                <span class="p-rd-badge" :class="`p-rd-badge--${pickTeam}`" data-first-action="pick">FIRST PICK · 优先选图</span>
+                <span class="p-rd-badge" :class="`p-rd-badge--${pickTeam}`" data-first-action="pick">FIRST PICK</span>
                 <strong class="p-rd-team" :title="view.names[pickTeam]">{{ view.names[pickTeam] }}</strong>
               </template>
-              <span v-else class="p-rd-empty">FIRST PICK · 待确认</span>
+              <span v-else class="p-rd-empty">FIRST PICK · PENDING</span>
             </div>
 
             <span class="p-rd-mid">{{ pickTeam && banTeam ? 'BP ORDER LOCKED' : 'BP ORDER' }}</span>
 
             <div class="p-rd-side p-rd-side--b">
               <template v-if="banTeam">
-                <span class="p-rd-badge" :class="`p-rd-badge--${banTeam}`" data-first-action="ban">FIRST BAN · 优先禁用</span>
+                <span class="p-rd-badge" :class="`p-rd-badge--${banTeam}`" data-first-action="ban">FIRST BAN</span>
                 <strong class="p-rd-team" :title="view.names[banTeam]">{{ view.names[banTeam] }}</strong>
               </template>
-              <span v-else class="p-rd-empty">{{ view.exhibition ? 'EXHIBITION · NO BAN' : 'FIRST BAN · 待确认' }}</span>
+              <span v-else class="p-rd-empty">{{ view.exhibition ? 'EXHIBITION · NO BAN' : 'FIRST BAN · PENDING' }}</span>
             </div>
           </template>
-          <p v-else class="roll-order-pending">先手待确认 · ORDER PENDING</p>
+          <p v-else class="roll-order-pending">ORDER PENDING</p>
         </div>
       </div>
     </div>

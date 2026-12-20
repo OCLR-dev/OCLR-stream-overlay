@@ -743,3 +743,94 @@ for (const scenario of ['normal return', 'normal correction', 'EX NM', 'EX FM'])
     assert.match(h.store.live.note, /撤回/);
   });
 }
+
+test('live-20261220 #1: non-EX started activePick recovers activeRun after >5s tourney restart and auto-awards on Ranking', async t => {
+  const h = storeHarness(t);
+  await h.cmd('apply-pool-action', { entryId: 'nm1', action: 'pick', team: 'a' });
+  await h.feed(101, 1);
+  await h.feed(101, 3, { left: 50000, right: 40000 });
+  assert.equal(h.s.activePick?.started, true);
+
+  // Simulate >5s osu!tourney restart gap (blank team frames / stale disconnect), returning mid-song at ipc=3
+  await h.store.sourceStatus('disconnected');
+  await h.feed(101, 3, { left: 800000, right: 700000 }, 15000);
+  assert.ok(h.store.automation.activeRun, 'started non-EX activePick resumes activeRun');
+  await h.feed(101, 4, { left: 2158306, right: 1853451 });
+  await h.feed(101, 4, { left: 2158306, right: 1853451 });
+  assert.deepEqual(h.s.series, { a: 1, b: 0 });
+  assert.equal(h.s.mapResults.length, 1);
+  assert.equal(h.s.mapResults[0].winner, 'a');
+
+  // Mid-join without started activePick still refuses to backfill a win
+  const mid = storeHarness(t);
+  await mid.feed(102, 3, { left: 800000, right: 700000 });
+  await mid.feed(102, 4, { left: 900000, right: 800000 });
+  await mid.feed(102, 4, { left: 900000, right: 800000 });
+  assert.deepEqual(mid.s.series, { a: 0, b: 0 });
+  assert.equal(mid.s.mapResults.length, 0);
+});
+
+test('live-20261220 #5: early player exit before Ranking still auto-awards when room total matches observed Playing departure', async t => {
+  const h = storeHarness(t);
+  await h.cmd('apply-pool-action', { entryId: 'nm1', action: 'pick', team: 'b' });
+  const fullPlayers = [
+    { side: 'left', osuId: 1, score: 317514, mods: 'DTNF' },
+    { side: 'left', osuId: 2, score: 420728, mods: 'DTNF' },
+    { side: 'left', osuId: 3, score: 530827, mods: 'DTNF' },
+    { side: 'left', osuId: 4, score: 245201, mods: 'DTNF' },
+    { side: 'right', osuId: 5, score: 717659, mods: 'DTNF' },
+    { side: 'right', osuId: 6, score: 495668, mods: 'DTNF' },
+    { side: 'right', osuId: 7, score: 349155, mods: 'DTNF' },
+    { side: 'right', osuId: 8, score: 373471, mods: 'DTNF' },
+  ];
+  await h.feed(101, 1, { left: 0, right: 0, players: fullPlayers });
+  await h.feed(101, 3, { left: 1514270, right: 1935953, players: fullPlayers });
+
+  // Player #4 exits room right before Ranking (slot cleared to osuId:0) while room total keeps 4-player sum
+  const afterExit = fullPlayers.map(p => (p.osuId === 4 ? { ...p, osuId: 0, score: 0 } : p));
+  await h.feed(101, 3, { left: 1514510, right: 1935953, players: afterExit });
+  await h.feed(101, 4, { left: 1514510, right: 1935953, players: afterExit });
+  await h.feed(101, 4, { left: 1514510, right: 1935953, players: afterExit });
+  assert.deepEqual(h.s.series, { a: 0, b: 1 });
+  assert.equal(h.s.mapResults.length, 1);
+  assert.deepEqual(h.s.mapResults[0].finalScore, { a: 1514510, b: 1935953 });
+});
+
+test('live-20261220 #7: map switch during Ranking triggers auto-BP on return, and custom rule manual Picks keep alternation synced', async t => {
+  const { newCustomSession } = await import('../server/session/model.js');
+  let s = newCustomSession();
+  s = cmd(s, 'setting', { field: 'bestOf', value: 11 });
+  s = cmd(s, 'setting', { field: 'banCount', value: 2 });
+  s = cmd(s, 'setting', { field: 'pool', value: pool });
+  s = cmd(s, 'set-bp-rule', { value: 'ban ban-first\nban other-ban\nalternate pick-first' });
+  s = cmd(s, 'set-roll', { banFirst: 'a', pickFirst: 'a' });
+  s = cmd(s, 'apply-pool-action', { entryId: 'hd1', action: 'ban', team: 'a' });
+  s = cmd(s, 'apply-pool-action', { entryId: 'hr1', action: 'ban', team: 'b' });
+  assert.deepEqual(s.bpCursor.current, { kind: 'pick', team: 'a', slot: null });
+  assert.equal(s.bpCursor.repeatTeam, 'b');
+
+  // Cross-team manual Pick (Blue instead of Red) in mode:'rule' must clear current and flip repeatTeam to Red
+  s = cmd(s, 'apply-pool-action', { entryId: 'nm1', action: 'pick', team: 'b' });
+  assert.equal(s.bpCursor.current, null);
+  assert.equal(s.bpCursor.repeatTeam, 'a');
+  s = cmd(s, 'record-map-result', { entryId: 'nm1', winner: 'b' });
+  assert.deepEqual(s.bpCursor.current, { kind: 'pick', team: 'a', slot: null });
+  assert.equal(s.bpCursor.repeatTeam, 'b');
+
+  // Map switch happening while still in Ranking (ipc=4) triggers auto-BP once room returns to ipc=1
+  const h = storeHarness(t, s);
+  await h.cmd('apply-pool-action', { entryId: 'nm2', action: 'pick', team: 'a' });
+  await h.feed(102, 1);
+  await h.feed(102, 3);
+  await h.feed(102, 4, { left: 900000, right: 800000 });
+  await h.feed(102, 4, { left: 900000, right: 800000 });
+  assert.deepEqual(h.s.series, { a: 1, b: 1 });
+  // Referee runs !mp map 104 while still in Ranking
+  await h.feed(104, 4, { left: 0, right: 0, scoreVisible: false });
+  // Room leaves Ranking -> Ready on map 104
+  await h.feed(104, 1, { left: 0, right: 0, scoreVisible: false });
+  await h.feed(104, 1, { left: 0, right: 0, scoreVisible: false });
+  assert.equal(h.s.activePick?.entryId, 'hd2');
+  assert.equal(h.s.activePick?.team, 'b');
+  assert.equal(h.s.picks.hd2?.source, 'room-map');
+});

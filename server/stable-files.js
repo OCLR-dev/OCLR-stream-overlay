@@ -30,6 +30,27 @@ export function stableFile(songs, entries, expected) {
   } };
 }
 
+// When osu!.db holds stale duplicate entries for the same BID (e.g. an older
+// deleted copy alongside the active file), drop missing files before judging ambiguity.
+export async function resolveStableFile(songs, entries, expected) {
+  const direct = stableFile(songs, entries, expected);
+  if (direct || expected || !Array.isArray(entries) || entries.length <= 1) return direct;
+  let root;
+  try { root = await realpath(songs); } catch { return null; }
+  const existing = [];
+  for (const row of entries) {
+    if (!row || !component(row.folder) || !component(row.filename) || !/\.osu$/i.test(row.filename)) continue;
+    try {
+      const path = await realpath(join(root, row.folder, row.filename));
+      const name = relative(root, path);
+      if (isAbsolute(name) || name.startsWith('..' + sep) || !/\.osu$/i.test(path)) continue;
+      const info = await stat(path);
+      if (info.isFile() && info.size <= 2 * 1024 * 1024) existing.push(row);
+    } catch { /* Missing or unreadable duplicate entry. */ }
+  }
+  return existing.length ? stableFile(songs, existing, null) : null;
+}
+
 // One outstanding batch at a time, owned by the preparation loop.
 export class StableIndex {
   async lookup({ game }, ids) {

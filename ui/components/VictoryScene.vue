@@ -138,7 +138,7 @@ const poolGroups = computed(() => {
           <section class="p-vic-squad" :data-team="view.winnerTeam" data-victory-roster
             :aria-label="`${view.winner} 获胜阵容`">
             <header class="p-rs-head">
-              <b>{{ view.isChampionship ? 'CHAMPION SQUAD // 冠军阵容' : 'WINNING SQUAD // 获胜阵容' }}</b>
+              <b>{{ view.isChampionship ? 'CHAMPION SQUAD' : 'WINNING SQUAD' }}</b>
               <span>{{ winnerRoster.length ? `${winnerRoster.length} PLAYERS` : 'ROSTER NOT LISTED' }}</span>
             </header>
             <div v-if="winnerRoster.length" class="p-vic-squad-grid"
@@ -182,7 +182,7 @@ const poolGroups = computed(() => {
                 <em v-if="item.exTeam" class="p-vl-ex" :data-team="item.exTeam">EX</em>
               </span>
               <span class="p-vl-win" :class="item.winner || 'draw'">
-                {{ item.winner === 'a' ? '红队胜' : item.winner === 'b' ? '蓝队胜' : '平局' }}
+                {{ item.winner === 'a' ? 'RED WIN' : item.winner === 'b' ? 'BLUE WIN' : 'DRAW' }}
               </span>
               <span class="p-vl-margin">{{ item.marginText || '—' }}</span>
             </div>
@@ -206,7 +206,7 @@ const poolGroups = computed(() => {
             <strong :title="view.names.a">{{ view.names.a }}</strong>
           </div>
           <div class="p-vdh-center" data-victory-scoreboard>
-            <small>{{ view.drawnExhibition ? 'EXHIBITION DRAW · 表演赛平局' : 'RESULT PENDING · 全场胜者待确认' }}</small>
+            <small>{{ view.drawnExhibition ? 'EXHIBITION DRAW' : 'RESULT PENDING' }}</small>
             <div class="p-vdh-score">
               <b>{{ view.series.a ?? '—' }}</b>
               <span>—</span>
@@ -223,7 +223,7 @@ const poolGroups = computed(() => {
         <div v-if="dualHasAnyRoster" class="p-wait-rosters" data-victory-dual-rosters>
           <section v-for="team in (['a', 'b'] as const)" :key="team" class="p-roster-sheet" :data-team="team">
             <header class="p-rs-head">
-              <b>{{ team === 'a' ? 'RED SQUAD // ROSTER' : 'BLUE SQUAD // ROSTER' }}</b>
+              <b>{{ team === 'a' ? 'RED SQUAD' : 'BLUE SQUAD' }}</b>
               <span>{{ teamRoster(team).length ? `${teamRoster(team).length} PLAYERS` : 'NO ROSTER' }}</span>
             </header>
             <div v-if="teamRoster(team).length" class="p-rs-grid" :data-cols="squadCols(teamRoster(team).length)">

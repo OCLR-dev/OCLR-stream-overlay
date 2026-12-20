@@ -131,3 +131,46 @@ test('saving local custom CA triggers NM preparation without opening an output',
   assert.equal(service.get(1, 'NM').calculation.mod, 'NM');
   assert.equal(store.live.beatmaps.ready, 1);
 });
+
+test('live-20261220 #2: stale deleted DB duplicate resolves to the surviving file, and live tosu fallback survives map switches', async t => {
+  const body1 = calculationFixture(1);
+  const body2 = calculationFixture(2);
+  const dir = await mkdtemp(join(tmpdir(), 'pool-dup-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const folders = await installPool(dir, [{ id: 1, body: body1 }]);
+  // Add a stale osu!.db entry pointing to a deleted older file for BID 1
+  const dbPath = join(folders.game, 'osu!.db');
+  const staleDb = database([
+    { id: 1, folder: 'deleted-old-copy', filename: 'old.osu', checksum: 'f'.repeat(32) },
+    { id: 1, folder: '测试 1', filename: '中文 [Hard].osu', checksum: checksum(body1) },
+  ]);
+  await writeFile(dbPath, staleDb);
+
+  const store = new SessionStore();
+  t.after(() => store.close());
+  const service = new PoolPreparation({
+    resolve: createBeatmapMetadataResolver({ calculate: async (_, mod) => attributes(mod) }),
+    fetchImpl: async () => new Response(body2),
+  });
+  t.after(() => service.close());
+  store.state.pool = [entry(1, 'DT'), entry(2, 'NM')];
+  service.attach(store);
+  service.setFolders(url, folders);
+  await service.idle;
+
+  // BID 1 resolves cleanly despite the deleted duplicate row in osu!.db
+  assert.equal(service.get(1, 'DT')?.calculation?.stars, 6);
+  // BID 2 is not yet in osu!.db -> live tosu selecting BID 2 fills metadata & setId and survives switching away
+  store.live.tosu = { status: 'live', data: { beatmap: { id: 2, setId: 2258696, checksum: checksum(body2) }, tourney: { ipcState: 1 } } };
+  store.emit();
+  await service.idle;
+  assert.equal(service.get(2, 'NM')?.calculation?.stars, 6);
+  assert.equal(service.setIdFor(2), 2258696);
+
+  // Switch to another map -> BID 2 metadata & setId remain retained
+  store.live.tosu = { status: 'live', data: { beatmap: { id: 1, setId: 100, checksum: checksum(body1) }, tourney: { ipcState: 1 } } };
+  store.emit();
+  await service.idle;
+  assert.equal(service.get(2, 'NM')?.calculation?.stars, 6);
+  assert.equal(service.setIdFor(2), 2258696);
+});

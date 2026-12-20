@@ -27,10 +27,12 @@ export function parseBeatmapMetadata(body, id, { verifiedChecksum = false, local
     return colon < 0 ? [] : [[line.slice(0, colon).trim(), line.slice(colon + 1).trim()]];
   }));
   const metadata = values('Metadata');
-  // Legacy files may omit the BID. Require a verified checksum in that case.
+  // Legacy or freshly exported files may omit BeatmapID or leave it as 0/-1.
+  // Require a verified checksum in that case.
+  const missingBeatmapId = metadata.BeatmapID === undefined || ['-1', '0', ''].includes(metadata.BeatmapID);
   if (local) {
-    if (metadata.BeatmapID !== undefined && !['-1', '0', ''].includes(metadata.BeatmapID)) return null;
-  } else if (metadata.BeatmapID === undefined ? !verifiedChecksum : Number(metadata.BeatmapID) !== id) return null;
+    if (!missingBeatmapId) return null;
+  } else if (missingBeatmapId ? !verifiedChecksum : Number(metadata.BeatmapID) !== id) return null;
   const difficulty = values('Difficulty');
   const number = value => value !== undefined && value !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null;
   const timing = (sections.TimingPoints || []).flatMap(line => {

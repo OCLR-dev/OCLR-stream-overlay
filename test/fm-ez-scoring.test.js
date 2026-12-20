@@ -309,3 +309,55 @@ test('4v4 FM with HD, HR and two NM per side follows room totals through missing
   assert.deepEqual(h.store.state.mapResults[0].finalScore, { a: expectedTotals(11).left, b: expectedTotals(11).right });
   assert.deepEqual(seriesOf(h.store.state), { a: 1, b: 0 });
 });
+
+test('live-20261220 #9: FM auto-awards when a non-EZ or single-EZ player leaves early before Ranking, while rejecting ambiguous departures', async t => {
+  // 1) Non-EZ player departs right before Ranking (matches Match 2 FM1)
+  const h1 = harness(t);
+  const full = [
+    player(1, 'left', 500000, 'HDNF'),
+    player(2, 'left', 400000, 'HRNF'),
+    player(3, 'right', 600000, 'HDHRNF'),
+    player(4, 'right', 535855, 'HDNFv2'),
+  ];
+  await h1.cmd('apply-pool-action', { entryId: entry().id, action: 'pick', team: 'b' });
+  await h1.feed(1, full);
+  await h1.feed(3, full);
+  const afterNonEzExit = [player(1, 'left', 500000, 'HDNF'), player(2, 'left', 400000, 'HRNF'), player(3, 'right', 600000, 'HDHRNF')];
+  await h1.feed(4, afterNonEzExit, 101, { totalScore: { left: 900000, right: 1135855 } });
+  await h1.feed(4, afterNonEzExit, 101, { totalScore: { left: 900000, right: 1135855 } });
+  assert.deepEqual(h1.store.state.mapResults[0]?.finalScore, { a: 900000, b: 1135855 });
+  assert.equal(h1.store.state.mapResults[0]?.winner, 'b');
+
+  // 2) Single EZ player departs right before Ranking -> exact delta receives EZ multiplier
+  const h2 = harness(t);
+  const withEz = [
+    player(1, 'left', 400000, 'HDEZNF'),
+    player(2, 'left', 400000, 'HRNF'),
+    player(3, 'right', 900000, 'HDNF'),
+  ];
+  await h2.cmd('apply-pool-action', { entryId: entry().id, action: 'pick', team: 'a' });
+  await h2.feed(1, withEz);
+  await h2.feed(3, withEz);
+  const afterEzExit = [player(2, 'left', 400000, 'HRNF'), player(3, 'right', 900000, 'HDNF')];
+  await h2.feed(4, afterEzExit, 101, { totalScore: { left: 800000, right: 900000 } });
+  await h2.feed(4, afterEzExit, 101, { totalScore: { left: 800000, right: 900000 } });
+  assert.deepEqual(h2.store.state.mapResults[0]?.finalScore, { a: 1000000, b: 900000 });
+  assert.equal(h2.store.state.mapResults[0]?.winner, 'a');
+
+  // 3) Two players depart on the same side when one had EZ -> ambiguous split, must reject
+  const h3 = harness(t);
+  const twoDepart = [
+    player(1, 'left', 300000, 'EZNF'),
+    player(2, 'left', 300000, 'NF'),
+    player(3, 'left', 300000, 'HDNF'),
+    player(4, 'right', 800000, 'HDNF'),
+  ];
+  await h3.cmd('apply-pool-action', { entryId: entry().id, action: 'pick', team: 'a' });
+  await h3.feed(1, twoDepart);
+  await h3.feed(3, twoDepart);
+  const onlyOneLeft = [player(3, 'left', 300000, 'HDNF'), player(4, 'right', 800000, 'HDNF')];
+  await h3.feed(4, onlyOneLeft, 101, { totalScore: { left: 900000, right: 800000 } });
+  await h3.feed(4, onlyOneLeft, 101, { totalScore: { left: 900000, right: 800000 } });
+  assert.equal(h3.store.state.mapResults.length, 0);
+  assert.equal(totals(h3.store.snapshot()).left, null);
+});

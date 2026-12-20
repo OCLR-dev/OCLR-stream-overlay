@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { displaySlotLabel, poolDisplay, poolWinner } from '../ui/poolDisplay.ts';
+import { displaySlotLabel, packPoolColumns, poolDisplay, poolWinner } from '../ui/poolDisplay.ts';
 import { newSession } from '../server/session/model.js';
 import type { MapResult, Session } from '../ui/session.ts';
 
@@ -79,4 +79,16 @@ test('displaySlotLabel omits trailing 1 for a single TB while preserving multi-T
   assert.equal(displaySlotLabel({ mod: 'TB', label: 'TB1' }, multiTbPool), 'TB1');
   assert.equal(displaySlotLabel({ mod: 'TB', label: 'TB2' }, multiTbPool), 'TB2');
   assert.equal(displaySlotLabel(null, singlePool), '');
+});
+
+test('packPoolColumns packs ordered Mod groups into balanced bento columns', () => {
+  const mk = (mod: string, n: number) => ({ mod, entries: Array.from({ length: n }, (_, i) => `${mod}${i + 1}`) });
+  const lr = packPoolColumns([mk('NM', 6), mk('HD', 3), mk('HR', 3), mk('DT', 4), mk('FM', 2)]);
+  assert.deepEqual(
+    lr.map(col => col.groups.map(g => `${g.mod}:${g.entries.length}`)),
+    [['NM:6'], ['HD:3', 'HR:3'], ['DT:4', 'FM:2']],
+  );
+  const mp5 = packPoolColumns([mk('NM', 5), mk('HD', 2), mk('HR', 2), mk('DT', 3), mk('FM', 2), mk('CA', 2)]);
+  assert.equal(mp5.length, 4);
+  assert.equal(Math.max(...mp5.map(col => col.count)), 5);
 });

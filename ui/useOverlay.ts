@@ -14,6 +14,7 @@ import { buildDemoRecapRounds, buildRecapRounds, isChampionshipRound } from './v
 import { currentPoolEntry } from '../src/playing-layout.js';
 import { displayRoster, observedRoomPlayers, playingRoster } from './rosterDisplay';
 import { usePrismSceneTransition } from './usePrismTransition';
+import { advanceRoomChatCursor, buildDefaultPickTimer, createRoomChatCursor, evaluateRoomTimer, parseRoomTimerCommand, pickTimerKey, type RoomTimerState } from './bpTimer';
 
 export function createOverlay(shared = false) {
   const state = reactive(parseLocation(shared ? '' : location.search, shared ? '' : location.hash));
@@ -26,14 +27,104 @@ export function createOverlay(shared = false) {
     const map = liveBeatmap(sessionClient?.snapshot.value, sessionClient?.connection.value);
     return map ? map.id : null;
   });
-  // The pause countdown is an absolute deadline from the local session service;
-  // tick locally only while it exists, so the shared output stays cheap.
+  // The pause & BP countdowns tick locally only while active, keeping idle output cheap.
   const clock = ref(Date.now());
+  const roomTimer = shallowRef<RoomTimerState | null>(null);
+  let roomTimerSource: 'room' | 'pick' | null = null;
+  let handledPickKey: string | null = null;
+  let chatCursor = createRoomChatCursor();
+  let lastSessionId: string | null = null;
   let pauseClockTimer: ReturnType<typeof setInterval> | undefined;
   if (shared) pauseClockTimer = setInterval(() => {
-    if (session.value?.scene === 'pause' && (session.value?.pauseTimer || session.value?.resumeAt)) clock.value = Date.now();
-  }, 250);
+    const hasPause = session.value?.scene === 'pause' && (session.value?.pauseTimer || session.value?.resumeAt);
+    const hasBpTimer = roomTimer.value !== null;
+    if (!hasPause && !hasBpTimer) return;
+    const now = Date.now();
+    clock.value = now;
+    if (roomTimer.value && !evaluateRoomTimer(roomTimer.value, now)) {
+      roomTimer.value = null;
+      roomTimerSource = null;
+    }
+  }, 200);
   watch(() => [session.value?.pauseTimer, session.value?.resumeAt], () => { clock.value = Date.now(); });
+  if (shared) watch(
+    [() => sessionClient?.snapshot.value, () => sessionClient?.connection.value, () => session.value?.id],
+    ([envelope, connection, sid]) => {
+      if (sid !== lastSessionId) {
+        lastSessionId = sid ?? null;
+        chatCursor = createRoomChatCursor();
+        roomTimer.value = null;
+        roomTimerSource = null;
+        handledPickKey = null;
+      }
+      if (!envelope || connection !== 'synced') {
+        chatCursor = createRoomChatCursor();
+        roomTimer.value = null;
+        roomTimerSource = null;
+        handledPickKey = null;
+        return;
+      }
+      const now = Date.now();
+      const ipc = liveRoom(envelope, connection)?.ipcState ?? null;
+      const activePick = session.value?.warmup ? null : (session.value?.activePick ?? null);
+      const pickKey = pickTimerKey(activePick);
+
+      if (ipc === 3) {
+        roomTimer.value = null;
+        roomTimerSource = null;
+        if (pickKey) handledPickKey = pickKey;
+      } else if (activePick?.started || ipc === 4) {
+        if (roomTimerSource === 'pick') {
+          roomTimer.value = null;
+          roomTimerSource = null;
+        }
+        if (pickKey && activePick?.started) handledPickKey = pickKey;
+      } else if (!pickKey) {
+        if (roomTimerSource === 'pick') {
+          roomTimer.value = null;
+          roomTimerSource = null;
+        }
+        handledPickKey = null;
+      }
+
+      const rawChat = liveRoomChat(envelope, connection);
+      const newLines = advanceRoomChatCursor(chatCursor, rawChat);
+      let roomCommandHandled = false;
+      for (const line of newLines) {
+        const cmd = parseRoomTimerCommand(line);
+        if (!cmd) continue;
+        roomCommandHandled = true;
+        if (cmd.kind === 'clear') {
+          roomTimer.value = null;
+          roomTimerSource = null;
+          if (pickKey) handledPickKey = pickKey;
+        } else if (cmd.kind === 'start' && ipc !== 3) {
+          roomTimer.value = {
+            durationSeconds: cmd.durationSeconds,
+            startedAt: now,
+            endsAt: now + cmd.durationSeconds * 1000,
+          };
+          roomTimerSource = 'room';
+          clock.value = now;
+          if (pickKey) handledPickKey = pickKey;
+        }
+      }
+
+      if (!roomCommandHandled && pickKey && pickKey !== handledPickKey && !activePick?.started && ipc !== 3 && ipc !== 4) {
+        handledPickKey = pickKey;
+        const freshRoomTimer = roomTimerSource === 'room' && roomTimer.value && (now - roomTimer.value.startedAt) <= 8000;
+        if (!freshRoomTimer) {
+          const fallback = buildDefaultPickTimer(activePick, now);
+          if (fallback) {
+            roomTimer.value = fallback;
+            roomTimerSource = 'pick';
+            clock.value = now;
+          }
+        }
+      }
+    },
+    { immediate: true },
+  );
   onUnmounted(() => clearInterval(pauseClockTimer));
   const motionScope = computed(() => shared ? `${session.value?.id}:${sessionClient?.presentationEpoch.value}:${sessionClient?.connection.value}` : 'demo');
   const motionReady = useMotionReady(motionScope);
@@ -143,7 +234,9 @@ export function createOverlay(shared = false) {
         statusLabel: entry.mod === 'TB' && !winnerTeam && status !== 'open'
           ? 'TB 决胜图'
           : winnerTeam
-            ? `${names[winnerTeam]} 胜利`
+            ? (entry.mod !== 'TB' && team
+              ? `${names[team]} Pick · ${names[winnerTeam]} 胜利`
+              : `${names[winnerTeam]} 胜利`)
             : team && status !== 'open'
               ? `${names[team]} ${status === 'banned' ? '禁用' : 'Pick'}`
               : '',
@@ -197,20 +290,17 @@ export function createOverlay(shared = false) {
             : null)
       : null;
     const returnNextPhase = (() => {
-      if (s?.warmup) return 'WARM-UP · 热身阶段';
-      if (matchPointTeam === 'tb') return 'TIEBREAKER · 决胜局';
+      if (s?.warmup) return '';
+      if (matchPointTeam === 'tb') return 'TIEBREAKER';
       if (bpCurrent) {
         const teamLabel = bpCurrent.team === 'a' ? names.a : names.b;
-        return bpCurrent.kind === 'ban' ? `${teamLabel} 禁用 (BAN)` : `${teamLabel} 选图 (PICK)`;
+        return bpCurrent.kind === 'ban' ? `BAN · ${teamLabel}` : `PICK · ${teamLabel}`;
       }
       if (matchPointTeam === 'a' || matchPointTeam === 'b') {
         return `MATCH POINT · ${names[matchPointTeam]}`;
       }
-      return 'MAPPOOL · 等待下一轮 BP';
+      return '';
     })();
-    const returnPoolMeta = pool.length
-      ? `MAPPOOL · 剩余 ${openMapsCount} 张${tbEntry ? ' · TB 就绪' : ''}`
-      : 'MAPPOOL';
     return {
       ...base,
       ex: exEnabled && base.ex,
@@ -224,7 +314,6 @@ export function createOverlay(shared = false) {
       roundNumber,
       openMapsCount,
       returnNextPhase,
-      returnPoolMeta,
       bpCurrent,
       matchPointTeam,
       fmEzMultiplier: isCustom ? (s?.match.fmEzMultiplier ?? 1) : 1,
@@ -259,6 +348,7 @@ export function createOverlay(shared = false) {
         return { mod: entry.mod, number: entry.label.match(/(\d+)$/)?.[1] || null };
       },
       scoreA, scoreB, resultA, resultB, pool, currentMap, mapParameters, liveBeatmap: liveMap,
+      bpTimer: shared ? evaluateRoomTimer(roomTimer.value, clock.value) : null,
       pauseTimer, pauseClock, pauseProgress, pauseTimerEnded: !!pauseTimer && pauseSecondsLeft === 0,
       pauseTeam,
       pauseTeamName,

@@ -53,22 +53,27 @@ test('rapid emphasis replaces the old animation; live totals/no-op values do not
   assert.equal(animations.length, 3);
   // BAN uses Paper & Ink stamp impact (scale + slight tilt) and soft fade-out.
   update({ value: ['banned', 'a'], scope, kind: 'confirm' }, { value: ['open', null], scope });
-  assert.equal(animations[3].options.duration, 1550);
+  assert.equal(animations[3].options.duration, 2100);
   assert.equal(animations[3].frames[0].opacity, 0);
-  assert.match(String(animations[3].frames[0].transform), /scale\(1\.24\)/);
-  assert.equal(animations[3].frames[3].offset, .78);
+  assert.match(String(animations[3].frames[0].transform), /scale\(1\.42\)/);
+  assert.equal(animations[3].frames[3].offset, .79);
   assert.equal(animations[3].frames[3].opacity, 1);
   assert.equal(animations[3].frames[4].opacity, 0);
   update({ value: ['banned', 'b'], scope, kind: 'confirm' }, { value: ['open', null], scope });
-  assert.equal(animations[4].options.duration, 1550);
-  assert.match(String(animations[4].frames[0].transform), /scale\(1\.24\)/);
-  // PICK uses ink ribbon sweep left-to-right, hold, then pull-away to the right.
+  assert.equal(animations[4].options.duration, 2100);
+  assert.match(String(animations[4].frames[0].transform), /scale\(1\.42\)/);
+  // PICK uses directional ink ribbon sweep (Blue right-to-left, Red left-to-right).
   update({ value: ['picked', 'b'], scope, kind: 'confirm' }, { value: ['open', null], scope });
-  assert.equal(animations[5].options.duration, 1600);
-  assert.equal(animations[5].frames[0].clipPath, 'inset(0 100% 0 0)');
-  assert.equal(animations[5].frames[1].clipPath, 'inset(0 0% 0 0)');
-  assert.equal(animations[5].frames[2].offset, .76);
-  assert.equal(animations[5].frames[3].clipPath, 'inset(0 0 0 100%)');
+  assert.equal(animations[5].options.duration, 2200);
+  assert.equal(animations[5].frames[0].clipPath, 'inset(0 0 0 100%)');
+  assert.equal(animations[5].frames[1].clipPath, 'inset(0 0 0 0%)');
+  assert.equal(animations[5].frames[2].offset, .78);
+  assert.equal(animations[5].frames[3].clipPath, 'inset(0 100% 0 0)');
+  update({ value: ['picked', 'a'], scope, kind: 'confirm' }, { value: ['open', null], scope });
+  assert.equal(animations[6].options.duration, 2200);
+  assert.equal(animations[6].frames[0].clipPath, 'inset(0 100% 0 0)');
+  assert.equal(animations[6].frames[1].clipPath, 'inset(0 0% 0 0)');
+  assert.equal(animations[6].frames[3].clipPath, 'inset(0 0 0 100%)');
 
   vEmphasize.beforeUnmount(element);
   delete globalThis.matchMedia;

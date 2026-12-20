@@ -48,11 +48,17 @@ test('missing, conflicting and unverified files stay unavailable, verified legac
   const resolve = createBeatmapMetadataResolver();
   const body = file('[Difficulty]\nCircleSize:4');
   const legacy = body.replace('BeatmapID:101', '');
+  const zeroBid = body.replace('BeatmapID:101', 'BeatmapID:0');
+  const negBid = body.replace('BeatmapID:101', 'BeatmapID:-1');
   assert.equal(parseBeatmapMetadata(legacy, 101), null);
+  assert.equal(parseBeatmapMetadata(zeroBid, 101), null);
+  assert.equal(parseBeatmapMetadata(negBid, 101), null);
   assert.equal(await resolve(101, 'NM', null), null);
   assert.equal(await resolve(101, null, { checksum: '0'.repeat(32), read: () => body }), null);
   assert.equal(await resolve(102, null, { checksum: checksum(body), read: () => body }), null);
   assert.equal((await resolve(101, null, { checksum: checksum(legacy), read: () => legacy })).stats.cs, 4);
+  assert.equal((await resolve(101, null, { checksum: checksum(zeroBid), read: () => zeroBid })).stats.cs, 4);
+  assert.equal((await resolve(101, null, { checksum: checksum(negBid), read: () => negBid })).stats.cs, 4);
 });
 
 test('content cache coalesces reads by BID, digest and mod and retries partial SR after one minute', async () => {
