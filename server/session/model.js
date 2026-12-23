@@ -141,6 +141,7 @@ export function newCustomSession(options = {}) {
     logoUpdatedAt: null,
     accentColor: '#d9483b',
     showStreamChat: false,
+    showVictoryRecap: false,
   });
   s.auto.wsUrl = '';
   return s;
@@ -1137,6 +1138,9 @@ function applyCommand(s, command) {
       } else if (field === 'showStreamChat') {
         requireValue(s.match.custom && typeof value === 'boolean', '直播间弹幕窗开关无效');
         s.match.showStreamChat = value;
+      } else if (field === 'showVictoryRecap') {
+        requireValue(s.match.custom && typeof value === 'boolean', '赛后逐图战报开关无效');
+        s.match.showVictoryRecap = value;
       } else if (field === 'source') {
         requireValue(['4x3', '16x9'].includes(value), '游戏源比例无效');
         s.match.source = value;
@@ -1157,7 +1161,7 @@ function applyCommand(s, command) {
         stageName: '阶段名称', bestOf: 'BO', title: '比赛标题', mode: '常规人数', source: '游戏源比例',
         exEnabled: 'EX 规则开关', fmEzMultiplier: 'FM EZ 倍率', banCount: '每队 Ban 数量',
         allowSameModBan: '同 Mod Ban 规则', logoMode: '赛事 Logo 显示方式', logoUpdatedAt: '赛事 Logo',
-        accentColor: '主题强调色', showStreamChat: '直播间弹幕窗显示',
+        accentColor: '主题强调色', showStreamChat: '直播间弹幕窗显示', showVictoryRecap: '赛后逐图战报显示',
         'team-name': '队名', roster: '队伍名单', pool: '本场图池',
       }[field]}，保留比赛进度与记录`;
     }
@@ -1296,6 +1300,9 @@ function applyCommand(s, command) {
         }
         if (typeof s.match.showStreamChat === 'boolean') {
           fresh.match.showStreamChat = s.match.showStreamChat;
+        }
+        if (typeof s.match.showVictoryRecap === 'boolean') {
+          fresh.match.showVictoryRecap = s.match.showVictoryRecap;
         }
       }
       if (p.keepRoomBinding) {

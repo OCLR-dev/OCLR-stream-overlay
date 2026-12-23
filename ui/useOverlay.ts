@@ -2,7 +2,7 @@ import { computed, inject, nextTick, onMounted, onUnmounted, reactive, ref, shal
 import { banLabel, changeBan, changeField, derive, mapIcons, mapLabels, mapMods, normalizeScene, parseLocation, scenes, serializeState, teamNames, urlKeys, type Field, type RosterMember, type Scene, type Team } from './model';
 import { useSession } from './session';
 import { useMotionReady } from './motion';
-import { poolDisplay, poolWinner } from './poolDisplay';
+import { displaySlotLabel, poolDisplay, poolWinner } from './poolDisplay';
 import { liveBeatmap, livePlayingMap, liveRoom, liveRoomChat, liveTeamScores, playingPickTeam, resultTeamScores, shouldShowRoomTotals } from './liveScores';
 import { retainRankingScores, type RankingScoreHold } from './rankingScoreHold';
 import { matchFormat } from './matchFormat';
@@ -272,6 +272,39 @@ export function createOverlay(shared = false) {
       ? s.match.accentColor
       : '#d9483b';
     const showStreamChat = isCustom ? s?.match.showStreamChat === true : true;
+    const showVictoryRecap = isCustom ? s?.match.showVictoryRecap === true : false;
+    const victoryBans = (team: Team): Array<{ key: string; mod: string; label: string; empty?: boolean }> => {
+      if (base.exhibition) return [];
+      const items: Array<{ key: string; mod: string; label: string; empty?: boolean }> = [];
+      if (!shared) {
+        for (let idx = 0; idx < 2; idx++) {
+          const slot = state.banSlots[team][idx as 0 | 1];
+          if (slot === 'empty') items.push({ key: `${team}-${idx}`, mod: 'EMPTY', label: 'NO BAN', empty: true });
+          else if (slot !== 'unknown') items.push({ key: `${team}-${idx}`, mod: slot, label: slot });
+        }
+        return items;
+      }
+      for (let idx = 0; idx < banCount; idx++) {
+        if (s?.emptyBans?.[team]?.[idx]) {
+          items.push({ key: `${team}-${idx}`, mod: 'EMPTY', label: 'NO BAN', empty: true });
+        } else {
+          const entry = banEntry(team, idx);
+          if (entry) {
+            items.push({
+              key: `${team}-${idx}`,
+              mod: entry.mod,
+              label: displaySlotLabel(entry, pool) || entry.mod,
+            });
+          }
+        }
+      }
+      return items;
+    };
+    const hasVictoryBpSummary = !base.exhibition && !s?.warmup && (
+      state.pickFirst === 'a' || state.pickFirst === 'b' ||
+      state.banFirst === 'a' || state.banFirst === 'b' ||
+      victoryBans('a').length > 0 || victoryBans('b').length > 0
+    );
     const recordedWinsA = s ? s.mapResults.filter(r => r.winner === 'a').length : 0;
     const recordedWinsB = s ? s.mapResults.filter(r => r.winner === 'b').length : 0;
     const roundNumber = shared
@@ -311,6 +344,9 @@ export function createOverlay(shared = false) {
       logoUrl,
       accentColor,
       showStreamChat,
+      showVictoryRecap,
+      victoryBans,
+      hasVictoryBpSummary,
       roundNumber,
       openMapsCount,
       returnNextPhase,

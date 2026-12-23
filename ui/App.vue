@@ -31,10 +31,13 @@ const canvasEl = ref<HTMLElement | null>(null);
 const chatScene = new Set(['waiting', 'roll', 'mappool', 'playing', 'victory', 'pause']);
 const chatVisible = computed(() => chatScene.has(displayedScene.value));
 const matchChatHidden = computed(() => {
+  if (displayedScene.value === 'victory') return !view.value.hasVictoryBpSummary;
   if (displayedScene.value !== 'playing') return false;
   if (!view.value.shared) return true;
   return view.value.roomIpc === 3 || view.value.roomIpc === 4 || roomTotals.value;
 });
+const victoryBpFooter = computed(() => displayedScene.value === 'victory' && view.value.hasVictoryBpSummary);
+const bottomEmpty = computed(() => displayedScene.value === 'victory' && !victoryBpFooter.value && !view.value.showStreamChat);
 const playingScoreBar = computed(() => scoreDifference(view.value.scoreA, view.value.scoreB));
 const canvasLead = computed(() => {
   if (displayedScene.value !== 'playing') return 'equal';
@@ -221,6 +224,8 @@ onUnmounted(clearPrismCanvasStyles);
           :data-championship="view.isChampionship ? '1' : '0'"
           :data-stream-chat="view.showStreamChat ? '1' : '0'"
           :data-match-chat-hidden="matchChatHidden ? '1' : '0'"
+          :data-has-bp-footer="victoryBpFooter ? '1' : '0'"
+          :data-bottom-empty="bottomEmpty ? '1' : '0'"
           :data-logo="view.logoMode"
           :aria-label="`1920×1080 ${view.brand || `OCLR ${view.season}`} ${shared ? '共享直播输出' : '直播布局示意画布'}，当前场景：${sceneLabels[displayedScene]}，常规 ${state.mode}，当前 ${view.modeLabel}`"
           :style="canvasStyle">

@@ -30,7 +30,7 @@ const centerTagLabel = computed(() => {
     return view.value.warmup ? 'WARM-UP · LIVE' : 'LIVE MATCH';
   }
   if (scene === 'mappool') return 'MAPPOOL';
-  if (scene === 'waiting') return 'PRE-MATCH WAITING';
+  if (scene === 'waiting') return 'WAITING';
   if (scene === 'roll') return 'ROLL';
   if (scene === 'pause') return 'MATCH PAUSED';
   if (view.value.drawnExhibition) return 'EXHIBITION DRAW';

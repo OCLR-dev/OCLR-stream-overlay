@@ -3,7 +3,6 @@ import { computed } from 'vue';
 import { vEmphasize } from '../motion';
 import { useOverlay } from '../useOverlay';
 import { modColorStyle } from '../modColors';
-import { customWaitingPoolRule } from '../poolDisplay';
 import RosterPlayerName from './RosterPlayerName.vue';
 import TeamFlag from './TeamFlag.vue';
 import TierBadge from './TierBadge.vue';
@@ -14,14 +13,14 @@ import {
 } from '../victoryDisplay';
 import type { RosterMember, Team } from '../model';
 
-const { state, displayedScene, view, session, motionScope } = useOverlay();
+const { state, displayedScene, view, motionScope } = useOverlay();
 
 const displayName = (player: RosterMember) =>
-  player.name?.trim() || (player.osuId != null ? String(player.osuId) : '未知');
+  player.name?.trim() || (player.osuId != null ? String(player.osuId) : '—');
 const avatarUrl = (player: RosterMember) =>
   player.osuId != null ? `https://a.ppy.sh/${player.osuId}` : 'https://a.ppy.sh/';
-const initial = (player: RosterMember) =>
-  [...displayName(player).replace(/\s+/g, '')].slice(0, 2).join('').toUpperCase() || '?';
+const initial = (text: string) =>
+  [...text.replace(/\s+/g, '')].slice(0, 2).join('').toUpperCase() || '?';
 const hideBroken = (event: Event) => {
   if (event.target instanceof HTMLImageElement) event.target.hidden = true;
 };
@@ -29,24 +28,39 @@ const hideBroken = (event: Event) => {
 const teamRoster = (team: Team) => realRosterMembers(view.value.fullRoster(team), view.value.hasRoster(team));
 const winnerRoster = computed(() => (view.value.winnerTeam ? teamRoster(view.value.winnerTeam) : []));
 const dualHasAnyRoster = computed(() => teamRoster('a').length > 0 || teamRoster('b').length > 0);
+const is1v1Winner = computed(() => state.mode === '1v1' && winnerRoster.value.length === 1);
+const winner1v1Player = computed(() => (is1v1Winner.value ? winnerRoster.value[0]! : null));
+const hasSquadPanel = computed(() => !is1v1Winner.value && winnerRoster.value.length > 0);
 
-const squadCols = (count: number) => {
-  if (count <= 4) return 1;
-  if (count <= 10) return 2;
-  return 3;
-};
-
-const winnerTeamData = computed(() => {
-  const team = view.value.winnerTeam;
-  return team && session.value ? session.value.match.teams[team] : null;
+const showRecap = computed(() => view.value.showVictoryRecap && view.value.recapRounds.length > 0);
+const dualColRecap = computed(() => view.value.recapRounds.length > 12);
+const recapSplit = computed(() => {
+  const rounds = view.value.recapRounds;
+  const mid = Math.ceil(rounds.length / 2);
+  return { left: rounds.slice(0, mid), right: rounds.slice(mid) };
 });
 
-const loserName = computed(() => {
-  if (!view.value.winnerTeam) return '';
-  return view.value.winnerTeam === 'a' ? view.value.names.b : view.value.names.a;
+const squadCols = computed(() => {
+  const maxCols = showRecap.value ? 3 : 4;
+  return Math.max(1, Math.min(winnerRoster.value.length, maxCols));
+});
+const squadCompact = computed(() => winnerRoster.value.length > (showRecap.value ? 6 : 8));
+
+const dualMaxRoster = computed(() => Math.max(teamRoster('a').length, teamRoster('b').length));
+const dualIs1v1 = computed(() => state.mode === '1v1' && dualHasAnyRoster.value && dualMaxRoster.value <= 1);
+const dualDensity = computed<'spacious' | 'double' | 'triple'>(() => {
+  if (dualMaxRoster.value <= 4) return 'spacious';
+  if (dualMaxRoster.value <= 10) return 'double';
+  return 'triple';
 });
 
-const winnerTitleSize = computed(() => winnerHeadlineTier(view.value.winner || '全场胜者待确认'));
+const loserTeam = computed<Team | null>(() => {
+  if (!view.value.winnerTeam) return null;
+  return view.value.winnerTeam === 'a' ? 'b' : 'a';
+});
+const loserName = computed(() => (loserTeam.value ? view.value.names[loserTeam.value] : ''));
+const winnerTitleSize = computed(() => winnerHeadlineTier(view.value.winner || ''));
+const teamNameTier = (name: string) => winnerHeadlineTier(name || '');
 
 const recapTooltip = (item: VictoryRecapItem) => {
   const pickText = item.mod === 'TB' ? '决胜图 TB' : item.pickedBy ? `${view.value.names[item.pickedBy]} Pick` : 'Pick 未知';
@@ -57,40 +71,17 @@ const recapTooltip = (item: VictoryRecapItem) => {
   return `#${item.order} ${item.label}${mapTitle}｜${pickText} → ${winText}${exText}${margin}`;
 };
 
-const banSummary = (team: Team) => {
-  const items = Array.from({ length: view.value.banCount }, (_, idx) => view.value.banText(team, idx))
-    .filter(label => label && label !== '未确认');
-  return items.length ? items.join(' / ') : '未记录';
+const formatDisplayMargin = (text: string | null) => {
+  if (!text) return '—';
+  return text === '平分' ? 'EVEN' : text;
 };
 
-const orderSummary = (team: Team) => {
+const orderTags = (team: Team) => {
   const tags: string[] = [];
   if (state.pickFirst === team) tags.push('1ST PICK');
   if (state.banFirst === team) tags.push('1ST BAN');
-  return tags.length ? tags.join(' · ') : '';
+  return tags;
 };
-
-const poolRule = computed(() => {
-  if (view.value.exhibition) return view.value.seriesTarget;
-  const current = session.value;
-  if (current?.match.custom) return customWaitingPoolRule(current);
-  return current || !view.value.shared ? '每队 2 Ban · 决胜图 TB' : '';
-});
-
-const modOrder = ['NM', 'HD', 'HR', 'DT', 'FM', 'CA', 'TB'];
-const poolGroups = computed(() => {
-  const buckets = new Map<string, string[]>();
-  for (const entry of view.value.pool) {
-    const list = buckets.get(entry.mod) || [];
-    list.push(entry.label || entry.mod);
-    buckets.set(entry.mod, list);
-  }
-  const ordered = [
-    ...modOrder.filter(mod => buckets.has(mod)),
-    ...[...buckets.keys()].filter(mod => !modOrder.includes(mod)),
-  ];
-  return ordered.map(mod => ({ mod, count: (buckets.get(mod) || []).length }));
-});
 </script>
 
 <template>
@@ -107,174 +98,247 @@ const poolGroups = computed(() => {
       :data-winner-side="view.winnerTeam || (view.drawnExhibition ? 'draw' : 'pending')"
       :data-championship="view.isChampionship ? '1' : '0'"
     >
-      <!-- Mode A: Confirmed Winner — 2-Column Editorial Championship Broadsheet -->
-      <div v-if="view.winnerTeam" class="p-victory">
-        <div class="p-vic-left">
-          <div class="p-vic-frontpage" :data-team="view.winnerTeam" :data-championship="view.isChampionship ? '1' : '0'"
-            v-emphasize="{ value: [view.winnerTeam, view.winner], scope: motionScope, enabled: displayedScene === 'victory', kind: 'winner' }">
-            <div class="p-vf-top">
-              <span class="p-vf-kicker" :data-team="view.winnerTeam">
-                {{ view.isChampionship ? 'CHAMPION' : 'SERIES WINNER' }} // <span data-victory-stage>{{ view.meta.label }}</span>
-                <template v-if="view.meta.format && !view.meta.label.includes(view.meta.format)"> · {{ view.meta.format }}</template>
-              </span>
-              <span v-if="!view.warmup" class="p-vf-score-stamp" data-victory-scoreboard>
-                <b :class="{ 'is-win': view.winnerTeam === 'a' }">{{ view.series.a ?? '—' }}</b>
-                <i>—</i>
-                <b :class="{ 'is-win': view.winnerTeam === 'b' }">{{ view.series.b ?? '—' }}</b>
-              </span>
+      <!-- Mode A: Confirmed Winner / Champion — Charcoal Monolith + Compact Squad (+ Optional Scorecard) -->
+      <div
+        v-if="view.winnerTeam"
+        class="v-layout"
+        :class="{
+          'no-recap': !showRecap,
+          'is-solo-monolith': !showRecap && !hasSquadPanel,
+        }"
+      >
+        <div class="v-left">
+          <section
+            class="v-monolith"
+            :class="{ 'is-expanded': !hasSquadPanel }"
+            :data-team="view.winnerTeam"
+            :data-championship="view.isChampionship ? '1' : '0'"
+            v-emphasize="{ value: [view.winnerTeam, view.winner], scope: motionScope, enabled: displayedScene === 'victory', kind: 'winner' }"
+          >
+            <div class="v-m-top">
+              <span v-if="view.isChampionship" class="v-champ-stamp">CHAMPION</span>
+              <span v-else class="v-kicker">SERIES WINNER</span>
             </div>
 
-            <div class="p-vf-hero">
-              <TeamFlag class="p-vic-flag" :data-team="view.winnerTeam" :team="winnerTeamData" :name="view.winner || ''" />
-              <div class="p-vf-copy">
-                <h3 class="p-vic-name" :data-size="winnerTitleSize" :title="view.winner || ''">{{ view.winner }}</h3>
-                <div class="p-vic-sub">
-                  DEFEATED {{ loserName }} · {{ view.seriesTarget }}
+            <div class="v-m-identity">
+              <template v-if="winner1v1Player">
+                <div class="p-rs-ava v-m-ava-1v1">
+                  <span class="p-rs-ava-fallback" aria-hidden="true">{{ initial(displayName(winner1v1Player)) }}</span>
+                  <img v-if="winner1v1Player.osuId != null" :src="avatarUrl(winner1v1Player)"
+                    :alt="`${displayName(winner1v1Player)} 的 osu! 头像`" @error="hideBroken">
                 </div>
+                <div class="v-m-name-wrap">
+                  <h3 class="v-m-name" :data-size="winnerTitleSize" :title="view.winner || ''">{{ view.winner }}</h3>
+                  <div v-if="winner1v1Player.tier != null" class="v-m-1v1-sub">
+                    <TierBadge :tier="winner1v1Player.tier" />
+                  </div>
+                </div>
+              </template>
+              <template v-else>
+                <TeamFlag class="v-m-flag" :class="`team-flag--${view.winnerTeam}`" :name="view.winner || ''" />
+                <div class="v-m-name-wrap">
+                  <h3 class="v-m-name" :data-size="winnerTitleSize" :title="view.winner || ''">{{ view.winner }}</h3>
+                </div>
+              </template>
+            </div>
+
+            <div v-if="!view.warmup" class="v-m-score-band" data-victory-scoreboard>
+              <div class="v-big-score">
+                <b :class="{ 'is-win': view.winnerTeam === 'a' }">{{ view.series.a ?? '—' }}</b>
+                <i aria-hidden="true">—</i>
+                <b :class="{ 'is-win': view.winnerTeam === 'b' }">{{ view.series.b ?? '—' }}</b>
+              </div>
+              <div v-if="loserName" class="v-opponent">
+                <small>VS</small>
+                <div class="v-opponent-row">
+                  <span class="v-opp-flag" aria-hidden="true">{{ initial(loserName) }}</span>
+                  <strong :title="loserName">{{ loserName }}</strong>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section v-if="hasSquadPanel" class="v-squad" :data-team="view.winnerTeam" data-victory-roster
+            :aria-label="`${view.winner} 获胜阵容`">
+            <header class="v-squad-head">
+              <b>{{ view.isChampionship ? 'CHAMPION SQUAD' : 'WINNING SQUAD' }}</b>
+              <span>{{ winnerRoster.length }} {{ winnerRoster.length === 1 ? 'PLAYER' : 'PLAYERS' }}</span>
+            </header>
+            <div class="v-squad-grid" :data-compact="squadCompact ? '1' : '0'" :style="{ '--sq-cols': squadCols }">
+              <article v-for="player in winnerRoster" :key="player.id"
+                class="v-sq-row"
+                :class="{
+                  'is-present': player.present,
+                  'in-room-a': view.winnerTeam === 'a' && player.present,
+                  'in-room-b': view.winnerTeam === 'b' && player.present,
+                }"
+                :data-present="!!player.present" :data-team="view.winnerTeam" :data-slot="player.slot">
+                <div class="p-rs-ava v-sq-ava">
+                  <span class="p-rs-ava-fallback" aria-hidden="true">{{ initial(displayName(player)) }}</span>
+                  <img v-if="player.osuId != null" :src="avatarUrl(player)"
+                    :alt="`${displayName(player)} 的 osu! 头像`" @error="hideBroken">
+                </div>
+                <div class="v-sq-copy">
+                  <RosterPlayerName class="v-sq-row-name" :text="displayName(player)" />
+                </div>
+                <TierBadge :tier="player.tier" />
+              </article>
+            </div>
+          </section>
+        </div>
+
+        <!-- Optional Right Column: SERIES SCORECARD Map-by-Map Ledger -->
+        <aside v-if="showRecap" class="v-ledger" data-victory-recap aria-label="本场逐图战报台账">
+          <header class="v-l-head">
+            <strong>SERIES SCORECARD</strong>
+            <span>{{ view.recapRounds.length }} {{ view.recapRounds.length === 1 ? 'MAP' : 'MAPS' }}</span>
+          </header>
+
+          <div v-if="!dualColRecap" class="v-l-colbar" aria-hidden="true">
+            <span>#</span>
+            <span>PK</span>
+            <span>SLOT</span>
+            <span>MAP</span>
+            <span></span>
+            <span>WIN</span>
+            <span>DIFF</span>
+          </div>
+
+          <div v-if="dualColRecap" class="v-l-rows is-dual-col">
+            <div v-for="(col, colIdx) in [recapSplit.left, recapSplit.right]" :key="colIdx" class="v-l-col">
+              <div v-for="item in col" :key="item.id" class="v-l-row"
+                :class="{ 'win-a': item.winner === 'a', 'win-b': item.winner === 'b', 'win-draw': !item.winner }"
+                :title="recapTooltip(item)">
+                <span class="v-ord">#{{ String(item.order).padStart(2, '0') }}</span>
+                <i class="v-pk" :data-pick="item.mod === 'TB' ? 'tb' : (item.pickedBy || 'none')" aria-hidden="true"></i>
+                <span class="v-slot" :style="modColorStyle(item.mod)">{{ item.label }}</span>
+                <span class="v-map" :title="item.title || item.label">{{ item.title || item.label }}</span>
+                <span class="v-tags">
+                  <em v-if="item.exTeam" class="v-tag-ex" :data-team="item.exTeam">EX</em>
+                  <em v-if="item.isBreak" class="v-tag-brk">BRK</em>
+                </span>
+                <span class="v-win" :class="item.winner || 'draw'">
+                  {{ item.winner === 'a' ? 'RED' : item.winner === 'b' ? 'BLUE' : 'DRAW' }}
+                </span>
+                <span class="v-diff">{{ formatDisplayMargin(item.marginText) }}</span>
               </div>
             </div>
           </div>
 
-          <section class="p-vic-squad" :data-team="view.winnerTeam" data-victory-roster
-            :aria-label="`${view.winner} 获胜阵容`">
-            <header class="p-rs-head">
-              <b>{{ view.isChampionship ? 'CHAMPION SQUAD' : 'WINNING SQUAD' }}</b>
-              <span>{{ winnerRoster.length ? `${winnerRoster.length} PLAYERS` : 'ROSTER NOT LISTED' }}</span>
-            </header>
-            <div v-if="winnerRoster.length" class="p-vic-squad-grid"
-              :data-cols="squadCols(winnerRoster.length)" :data-count="winnerRoster.length">
-              <article v-for="(player, idx) in winnerRoster" :key="player.id"
-                class="p-rs-row" :class="{ 'is-present': player.present, 'in-room-a': view.winnerTeam === 'a' && player.present, 'in-room-b': view.winnerTeam === 'b' && player.present }"
-                :data-present="!!player.present" :data-team="view.winnerTeam" :data-slot="player.slot">
-                <span class="p-rs-idx">{{ String(idx + 1).padStart(2, '0') }}</span>
-                <div class="p-rs-ava">
-                  <span class="p-rs-ava-fallback" aria-hidden="true">{{ initial(player) }}</span>
-                  <img v-if="player.osuId != null" :src="avatarUrl(player)" :alt="`${displayName(player)} 的 osu! 头像`" @error="hideBroken">
-                </div>
-                <div class="p-rs-copy">
-                  <RosterPlayerName class="p-rs-name" :text="displayName(player)" />
-                  <div class="p-rs-uid">{{ player.osuId != null ? `UID ${player.osuId}` : 'UID —' }}</div>
-                </div>
-                <div class="p-rs-status">
-                  <TierBadge :tier="player.tier" />
-                </div>
-              </article>
-            </div>
-            <div v-else class="p-vic-empty-squad">本场未录入该队成员名单</div>
-          </section>
-        </div>
-
-        <!-- Right Column (43%): Full SERIES SCORECARD Map-by-Map Ledger -->
-        <aside class="p-vic-ledger" data-victory-recap aria-label="本场逐图战报台账">
-          <header class="p-vl-head">
-            <strong>SERIES SCORECARD</strong>
-            <span>{{ view.recapRounds.length ? `${view.recapRounds.length} MAPS PLAYED` : 'NO MAP RECORDS' }}</span>
-          </header>
-
-          <div v-if="view.recapRounds.length" class="p-vl-rows" :data-dense="view.recapRounds.length >= 11 ? '1' : '0'">
-            <div v-for="item in view.recapRounds" :key="item.id" class="p-vl-row"
+          <div v-else class="v-l-rows">
+            <div v-for="item in view.recapRounds" :key="item.id" class="v-l-row"
               :class="{ 'win-a': item.winner === 'a', 'win-b': item.winner === 'b', 'win-draw': !item.winner }"
               :title="recapTooltip(item)">
-              <span class="p-vl-ord">#{{ String(item.order).padStart(2, '0') }}</span>
-              <span class="p-vl-slot" :style="modColorStyle(item.mod)">{{ item.label }}</span>
-              <span class="p-vl-map" :title="item.title || item.label">
-                {{ item.title || item.label }}
-                <em v-if="item.exTeam" class="p-vl-ex" :data-team="item.exTeam">EX</em>
+              <span class="v-ord">#{{ String(item.order).padStart(2, '0') }}</span>
+              <i class="v-pk" :data-pick="item.mod === 'TB' ? 'tb' : (item.pickedBy || 'none')" aria-hidden="true"></i>
+              <span class="v-slot" :style="modColorStyle(item.mod)">{{ item.label }}</span>
+              <span class="v-map" :title="item.title || item.label">{{ item.title || item.label }}</span>
+              <span class="v-tags">
+                <em v-if="item.exTeam" class="v-tag-ex" :data-team="item.exTeam">EX</em>
+                <em v-if="item.isBreak" class="v-tag-brk">BRK</em>
               </span>
-              <span class="p-vl-win" :class="item.winner || 'draw'">
-                {{ item.winner === 'a' ? 'RED WIN' : item.winner === 'b' ? 'BLUE WIN' : 'DRAW' }}
+              <span class="v-win" :class="item.winner || 'draw'">
+                {{ item.winner === 'a' ? 'RED' : item.winner === 'b' ? 'BLUE' : 'DRAW' }}
               </span>
-              <span class="p-vl-margin">{{ item.marginText || '—' }}</span>
+              <span class="v-diff">{{ formatDisplayMargin(item.marginText) }}</span>
             </div>
-          </div>
-
-          <div v-else class="p-vl-summary">
-            <div class="p-pause-row"><span>比赛阶段</span><strong>{{ view.meta.label }}</strong></div>
-            <div class="p-pause-row"><span>赛制规格</span><strong>{{ state.mode }} · {{ view.seriesTarget }}</strong></div>
-            <div class="p-pause-row"><span>红队先手与禁用</span><strong>{{ [orderSummary('a'), view.exhibition ? '' : `禁 ${banSummary('a')}`].filter(Boolean).join(' · ') || '未记录' }}</strong></div>
-            <div class="p-pause-row"><span>蓝队先手与禁用</span><strong>{{ [orderSummary('b'), view.exhibition ? '' : `禁 ${banSummary('b')}`].filter(Boolean).join(' · ') || '未记录' }}</strong></div>
-            <div v-if="view.hasSeriesAdjustment" class="p-pl-note">本场比分由导播直接校正，无逐图自动战报记录。</div>
           </div>
         </aside>
       </div>
 
-      <!-- Mode B: Pending Confirmation or Exhibition Draw — Symmetrical Dual Broadsheet -->
-      <div v-else class="p-victory-dual">
-        <div class="p-vic-dual-hero">
-          <div class="p-vdh-side p-vdh-side--a">
-            <span class="p-wait-kicker p-wait-kicker--a">RED TEAM</span>
-            <strong :title="view.names.a">{{ view.names.a }}</strong>
+      <!-- Mode B: Pending Confirmation or Exhibition Draw -->
+      <div v-else class="v-dual-wrap" :class="{ 'is-compact-center': !dualHasAnyRoster && !showRecap }">
+        <div class="v-dual-hero">
+          <div class="w-side w-side--a">
+            <TeamFlag class="w-hero-flag team-flag--a" :name="view.names.a" />
+            <div class="w-side-copy">
+              <span class="w-kicker w-kicker--a">RED</span>
+              <div class="w-team-name" :data-size="teamNameTier(view.names.a)" :title="view.names.a">{{ view.names.a }}</div>
+            </div>
           </div>
-          <div class="p-vdh-center" data-victory-scoreboard>
+
+          <div class="v-dh-center" :data-pending="view.drawnExhibition ? '0' : '1'" data-victory-scoreboard>
             <small>{{ view.drawnExhibition ? 'EXHIBITION DRAW' : 'RESULT PENDING' }}</small>
-            <div class="p-vdh-score">
+            <div class="v-dh-score">
               <b>{{ view.series.a ?? '—' }}</b>
-              <span>—</span>
+              <i aria-hidden="true">—</i>
               <b>{{ view.series.b ?? '—' }}</b>
             </div>
-            <span class="p-vdh-meta" data-victory-stage>{{ view.meta.label }} · {{ view.seriesTarget }}</span>
           </div>
-          <div class="p-vdh-side p-vdh-side--b">
-            <span class="p-wait-kicker p-wait-kicker--b">BLUE TEAM</span>
-            <strong :title="view.names.b">{{ view.names.b }}</strong>
+
+          <div class="w-side w-side--b">
+            <TeamFlag class="w-hero-flag team-flag--b" :name="view.names.b" />
+            <div class="w-side-copy">
+              <span class="w-kicker w-kicker--b">BLUE</span>
+              <div class="w-team-name" :data-size="teamNameTier(view.names.b)" :title="view.names.b">{{ view.names.b }}</div>
+            </div>
           </div>
         </div>
 
-        <div v-if="dualHasAnyRoster" class="p-wait-rosters" data-victory-dual-rosters>
-          <section v-for="team in (['a', 'b'] as const)" :key="team" class="p-roster-sheet" :data-team="team">
-            <header class="p-rs-head">
-              <b>{{ team === 'a' ? 'RED SQUAD' : 'BLUE SQUAD' }}</b>
-              <span>{{ teamRoster(team).length ? `${teamRoster(team).length} PLAYERS` : 'NO ROSTER' }}</span>
+        <div v-if="dualHasAnyRoster" class="w-rosters" :class="{ 'is-dual-1v1': dualIs1v1 }" data-victory-dual-rosters>
+          <section v-for="team in (['a', 'b'] as const)" :key="team" class="w-squad"
+            :data-team="team" :data-density="dualDensity">
+            <header v-if="!dualIs1v1" class="w-squad-head">
+              <b>{{ team === 'a' ? 'RED' : 'BLUE' }}</b>
+              <span v-if="teamRoster(team).length">{{ teamRoster(team).length }} {{ teamRoster(team).length === 1 ? 'PLAYER' : 'PLAYERS' }}</span>
             </header>
-            <div v-if="teamRoster(team).length" class="p-rs-grid" :data-cols="squadCols(teamRoster(team).length)">
-              <article v-for="(player, idx) in teamRoster(team)" :key="player.id" class="p-rs-row"
-                :class="{ 'is-present': player.present, 'in-room-a': team === 'a' && player.present, 'in-room-b': team === 'b' && player.present }"
-                :data-present="!!player.present">
-                <span class="p-rs-idx">{{ String(idx + 1).padStart(2, '0') }}</span>
-                <div class="p-rs-ava">
-                  <span class="p-rs-ava-fallback" aria-hidden="true">{{ initial(player) }}</span>
-                  <img v-if="player.osuId != null" :src="avatarUrl(player)" :alt="`${displayName(player)} 的 osu! 头像`" @error="hideBroken">
+            <div v-if="teamRoster(team).length" class="w-roster-grid" :data-density="dualDensity">
+              <article v-for="player in teamRoster(team)" :key="player.id" class="p-card"
+                :class="{
+                  'is-present': player.present,
+                  'in-room-a': team === 'a' && player.present,
+                  'in-room-b': team === 'b' && player.present,
+                }"
+                :data-team="team" :data-present="!!player.present">
+                <div class="p-rs-ava p-card-ava">
+                  <span class="p-rs-ava-fallback" aria-hidden="true">{{ initial(displayName(player)) }}</span>
+                  <img v-if="player.osuId != null" :src="avatarUrl(player)"
+                    :alt="`${displayName(player)} 的 osu! 头像`" @error="hideBroken">
                 </div>
-                <div class="p-rs-copy">
-                  <RosterPlayerName class="p-rs-name" :text="displayName(player)" />
-                  <div class="p-rs-uid">{{ player.osuId != null ? `UID ${player.osuId}` : 'UID —' }}</div>
+                <div class="p-card-copy">
+                  <RosterPlayerName class="p-card-name" :text="displayName(player)" />
+                  <div v-if="player.tier != null" class="p-card-sub">
+                    <TierBadge :tier="player.tier" />
+                  </div>
                 </div>
-                <div class="p-rs-status"><TierBadge :tier="player.tier" /></div>
               </article>
             </div>
-            <div v-else class="p-vic-empty-squad">本场未录入该队选手名单</div>
           </section>
         </div>
 
-        <div v-if="view.recapRounds.length" class="p-vic-dual-recap" data-victory-recap>
-          <span class="p-vdr-label">SCORECARD · {{ view.recapRounds.length }} MAPS</span>
-          <div class="p-vdr-chips">
-            <span v-for="item in view.recapRounds" :key="item.id" class="p-vdr-chip" :data-winner="item.winner || 'draw'" :title="recapTooltip(item)">
+        <div v-if="showRecap" class="v-dual-recap" data-victory-recap>
+          <b>SCORECARD · {{ view.recapRounds.length }} {{ view.recapRounds.length === 1 ? 'MAP' : 'MAPS' }}</b>
+          <div class="v-dr-chips">
+            <span v-for="item in view.recapRounds" :key="item.id" class="v-dr-chip"
+              :data-win="item.winner || 'draw'" :title="recapTooltip(item)">
+              <i class="v-pk" :data-pick="item.mod === 'TB' ? 'tb' : (item.pickedBy || 'none')" aria-hidden="true"></i>
               <b :style="modColorStyle(item.mod)">{{ item.label }}</b>
-              <i>{{ item.winner === 'a' ? '红胜' : item.winner === 'b' ? '蓝胜' : '平' }}</i>
+              <i>{{ item.winner === 'a' ? 'RED' : item.winner === 'b' ? 'BLUE' : 'DRAW' }}</i>
             </span>
           </div>
         </div>
       </div>
     </div>
 
-    <footer class="scene-footer victory-footer" aria-label="本场图池与规则概览">
-      <div class="waiting-pool-card p-pool-foot">
-        <div class="waiting-pool-head">
-          <strong class="waiting-pool-name">{{ view.poolName }} · {{ view.pool.length ? `共 ${view.pool.length} 张谱面` : view.seriesTarget }}</strong>
-          <div class="waiting-pool-badges">
-            <span v-if="!view.exhibition && banSummary('a') !== '未记录'" class="waiting-pool-badge is-a">红禁 {{ banSummary('a') }}</span>
-            <span v-if="!view.exhibition && banSummary('b') !== '未记录'" class="waiting-pool-badge is-b">蓝禁 {{ banSummary('b') }}</span>
-            <span v-else-if="poolRule" class="waiting-pool-badge">{{ poolRule }}</span>
+    <!-- Optional Post-Match BP Summary Footer (only shown when Ban / Order records exist) -->
+    <footer v-if="view.hasVictoryBpSummary" class="scene-footer victory-footer" aria-label="本场先手与禁用摘要">
+      <div class="v-bp-foot">
+        <div v-for="team in (['a', 'b'] as const)" :key="team" class="v-bp-half" :class="`v-bp-half--${team}`">
+          <div class="v-bp-top">
+            <strong class="v-bp-team" :title="view.names[team]">{{ view.names[team] }}</strong>
+            <div v-if="orderTags(team).length" class="v-bp-orders">
+              <span v-for="tag in orderTags(team)" :key="tag" class="v-bp-order-tag">{{ tag }}</span>
+            </div>
+          </div>
+          <div v-if="view.victoryBans(team).length" class="v-bp-bans">
+            <span class="v-bp-ban-label">BAN</span>
+            <span v-for="slot in view.victoryBans(team)" :key="slot.key"
+              class="v-bp-ban-slot" :class="{ 'is-empty': slot.empty }"
+              :style="slot.empty ? undefined : modColorStyle(slot.mod)">
+              {{ slot.label }}
+            </span>
           </div>
         </div>
-        <div v-if="poolGroups.length" class="waiting-pool-mods p-pool-mods" :style="{ '--pool-mod-count': poolGroups.length }">
-          <div v-for="group in poolGroups" :key="group.mod" class="waiting-mod-group p-pool-mod" :data-mod="group.mod" :style="modColorStyle(group.mod)">
-            <b>{{ group.mod }}</b>
-            <span>{{ group.count }} 张</span>
-          </div>
-        </div>
-        <div v-else class="waiting-pool-empty"><p>{{ view.meta.label }} · {{ view.seriesTarget }}</p></div>
       </div>
     </footer>
   </section>

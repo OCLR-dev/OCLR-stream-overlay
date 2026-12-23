@@ -136,6 +136,7 @@ export interface Session {
     logoUpdatedAt?: string | null;
     accentColor?: string;
     showStreamChat?: boolean;
+    showVictoryRecap?: boolean;
     stage: MatchStage;
     mode: MatchMode;
     source: '4x3' | '16x9';
