@@ -14,22 +14,26 @@ import {
 import { shouldEmphasize } from '../ui/motion.ts';
 import { buildPrismCallout, type PrismCalloutSource } from '../ui/usePrismTransition.ts';
 
-test('prism transition only activates for mappool <-> playing pairs', () => {
+test('prism transition activates for mappool <-> playing and roll -> mappool pairs', () => {
   assert.equal(prismDirection('mappool', 'playing'), 'to-playing');
   assert.equal(prismDirection('playing', 'mappool'), 'to-mappool');
+  assert.equal(prismDirection('roll', 'mappool'), 'roll-to-mappool');
   for (const [from, to] of [
-    ['waiting', 'roll'], ['roll', 'mappool'], ['playing', 'victory'],
+    ['waiting', 'roll'], ['mappool', 'roll'], ['playing', 'victory'],
     ['playing', 'pause'], ['pause', 'playing'], ['mappool', 'mappool'],
   ] as const) {
     assert.equal(prismDirection(from, to), null);
   }
 });
 
-test('phase timings match 650/3500/650 for both enter and return with swap inside full cover', () => {
+test('phase timings match 650/3500/650 for Playing <-> Mappool and 480/1400/480 for Roll -> Mappool', () => {
   assert.equal(PRISM_TIMING.closeMs, 650);
   assert.equal(PRISM_TIMING.holdEnterMs, 3500);
   assert.equal(PRISM_TIMING.holdLeaveMs, 3500);
   assert.equal(PRISM_TIMING.openMs, 650);
+  assert.equal(PRISM_TIMING.rollCloseMs, 480);
+  assert.equal(PRISM_TIMING.rollHoldMs, 1400);
+  assert.equal(PRISM_TIMING.rollOpenMs, 480);
   assert.equal(PRISM_TIMING.blindCount, 6);
 
   const enter = prismPhases('to-playing');
@@ -39,6 +43,51 @@ test('phase timings match 650/3500/650 for both enter and return with swap insid
   const leave = prismPhases('to-mappool');
   assert.equal(leave.totalMs, 4800);
   assert.ok(leave.closeEnd < leave.swapAt && leave.swapAt < leave.holdEnd);
+
+  const rollOpen = prismPhases('roll-to-mappool');
+  assert.equal(rollOpen.totalMs, 2360);
+  assert.ok(rollOpen.closeEnd < rollOpen.swapAt && rollOpen.swapAt < rollOpen.holdEnd);
+});
+
+test('Roll -> Mappool sweeps 6 extended blinds over y=76..912, keeps RosterFooter steady, and cancels cleanly if interrupted', () => {
+  const ph = prismPhases('roll-to-mappool');
+  const start = evaluatePrismFrame('roll-to-mappool', 0);
+  assert.equal(start.displayedScene, 'roll');
+  assert.ok(start.blindYs.every(y => y === -PRISM_TIMING.rollBlindTravelPx));
+  assert.equal(start.rosterProgress, 1);
+  assert.equal(start.mappoolHeadProgress, 0);
+
+  const midHold = evaluatePrismFrame('roll-to-mappool', ph.swapAt);
+  assert.equal(midHold.displayedScene, 'mappool');
+  assert.ok(midHold.blindYs.every(y => y === 0));
+  assert.ok(midHold.returnOpacity > 0.9);
+  assert.equal(midHold.enterOpacity, 0);
+  assert.equal(midHold.rosterProgress, 1);
+
+  const end = evaluatePrismFrame('roll-to-mappool', 1);
+  assert.equal(end.displayedScene, 'mappool');
+  assert.ok(end.blindYs.every(y => y === -PRISM_TIMING.rollBlindTravelPx));
+  assert.equal(end.rosterProgress, 1);
+  assert.equal(end.mappoolHeadProgress, 1);
+
+  assert.deepEqual(decidePrismTransition({
+    displayedScene: 'roll', targetScene: 'mappool', active: false, motionReady: true, reducedMotion: false,
+  }), { action: 'start', direction: 'roll-to-mappool', initialProgress: 0 });
+
+  assert.deepEqual(decidePrismTransition({
+    displayedScene: 'roll', targetScene: 'mappool', active: true,
+    currentDirection: 'roll-to-mappool', currentFrame: midHold, motionReady: true, reducedMotion: false,
+  }), { action: 'noop' });
+
+  assert.deepEqual(decidePrismTransition({
+    displayedScene: 'mappool', targetScene: 'playing', active: true,
+    currentDirection: 'roll-to-mappool', currentFrame: midHold, motionReady: true, reducedMotion: false,
+  }), { action: 'cancel' });
+
+  assert.deepEqual(decidePrismTransition({
+    displayedScene: 'roll', targetScene: 'roll', active: true,
+    currentDirection: 'roll-to-mappool', currentFrame: start, motionReady: true, reducedMotion: false,
+  }), { action: 'cancel' });
 });
 
 test('Mappool -> Playing cascades 6 paper blinds closed, holds 3.5s, swaps behind cover, and drives footer choreography', () => {

@@ -70,6 +70,9 @@ const returnInfo = computed(() => ({
   warmup: view.value.warmup,
   nextPhase: view.value.returnNextPhase,
   nextTeam: view.value.bpCurrent?.team ?? (view.value.matchPointTeam === 'a' || view.value.matchPointTeam === 'b' ? view.value.matchPointTeam : null),
+  pickFirst: state.pickFirst === 'a' || state.pickFirst === 'b' ? state.pickFirst : null,
+  banFirst: state.banFirst === 'a' || state.banFirst === 'b' ? state.banFirst : null,
+  exhibition: view.value.exhibition,
 }));
 
 interface PrismCanvasTargets {
@@ -128,13 +131,16 @@ function applyPrismLead(scoreBarProgress: number) {
 
 function applyPrismCanvasFrame(f: PrismFrame) {
   if (!targets) return;
-  const roster = f.rosterProgress.toFixed(3);
-  if (roster !== lastRoster) {
-    lastRoster = roster;
-    const shift = ((1 - f.rosterProgress) * 42).toFixed(2);
-    if (targets.rosterFooter) targets.rosterFooter.style.opacity = roster;
-    if (targets.rosterA) targets.rosterA.style.transform = `translate3d(-${shift}px, 0, 0)`;
-    if (targets.rosterB) targets.rosterB.style.transform = `translate3d(${shift}px, 0, 0)`;
+  const fromRoll = prism.direction.value === 'roll-to-mappool';
+  if (!fromRoll) {
+    const roster = f.rosterProgress.toFixed(3);
+    if (roster !== lastRoster) {
+      lastRoster = roster;
+      const shift = ((1 - f.rosterProgress) * 42).toFixed(2);
+      if (targets.rosterFooter) targets.rosterFooter.style.opacity = roster;
+      if (targets.rosterA) targets.rosterA.style.transform = `translate3d(-${shift}px, 0, 0)`;
+      if (targets.rosterB) targets.rosterB.style.transform = `translate3d(${shift}px, 0, 0)`;
+    }
   }
 
   const mapCard = f.mapCardProgress.toFixed(3);

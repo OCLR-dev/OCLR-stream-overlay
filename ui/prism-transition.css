@@ -28,6 +28,9 @@
   overflow: hidden;
   contain: layout paint;
 }
+.prism-transition-shell[data-direction='roll-to-mappool'] .prism-arena-band {
+  height: 836px;
+}
 
 /* 6 Staggered Vertical Xuan-Paper Blinds */
 .p-blinds {
@@ -44,6 +47,10 @@
   border-right: 1px solid rgba(28, 25, 22, 0.12);
   transform: translate3d(0, -760px, 0);
   will-change: transform;
+}
+.prism-transition-shell[data-direction='roll-to-mappool'] .p-blind {
+  height: 836px;
+  transform: translate3d(0, -856px, 0);
 }
 .p-blind:last-child { border-right: 0; }
 .p-blind::after {
@@ -308,6 +315,65 @@
 .p-tr-ret-foot b { color: #1c1916; }
 .p-tr-ret-foot b[data-next-team='a'] { color: #dc2638; }
 .p-tr-ret-foot b[data-next-team='b'] { color: #1d4ed8; }
+
+/* Direction C (Roll -> Mappool): BP Opening Order Plaque */
+.p-tr-roll-card {
+  position: relative;
+  min-width: 880px;
+  max-width: 1120px;
+  border-bottom: 0;
+  overflow: hidden;
+}
+.p-tr-roll-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+.p-tr-roll-body[data-cols='1'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.p-tr-roll-col {
+  padding: 34px 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-width: 0;
+}
+.p-tr-roll-col + .p-tr-roll-col {
+  border-left: 1px solid rgba(28, 25, 22, 0.16);
+}
+.p-tr-roll-kicker {
+  padding: 5px 14px;
+  background: #1c1916;
+  color: #ebe3d5;
+  font: 800 13.5px/1 var(--mono);
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+}
+.p-tr-roll-col[data-team='a'] .p-tr-roll-kicker { background: #dc2638; color: #fff; }
+.p-tr-roll-col[data-team='b'] .p-tr-roll-kicker { background: #1d4ed8; color: #fff; }
+.p-tr-roll-team {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  max-width: 100%;
+  min-width: 0;
+}
+.p-tr-roll-col[data-team='a'] .p-tr-ret-flag { background: #dc2638; }
+.p-tr-roll-col[data-team='b'] .p-tr-ret-flag { background: #1d4ed8; }
+.p-tr-roll-name {
+  font: 800 34px/1.12 var(--sans);
+  color: #1c1916;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 360px;
+}
+.p-tr-roll-fallback .p-tr-ret-team { justify-content: flex-start; }
+.p-tr-roll-fallback .p-tr-ret-team--b { justify-content: flex-start; }
 
 /* ---------------- Lower Deck & Scorebar Choreography ---------------- */
 .broadcast-canvas.is-prism-transition [data-scene-panel='mappool'] .roster-footer {
