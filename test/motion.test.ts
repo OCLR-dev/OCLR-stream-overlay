@@ -166,3 +166,58 @@ test('Roll and BP show their main panels immediately even when scene animations 
   }
   assert.deepEqual(animated, ['roster-footer', 'roster-footer']);
 });
+
+test('Roll <-> Mappool keeps shared RosterFooter steady and Roll First Pick/Ban animations fire cleanly', t => {
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+  t.after(() => { delete globalThis.matchMedia; });
+
+  // Roll <-> Mappool skips animating the shared RosterFooter so it never flickers.
+  const animated: string[] = [];
+  const footer = {
+    classList: { contains: (cls: string) => cls === 'roster-footer' },
+    matches: () => false,
+    querySelector: () => null,
+    animate() {
+      animated.push('roster-footer');
+      return { cancel() {} };
+    },
+  };
+  const scene = { contains: () => true, querySelectorAll: () => [footer] };
+  const stack = { contains: () => true, querySelector: () => scene };
+  vSceneReveal.updated(stack, { value: { value: 'mappool', scope }, oldValue: { value: 'roll', scope } });
+  vSceneReveal.updated(stack, { value: { value: 'roll', scope }, oldValue: { value: 'mappool', scope } });
+  vSceneReveal.beforeUnmount(stack);
+  assert.deepEqual(animated, []);
+
+  // Roll First Pick / First Ban / Lock / Sheen emphasis animations fire only on active changes.
+  const runs: Array<{ frames: Keyframe[]; options: KeyframeAnimationOptions; cancelled: boolean }> = [];
+  const el = {
+    animate(frames: Keyframe[], options: KeyframeAnimationOptions) {
+      const anim = { frames, options, cancelled: false, cancel() { this.cancelled = true; } };
+      runs.push(anim);
+      return anim;
+    },
+  };
+  vEmphasize.updated(el, {
+    value: { value: 'a', scope, enabled: true, when: true, kind: 'roll-choice' },
+    oldValue: { value: null, scope, enabled: true, when: false, kind: 'roll-choice' },
+  });
+  vEmphasize.updated(el, {
+    value: { value: 'b', scope, enabled: true, when: true, kind: 'roll-choice-right' },
+    oldValue: { value: null, scope, enabled: true, when: false, kind: 'roll-choice-right' },
+  });
+  vEmphasize.updated(el, {
+    value: { value: true, scope, enabled: true, when: true, kind: 'roll-lock' },
+    oldValue: { value: false, scope, enabled: true, when: false, kind: 'roll-lock' },
+  });
+  vEmphasize.updated(el, {
+    value: { value: 'a:b', scope, enabled: true, when: true, kind: 'roll-sheen' },
+    oldValue: { value: null, scope, enabled: true, when: false, kind: 'roll-sheen' },
+  });
+  assert.equal(runs.length, 4);
+  assert.match(String(runs[0].frames[0].transform), /translate3d\(-18px/);
+  assert.match(String(runs[1].frames[0].transform), /translate3d\(18px/);
+  assert.equal(runs[2].options.duration, 400);
+  assert.equal(runs[3].options.duration, 540);
+  vEmphasize.beforeUnmount(el);
+});

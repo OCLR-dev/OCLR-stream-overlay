@@ -1,15 +1,19 @@
 import type { Scene } from './model';
 
-export type PrismDirection = 'to-playing' | 'to-mappool';
+export type PrismDirection = 'to-playing' | 'to-mappool' | 'roll-to-mappool';
 
 export const PRISM_TIMING = {
   closeMs: 650,
   holdEnterMs: 3500,
   holdLeaveMs: 3500,
   openMs: 650,
+  rollCloseMs: 480,
+  rollHoldMs: 1400,
+  rollOpenMs: 480,
   doorTravelPx: 1120,
   blindCount: 6,
   blindTravelPx: 760,
+  rollBlindTravelPx: 856,
   blindStaggerSpan: 0.24,
 } as const;
 
@@ -24,7 +28,7 @@ export interface PrismPhases {
 export interface PrismFrame {
   progress: number;
   swapped: boolean;
-  displayedScene: 'mappool' | 'playing';
+  displayedScene: 'mappool' | 'playing' | 'roll';
   leftX: number;
   blindYs: number[];
   holdProgress: number;
@@ -53,10 +57,20 @@ export function inverseEaseInOutCubic(value: number): number {
 export function prismDirection(from: Scene, to: Scene): PrismDirection | null {
   if (from === 'mappool' && to === 'playing') return 'to-playing';
   if (from === 'playing' && to === 'mappool') return 'to-mappool';
+  if (from === 'roll' && to === 'mappool') return 'roll-to-mappool';
   return null;
 }
 
 export function prismPhases(direction: PrismDirection): PrismPhases {
+  if (direction === 'roll-to-mappool') {
+    const closeMs = PRISM_TIMING.rollCloseMs;
+    const holdMs = PRISM_TIMING.rollHoldMs;
+    const openMs = PRISM_TIMING.rollOpenMs;
+    const totalMs = closeMs + holdMs + openMs;
+    const closeEnd = closeMs / totalMs;
+    const holdEnd = (closeMs + holdMs) / totalMs;
+    return { totalMs, holdMs, closeEnd, holdEnd, swapAt: (closeEnd + holdEnd) * 0.5 };
+  }
   const holdMs = direction === 'to-playing' ? PRISM_TIMING.holdEnterMs : PRISM_TIMING.holdLeaveMs;
   const totalMs = PRISM_TIMING.closeMs + holdMs + PRISM_TIMING.openMs;
   const closeEnd = PRISM_TIMING.closeMs / totalMs;
@@ -64,9 +78,8 @@ export function prismPhases(direction: PrismDirection): PrismPhases {
   return { totalMs, holdMs, closeEnd, holdEnd, swapAt: (closeEnd + holdEnd) * 0.5 };
 }
 
-function evaluateBlinds(t: number, ph: PrismPhases): number[] {
+function evaluateBlinds(t: number, ph: PrismPhases, travel: number): number[] {
   const count = PRISM_TIMING.blindCount;
-  const travel = PRISM_TIMING.blindTravelPx;
   const span = PRISM_TIMING.blindStaggerSpan;
   const width = 1 - span;
 
@@ -96,10 +109,13 @@ export function evaluatePrismFrame(direction: PrismDirection, rawProgress: numbe
   const t = clamp(rawProgress);
   const ph = prismPhases(direction);
   const toPlaying = direction === 'to-playing';
+  const fromRoll = direction === 'roll-to-mappool';
   const swapped = t >= ph.swapAt;
-  const displayedScene: 'mappool' | 'playing' = toPlaying
+  const displayedScene: 'mappool' | 'playing' | 'roll' = toPlaying
     ? (swapped ? 'playing' : 'mappool')
-    : (swapped ? 'mappool' : 'playing');
+    : fromRoll
+      ? (swapped ? 'mappool' : 'roll')
+      : (swapped ? 'mappool' : 'playing');
 
   const closeP = easeInOutCubic(seg(t, 0, ph.closeEnd));
   const openP = easeInOutCubic(seg(t, ph.holdEnd, 1));
@@ -111,7 +127,8 @@ export function evaluatePrismFrame(direction: PrismDirection, rawProgress: numbe
       ? 0
       : lerp(0, -travel, openP);
 
-  const blindYs = evaluateBlinds(t, ph);
+  const blindTravel = fromRoll ? PRISM_TIMING.rollBlindTravelPx : PRISM_TIMING.blindTravelPx;
+  const blindYs = evaluateBlinds(t, ph, blindTravel);
   const holdProgress = seg(t, ph.closeEnd, ph.holdEnd);
   const approachScale = lerp(1.34, 0.96, easeOutCubic(holdProgress));
 
@@ -119,6 +136,22 @@ export function evaluatePrismFrame(direction: PrismDirection, rawProgress: numbe
   const calloutIn = seg(t, ph.closeEnd - 0.015, ph.closeEnd + 0.055);
   const calloutOut = seg(t, ph.holdEnd - 0.05, ph.holdEnd + 0.015);
   const calloutEnv = clamp(easeOutCubic(calloutIn)) * (1 - easeInCubic(calloutOut));
+
+  if (fromRoll) {
+    const returnOpacity = calloutEnv;
+    const returnScale = lerp(0.96, 1, easeOutCubic(calloutIn)) * lerp(1, 0.985, easeInCubic(calloutOut));
+    const mappoolHeadProgress = easeInOutCubic(seg(t, ph.holdEnd + (1 - ph.holdEnd) * 0.1, 1));
+    return {
+      progress: t, swapped, displayedScene, leftX, blindYs,
+      holdProgress, approachScale,
+      enterOpacity: 0, enterScale: 1,
+      returnOpacity, returnScale,
+      rosterProgress: 1,
+      mapCardProgress: 0,
+      scoreBarProgress: 0,
+      mappoolHeadProgress,
+    };
+  }
 
   if (toPlaying) {
     const enterOpacity = calloutEnv;
@@ -189,6 +222,7 @@ export function decidePrismTransition(input: {
   if (active && currentDirection && currentFrame) {
     const activeTarget: Scene = currentDirection === 'to-playing' ? 'playing' : 'mappool';
     if (targetScene === activeTarget) return { action: 'noop' };
+    if (currentDirection === 'roll-to-mappool') return { action: 'cancel' };
     if (targetScene === 'mappool' || targetScene === 'playing') {
       const nextDirection: PrismDirection = targetScene === 'playing' ? 'to-playing' : 'to-mappool';
       const openness = clamp(Math.abs(currentFrame.leftX) / PRISM_TIMING.doorTravelPx);

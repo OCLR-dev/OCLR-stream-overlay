@@ -5,7 +5,7 @@ interface Emphasis {
   scope: string;
   enabled?: boolean;
   visible?: boolean;
-  kind?: 'panel' | 'winner' | 'confirm' | 'pip';
+  kind?: 'panel' | 'winner' | 'confirm' | 'pip' | 'roll-choice' | 'roll-choice-right' | 'roll-lock' | 'roll-sheen';
   when?: boolean;
 }
 
@@ -100,6 +100,43 @@ function emphasize(element: HTMLElement, kind?: Emphasis['kind'], value?: unknow
     }
     return;
   }
+  if (kind === 'roll-choice' || kind === 'roll-choice-right') {
+    const dx = kind === 'roll-choice-right' ? 18 : -18;
+    const frames: Keyframe[] = [
+      { opacity: 0.2, transform: `translate3d(${dx}px, 0, 0) scale(0.96)`, easing: 'cubic-bezier(.16, 1, .3, 1)' },
+      { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1.025)', offset: .62, easing: 'ease-out' },
+      { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+    ];
+    const animation = element.animate(frames, { duration: 380, easing: 'linear' });
+    running.set(element, animation);
+    animation.onfinish = () => { if (running.get(element) === animation) running.delete(element); };
+    animation.oncancel = animation.onfinish;
+    return;
+  }
+  if (kind === 'roll-lock') {
+    const frames: Keyframe[] = [
+      { opacity: 0.55, transform: 'scale(0.9)', easing: 'cubic-bezier(.16, 1, .3, 1)' },
+      { opacity: 1, transform: 'scale(1.06)', offset: .45, easing: 'ease-out' },
+      { opacity: 1, transform: 'scale(1)' },
+    ];
+    const animation = element.animate(frames, { duration: 400, easing: 'linear' });
+    running.set(element, animation);
+    animation.onfinish = () => { if (running.get(element) === animation) running.delete(element); };
+    animation.oncancel = animation.onfinish;
+    return;
+  }
+  if (kind === 'roll-sheen') {
+    const frames: Keyframe[] = [
+      { opacity: 0, transform: 'translate3d(-110%, 0, 0) skewX(-18deg)', easing: 'cubic-bezier(.22, 1, .36, 1)' },
+      { opacity: 0.32, transform: 'translate3d(-10%, 0, 0) skewX(-18deg)', offset: .35, easing: 'cubic-bezier(.22, 1, .36, 1)' },
+      { opacity: 0, transform: 'translate3d(120%, 0, 0) skewX(-18deg)' },
+    ];
+    const animation = element.animate(frames, { duration: 540, easing: 'linear' });
+    running.set(element, animation);
+    animation.onfinish = () => { if (running.get(element) === animation) running.delete(element); };
+    animation.oncancel = animation.onfinish;
+    return;
+  }
   const frames: Keyframe[] = kind === 'pip'
     ? [{ opacity: .45, transform: 'scale(.82)' }, { opacity: 1, transform: 'scale(1)' }]
     : kind === 'winner'
@@ -142,9 +179,13 @@ export const vSceneReveal: Directive<HTMLElement, Emphasis> = {
         (value.scope !== oldValue.scope || value.enabled === false || !scene?.contains(element))) cancelEmphasis(element);
     }
     if (!shouldEmphasize(value, oldValue) || reducedMotion()) return;
+    const sharedRosterPair = (oldValue.value === 'roll' && value.value === 'mappool')
+      || (oldValue.value === 'mappool' && value.value === 'roll');
     scene?.querySelectorAll<HTMLElement>(sceneSurfaces).forEach(element => {
       // A stalled entrance animation must not leave Roll or BP content transparent.
       if (element.matches('.roll-body, .mappool-body')) return;
+      // Roll and Mappool share the exact same lower-deck RosterFooter geometry.
+      if (sharedRosterPair && element.classList.contains('roster-footer')) return;
       // Guard future layout changes: a surface containing a capture is never animated.
       if (element.matches('[data-game-capture]') || element.querySelector('[data-game-capture]')) return;
       emphasize(element, element.classList.contains('p-vic-frontpage') ? 'winner' : 'panel');

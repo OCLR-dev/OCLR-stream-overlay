@@ -32,6 +32,9 @@ export interface PrismReturnInfo {
   warmup: boolean;
   nextPhase: string;
   nextTeam: 'a' | 'b' | null;
+  pickFirst?: 'a' | 'b' | null;
+  banFirst?: 'a' | 'b' | null;
+  exhibition?: boolean;
 }
 
 const props = defineProps<{
@@ -46,7 +49,20 @@ const props = defineProps<{
 }>();
 
 const showMapCallout = computed(() => props.direction === 'to-playing' && props.callout.hasMap);
-const showReturnCard = computed(() => props.direction === 'to-mappool' || !props.callout.hasMap);
+const showRollCard = computed(() => props.direction === 'roll-to-mappool');
+const showReturnCard = computed(() => props.direction === 'to-mappool' || (props.direction === 'to-playing' && !props.callout.hasMap));
+const rollOrderSlots = computed(() => {
+  const info = props.returnInfo;
+  if (!info) return [];
+  const items: Array<{ key: 'ban' | 'pick'; label: string; team: 'a' | 'b'; name: string }> = [];
+  if (!info.exhibition && (info.banFirst === 'a' || info.banFirst === 'b')) {
+    items.push({ key: 'ban', label: 'FIRST BAN', team: info.banFirst, name: info.names[info.banFirst] || (info.banFirst === 'a' ? 'RED' : 'BLUE') });
+  }
+  if (info.pickFirst === 'a' || info.pickFirst === 'b') {
+    items.push({ key: 'pick', label: 'FIRST PICK', team: info.pickFirst, name: info.names[info.pickFirst] || (info.pickFirst === 'a' ? 'RED' : 'BLUE') });
+  }
+  return items;
+});
 
 const slotEyebrow = computed(() => {
   if (props.callout.accentTone === 'tb') return 'TIEBREAKER';
@@ -148,8 +164,8 @@ function applyFrame(f: PrismFrame) {
   }
 
   if (returnStageEl.value) {
-    const rawOp = props.direction === 'to-mappool' ? f.returnOpacity : f.enterOpacity;
-    const rawScale = props.direction === 'to-mappool' ? f.returnScale : f.enterScale;
+    const rawOp = props.direction === 'to-playing' ? f.enterOpacity : f.returnOpacity;
+    const rawScale = props.direction === 'to-playing' ? f.enterScale : f.returnScale;
     const ro = rawOp.toFixed(3);
     if (ro !== lastReturnOp) {
       lastReturnOp = ro;
@@ -218,6 +234,69 @@ onUnmounted(() => {
             </div>
             <div ref="enterRuleEl" class="p-tr-rule"></div>
           </div>
+        </div>
+      </div>
+
+      <!-- Direction C (Roll -> Mappool, 1400ms hold): Ceremonial BP Opening Order Plaque -->
+      <div v-if="showRollCard" ref="returnStageEl" class="p-tr-callout p-tr-callout--roll">
+        <div class="p-tr-osu-bg">
+          <svg viewBox="0 0 1240 740" fill="none" focusable="false">
+            <path d="M 80 540 C 260 540, 320 200, 620 370 C 920 540, 980 200, 1160 200"
+              stroke="rgba(28,25,22,0.065)" stroke-width="58" stroke-linecap="round" />
+            <path d="M 80 540 C 260 540, 320 200, 620 370 C 920 540, 980 200, 1160 200"
+              stroke="rgba(28,25,22,0.12)" stroke-width="1.5" stroke-dasharray="6 8" />
+            <circle ref="approachRingEl" class="p-tr-approach" cx="620" cy="370" r="248" stroke="var(--accent-on-light, var(--accent))" stroke-opacity="0.28" stroke-width="2" stroke-dasharray="10 8" />
+            <circle cx="620" cy="370" r="196" stroke="rgba(28,25,22,0.08)" stroke-width="1.5" />
+          </svg>
+        </div>
+
+        <div class="p-tr-return-card p-tr-roll-card" :data-has-foot="returnInfo?.nextPhase ? '1' : '0'">
+          <div class="p-tr-ret-top">
+            <span class="p-tr-ret-stage">{{ returnInfo?.stageLine || 'MAPPOOL' }}</span>
+            <span class="p-tr-ret-brand">
+              <template v-if="brand?.custom">
+                <img v-if="brand.logoMode === 'image' && brand.logoUrl" class="p-tr-ret-logo" :src="brand.logoUrl" alt="" decoding="async" />
+                <span v-else-if="brand.logoMode !== 'hidden' && brand.title">{{ brand.title }}</span>
+              </template>
+              <img v-else class="p-tr-ret-logo p-tr-ret-logo--oclr" :src="oclrLogo" alt="" width="72" height="22" decoding="async" />
+            </span>
+          </div>
+
+          <div v-if="rollOrderSlots.length" class="p-tr-roll-body" :data-cols="rollOrderSlots.length">
+            <div v-for="slot in rollOrderSlots" :key="slot.key" class="p-tr-roll-col" :data-team="slot.team">
+              <span class="p-tr-roll-kicker">{{ slot.label }}</span>
+              <div class="p-tr-roll-team">
+                <div class="p-tr-ret-flag">{{ teamInitial(slot.name) }}</div>
+                <strong class="p-tr-roll-name">{{ slot.name }}</strong>
+              </div>
+            </div>
+          </div>
+
+          <div v-else class="p-tr-ret-main p-tr-roll-fallback">
+            <div class="p-tr-ret-team p-tr-ret-team--a">
+              <div class="p-tr-ret-id">
+                <div class="p-tr-ret-flag">{{ teamInitial(returnInfo?.names.a) }}</div>
+                <div class="p-tr-ret-name">{{ returnInfo?.names.a || 'RED' }}</div>
+              </div>
+            </div>
+            <div class="p-tr-ret-crest">
+              <div class="p-tr-ret-circle">VS</div>
+            </div>
+            <div class="p-tr-ret-team p-tr-ret-team--b">
+              <div class="p-tr-ret-id">
+                <div class="p-tr-ret-flag">{{ teamInitial(returnInfo?.names.b) }}</div>
+                <div class="p-tr-ret-name">{{ returnInfo?.names.b || 'BLUE' }}</div>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="returnInfo?.nextPhase" class="p-tr-ret-foot">
+            <b :data-next-team="returnInfo.nextTeam || undefined">
+              <template v-if="returnInfo.nextTeam === 'a'">‹ </template>{{ returnInfo.nextPhase }}<template v-if="returnInfo.nextTeam === 'b'"> ›</template>
+            </b>
+          </div>
+
+          <div ref="enterRuleEl" class="p-tr-rule"></div>
         </div>
       </div>
 

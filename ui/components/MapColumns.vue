@@ -28,7 +28,7 @@ const confirmBinding = (entry: { id: string; status: string; actionTeam: 'a' | '
     settledMarks.get(entry.id),
     prism.active.value,
   );
-  const returningToPool = prism.active.value && prism.direction.value === 'to-mappool';
+  const returningToPool = prism.active.value && (prism.direction.value === 'to-mappool' || prism.direction.value === 'roll-to-mappool');
   return { value, scope: motionScope.value, enabled: motionReady.value, visible: displayedScene.value === 'mappool' && !returningToPool, when, kind: 'confirm' as const };
 };
 

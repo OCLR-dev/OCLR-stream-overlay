@@ -4,7 +4,7 @@ import { vEmphasize } from '../motion';
 import { useOverlay } from '../useOverlay';
 import RosterFooter from './RosterFooter.vue';
 
-const { state, displayedScene, view, motionScope } = useOverlay();
+const { state, displayedScene, view, motionScope, motionReady } = useOverlay();
 
 const rollVal = (team: 'a' | 'b') => {
   const value = view.value.roll?.[team];
@@ -32,6 +32,8 @@ const barPercent = (team: 'a' | 'b') => {
 const hasOrder = computed(() => state.pickFirst !== 'unknown' || state.banFirst !== 'unknown');
 const pickTeam = computed(() => (state.pickFirst === 'a' || state.pickFirst === 'b' ? state.pickFirst : null));
 const banTeam = computed(() => (state.banFirst === 'a' || state.banFirst === 'b' ? state.banFirst : null));
+const orderLocked = computed(() => Boolean(pickTeam.value && (banTeam.value || view.value.exhibition)));
+const rollMotionEnabled = computed(() => motionReady.value && displayedScene.value === 'roll');
 </script>
 
 <template>
@@ -72,10 +74,14 @@ const banTeam = computed(() => (state.banFirst === 'a' || state.banFirst === 'b'
           </article>
         </div>
 
-        <div class="p-roll-decision" :class="{ 'is-pending': !hasOrder }"
-          v-emphasize="{ value: [state.pickFirst, state.banFirst], scope: motionScope, enabled: displayedScene === 'roll' }">
-          <template v-if="hasOrder">
-            <div class="p-rd-side">
+        <div class="p-roll-decision" :class="{ 'is-pending': !hasOrder, 'is-locked': orderLocked }"
+          :data-pick-team="pickTeam || 'none'" :data-ban-team="banTeam || 'none'">
+          <span class="p-rd-sheen" aria-hidden="true"
+            v-emphasize="{ value: orderLocked ? `${pickTeam}:${banTeam || 'ex'}` : null, scope: motionScope, enabled: rollMotionEnabled, when: orderLocked, kind: 'roll-sheen' }"></span>
+
+          <div v-show="hasOrder" class="p-rd-grid">
+            <div class="p-rd-side p-rd-side--a" :data-team="pickTeam || 'none'"
+              v-emphasize="{ value: pickTeam, scope: motionScope, enabled: rollMotionEnabled, when: !!pickTeam, kind: 'roll-choice' }">
               <template v-if="pickTeam">
                 <span class="p-rd-badge" :class="`p-rd-badge--${pickTeam}`" data-first-action="pick">FIRST PICK</span>
                 <strong class="p-rd-team" :title="view.names[pickTeam]">{{ view.names[pickTeam] }}</strong>
@@ -83,17 +89,22 @@ const banTeam = computed(() => (state.banFirst === 'a' || state.banFirst === 'b'
               <span v-else class="p-rd-empty">FIRST PICK · PENDING</span>
             </div>
 
-            <span class="p-rd-mid">{{ pickTeam && banTeam ? 'BP ORDER LOCKED' : 'BP ORDER' }}</span>
+            <span class="p-rd-mid" :class="{ 'is-locked': orderLocked }"
+              v-emphasize="{ value: orderLocked, scope: motionScope, enabled: rollMotionEnabled, when: orderLocked, kind: 'roll-lock' }">
+              {{ orderLocked ? 'BP ORDER LOCKED' : 'BP ORDER' }}
+            </span>
 
-            <div class="p-rd-side p-rd-side--b">
+            <div class="p-rd-side p-rd-side--b" :data-team="banTeam || 'none'"
+              v-emphasize="{ value: banTeam, scope: motionScope, enabled: rollMotionEnabled, when: !!banTeam, kind: 'roll-choice-right' }">
               <template v-if="banTeam">
                 <span class="p-rd-badge" :class="`p-rd-badge--${banTeam}`" data-first-action="ban">FIRST BAN</span>
                 <strong class="p-rd-team" :title="view.names[banTeam]">{{ view.names[banTeam] }}</strong>
               </template>
               <span v-else class="p-rd-empty">{{ view.exhibition ? 'EXHIBITION · NO BAN' : 'FIRST BAN · PENDING' }}</span>
             </div>
-          </template>
-          <p v-else class="roll-order-pending">ORDER PENDING</p>
+          </div>
+
+          <p v-show="!hasOrder" class="roll-order-pending">ORDER PENDING</p>
         </div>
       </div>
     </div>
