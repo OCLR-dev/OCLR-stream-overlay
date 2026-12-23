@@ -153,6 +153,7 @@ const showStreamChat = computed(() => (s.value?.match.custom ? s.value.match.sho
 const showVictoryRecap = computed(() => (s.value?.match.custom ? s.value.match.showVictoryRecap === true : false));
 const ACCENT_PRESETS = [
   { hex: '#d9483b', label: '朱红（默认）' },
+  { hex: '#c96442', label: '陶土' },
   { hex: '#1d4ed8', label: '钴蓝' },
   { hex: '#0f766e', label: '黛青' },
   { hex: '#b45309', label: '赭金' },
