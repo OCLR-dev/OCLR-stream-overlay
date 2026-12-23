@@ -105,10 +105,10 @@ export function consoleAccentVars(rawHex?: string | null): Record<(typeof CONSOL
 export function broadcastAccentVars(rawHex?: string | null): Record<'--accent' | '--accent-on-light' | '--accent-on-dark', string> {
   const hex = normalizeHex(rawHex);
   const lum = relativeLuminance(hex);
-  const onLight = ensureContrast(hex, '#f3f1ec', '#14161a', 4.6);
+  const onLight = ensureContrast(hex, '#d5c9b6', '#1c1916', 4.6);
   const onDark = lum < 0.08 && saturation(hex) < 0.30
     ? '#f0b443'
-    : ensureContrast(hex, '#14161a', '#ffffff', 4.6);
+    : ensureContrast(hex, '#1c1916', '#ffffff', 4.6);
   return {
     '--accent': hex,
     '--accent-on-light': onLight,

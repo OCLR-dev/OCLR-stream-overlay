@@ -47,14 +47,14 @@ const isTbDecider = computed(() => mapMod.value === 'TB' && !view.value.warmup);
 const effectivePickTeam = computed(() => (view.value.warmup ? null : view.value.pickTeam || null));
 const mapKicker = computed(() => {
   if (view.value.warmup) return 'WARM-UP';
-  if (isTbDecider.value) return 'FINAL DECIDER';
+  if (isTbDecider.value) return '';
   if (effectivePickTeam.value === 'a') {
-    return view.value.pickTeamName ? `◀ RED PICK · ${view.value.pickTeamName}` : '◀ RED PICK';
+    return view.value.pickTeamName ? `◀ ${view.value.pickTeamName}` : '';
   }
   if (effectivePickTeam.value === 'b') {
-    return view.value.pickTeamName ? `BLUE PICK · ${view.value.pickTeamName} ▶` : 'BLUE PICK ▶';
+    return view.value.pickTeamName ? `${view.value.pickTeamName} ▶` : '';
   }
-  return 'NOW PLAYING';
+  return '';
 });
 const pickBadge = computed(() => {
   if (view.value.warmup) return null;
@@ -120,8 +120,8 @@ const telemetryRows = computed(() => {
     </div>
 
     <div class="current-map p-map-body">
-      <div class="p-map-kicker">
-        <span class="p-map-kicker-badge" :data-pick-kind="pickBadge?.kind || 'none'">{{ mapKicker }}</span>
+      <div v-if="mapKicker || view.ex" class="p-map-kicker">
+        <span v-if="mapKicker" class="p-map-kicker-badge" :data-pick-kind="pickBadge?.kind || 'none'">{{ mapKicker }}</span>
         <span v-if="view.ex" class="map-chip" data-map-ex data-format="ex" :data-ex-team="state.exTeam" :title="view.exTitle || view.exLabel" :aria-label="view.exTitle || view.exLabel">{{ view.exLabel }}</span>
       </div>
       <strong :title="mapTitle">{{ mapTitle }}</strong>

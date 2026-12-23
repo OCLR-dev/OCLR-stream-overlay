@@ -4,6 +4,7 @@ import { broadcastAccentVars, consoleAccentVars, contrastRatio } from '../ui/con
 
 const PRESET_COLORS = [
   '#d9483b',
+  '#c96442',
   '#1d4ed8',
   '#0f766e',
   '#b45309',
@@ -35,19 +36,21 @@ test('consoleAccentVars guarantees WCAG >= 4.5:1 across all presets and extreme 
   for (const bright of ['#00d4ff', '#22d3ee', '#eab308', '#f59e0b', '#22c55e', '#ffffff']) {
     assert.equal(consoleAccentVars(bright)['--accent-ink'], '#14161a', `${bright} must use dark ink on buttons`);
   }
-  for (const mid of ['#d9483b', '#1d4ed8', '#0f766e', '#b45309', '#be185d']) {
+  for (const mid of ['#d9483b', '#c96442', '#1d4ed8', '#0f766e', '#b45309', '#be185d']) {
     assert.equal(consoleAccentVars(mid)['--accent-ink'], '#ffffff', `${mid} keeps white ink on buttons`);
   }
 });
 
-test('broadcastAccentVars guarantees WCAG >= 4.5:1 on both xuan paper and charcoal ink surfaces', () => {
+test('broadcastAccentVars guarantees WCAG >= 4.5:1 on warm clay paper and charcoal ink surfaces', () => {
   for (const hex of [...PRESET_COLORS, ...EXTREME_COLORS, null, undefined, 'bad']) {
     const vars = broadcastAccentVars(hex);
-    const onPaper = contrastRatio(vars['--accent-on-light'], '#f3f1ec');
-    const onWhite = contrastRatio(vars['--accent-on-light'], '#ffffff');
-    const onInk = contrastRatio(vars['--accent-on-dark'], '#14161a');
+    const onPaper2 = contrastRatio(vars['--accent-on-light'], '#d5c9b6');
+    const onPaper = contrastRatio(vars['--accent-on-light'], '#e1d7c6');
+    const onSurface = contrastRatio(vars['--accent-on-light'], '#ebe3d5');
+    const onInk = contrastRatio(vars['--accent-on-dark'], '#1c1916');
+    assert.ok(onPaper2 >= 4.5, `broadcast on-paper-2 contrast for ${hex}: ${onPaper2.toFixed(2)}`);
     assert.ok(onPaper >= 4.5, `broadcast on-paper contrast for ${hex}: ${onPaper.toFixed(2)}`);
-    assert.ok(onWhite >= 4.5, `broadcast on-white contrast for ${hex}: ${onWhite.toFixed(2)}`);
+    assert.ok(onSurface >= 4.5, `broadcast on-surface contrast for ${hex}: ${onSurface.toFixed(2)}`);
     assert.ok(onInk >= 4.5, `broadcast on-ink contrast for ${hex}: ${onInk.toFixed(2)}`);
   }
 

@@ -40,8 +40,8 @@
   position: relative;
   width: 320px;
   height: 740px;
-  background: linear-gradient(180deg, #edeae1 0%, #f3f1ec 75%, #faf9f5 100%);
-  border-right: 1px solid rgba(20, 22, 26, 0.10);
+  background: linear-gradient(180deg, #d7ccb9 0%, #e1d7c6 72%, #ebe3d5 100%);
+  border-right: 1px solid rgba(28, 25, 22, 0.12);
   transform: translate3d(0, -760px, 0);
   will-change: transform;
 }
@@ -55,7 +55,7 @@
   height: 5px;
   background: var(--curtain-edge);
 }
-.p-blind--even::after { background: #14161a; }
+.p-blind--even::after { background: #1c1916; }
 
 /* Callout Overlay Containers */
 .p-tr-callout {
@@ -73,7 +73,7 @@
 .p-tr-watermark {
   position: absolute;
   font: 800 320px/1 var(--display);
-  color: rgba(20, 22, 26, 0.045);
+  color: rgba(28, 25, 22, 0.05);
   letter-spacing: 0.06em;
   pointer-events: none;
   white-space: nowrap;
@@ -84,9 +84,9 @@
   grid-template-columns: 164px minmax(0, 1fr);
   min-width: 840px;
   max-width: 1180px;
-  background: #ffffff;
-  border: 1px solid rgba(20, 22, 26, 0.28);
-  box-shadow: 0 28px 70px rgba(20, 22, 26, 0.14);
+  background: #ebe3d5;
+  border: 1px solid rgba(28, 25, 22, 0.30);
+  box-shadow: 0 28px 70px rgba(28, 25, 22, 0.16);
 }
 .p-tr-slot-box {
   background: var(--prism-mod-bg);
@@ -125,7 +125,7 @@
   right: 0;
   bottom: 0;
   height: 4px;
-  background: #14161a;
+  background: #1c1916;
   transform-origin: left center;
   transform: scaleX(0);
   will-change: transform;
@@ -140,14 +140,14 @@
 }
 .p-tr-title {
   font: 800 38px/1.15 var(--sans);
-  color: #14161a;
+  color: #1c1916;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .p-tr-sub {
-  font: 500 17px/1.25 var(--sans);
-  color: #686e7a;
+  font: 600 18px/1.25 var(--sans);
+  color: #494137;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -157,8 +157,8 @@
   flex-wrap: wrap;
   gap: 14px;
   margin-top: 4px;
-  font: 700 13px/1 var(--mono);
-  color: #373c46;
+  font: 700 14px/1 var(--mono);
+  color: #312c26;
 }
 
 /* Direction B (Playing -> Mappool): osu! Drafting Motif + Live Match Return Stamp */
@@ -185,25 +185,25 @@
   position: relative;
   min-width: 920px;
   max-width: 1180px;
-  background: #ffffff;
-  border: 1px solid rgba(20, 22, 26, 0.28);
-  border-bottom: 4px solid #14161a;
-  box-shadow: 0 28px 70px rgba(20, 22, 26, 0.14);
+  background: #ebe3d5;
+  border: 1px solid rgba(28, 25, 22, 0.30);
+  border-bottom: 4px solid #1c1916;
+  box-shadow: 0 28px 70px rgba(28, 25, 22, 0.16);
   display: flex;
   flex-direction: column;
 }
 .p-tr-ret-top {
   padding: 13px 32px;
-  background: #14161a;
-  color: #f3f1ec;
+  background: #1c1916;
+  color: #ebe3d5;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 18px;
-  font: 700 13px/1 var(--mono);
+  font: 700 14px/1 var(--mono);
   letter-spacing: 0.14em;
 }
-.p-tr-ret-stage { color: #f3f1ec; }
+.p-tr-ret-stage { color: #ebe3d5; }
 .p-tr-ret-brand {
   display: inline-flex;
   align-items: center;
@@ -252,8 +252,8 @@
 .p-tr-ret-team--a .p-tr-ret-flag { background: #dc2638; }
 .p-tr-ret-team--b .p-tr-ret-flag { background: #1d4ed8; }
 .p-tr-ret-name {
-  font: 800 28px/1.15 var(--sans);
-  color: #14161a;
+  font: 800 30px/1.15 var(--sans);
+  color: #1c1916;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -278,13 +278,13 @@
   width: 64px;
   height: 64px;
   border-radius: 50%;
-  border: 3px solid #14161a;
+  border: 3px solid #1c1916;
   position: relative;
   display: grid;
   place-items: center;
   font: 800 20px/1 var(--display);
   letter-spacing: 0.06em;
-  color: #14161a;
+  color: #1c1916;
 }
 .p-tr-ret-circle::before {
   content: '';
@@ -296,16 +296,16 @@
 
 .p-tr-ret-foot {
   padding: 12px 32px;
-  background: #faf9f6;
-  border-top: 1px solid rgba(20, 22, 26, 0.14);
+  background: #dfd5c4;
+  border-top: 1px solid rgba(28, 25, 22, 0.16);
   display: flex;
   justify-content: center;
   align-items: center;
-  font: 800 14px/1 var(--mono);
+  font: 800 15px/1 var(--mono);
   letter-spacing: 0.12em;
-  color: #14161a;
+  color: #1c1916;
 }
-.p-tr-ret-foot b { color: #14161a; }
+.p-tr-ret-foot b { color: #1c1916; }
 .p-tr-ret-foot b[data-next-team='a'] { color: #dc2638; }
 .p-tr-ret-foot b[data-next-team='b'] { color: #1d4ed8; }
 

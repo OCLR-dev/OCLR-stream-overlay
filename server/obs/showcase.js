@@ -220,8 +220,8 @@ export const showcaseArtwork = 'Overlay · Showcase 过场美术';
 const artworkTransform = { alignment: 5, positionX: 0, positionY: 0, scaleX: 1, scaleY: 1,
   rotation: 0, boundsType: 'OBS_BOUNDS_NONE', cropTop: 0, cropRight: 0, cropBottom: 0, cropLeft: 0 };
 const coverKinds = ['color_source_v3', 'color_source_v2', 'color_source'];
-const coverSettings = { width: 1600, height: 800, color: 0xffecf1f3 };
-const legacyCoverColors = new Set([0xff281633]);
+const coverSettings = { width: 1600, height: 800, color: 0xffc6d7e1 };
+const legacyCoverColors = new Set([0xff281633, 0xffecf1f3]);
 const matchesCoverSettings = (settings, { allowLegacy = false } = {}) =>
   settings?.width === coverSettings.width &&
   settings?.height === coverSettings.height &&
