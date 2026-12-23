@@ -150,6 +150,7 @@ const logoMode = computed(() => s.value?.match.logoMode || (s.value?.match.logoU
 const logoUrl = computed(() => (s.value?.match.logoUpdatedAt ? `/api/custom-logo?v=${encodeURIComponent(s.value.match.logoUpdatedAt)}` : null));
 const accentColor = computed(() => s.value?.match.accentColor || '#d9483b');
 const showStreamChat = computed(() => (s.value?.match.custom ? s.value.match.showStreamChat === true : true));
+const showVictoryRecap = computed(() => (s.value?.match.custom ? s.value.match.showVictoryRecap === true : false));
 const ACCENT_PRESETS = [
   { hex: '#d9483b', label: '朱红（默认）' },
   { hex: '#1d4ed8', label: '钴蓝' },
@@ -1246,6 +1247,11 @@ onUnmounted(() => {
                   <input type="checkbox" :checked="showStreamChat" :disabled="disabled"
                     @change="run('setting', { field: 'showStreamChat', value: ($event.target as HTMLInputElement).checked })">
                   显示右下角直播间弹幕窗（开启后在 /overlay 与 /showcase?clean=1 预留暗底弹幕岛供 OBS 合成）
+                </label>
+                <label class="operator-check">
+                  <input type="checkbox" :checked="showVictoryRecap" :disabled="disabled"
+                    @change="run('setting', { field: 'showVictoryRecap', value: ($event.target as HTMLInputElement).checked })">
+                  在 Winner 画面显示逐图战报（默认关闭，开启后右侧展示完整 SERIES SCORECARD）
                 </label>
               </div>
             </details>

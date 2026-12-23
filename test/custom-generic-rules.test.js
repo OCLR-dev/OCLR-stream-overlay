@@ -184,22 +184,27 @@ test('OBS captureTransform and modeSlots match Paper & Ink 1920x1080 cutouts for
   assert.deepEqual(box('B4', '16x9', 4), [1440, 482, 480, 270]);
 });
 
-test('custom match validates, persists, and propagates accentColor and showStreamChat across session, template, next-match and Showcase', async t => {
+test('custom match validates, persists, and propagates accentColor, showStreamChat and showVictoryRecap across session, template, next-match and Showcase', async t => {
   let s = newCustomSession();
   assert.equal(s.match.accentColor, '#d9483b');
   assert.equal(s.match.showStreamChat, false);
+  assert.equal(s.match.showVictoryRecap, false);
 
   // Validation guards
   assert.throws(() => set(s, 'accentColor', 'red'), /Hex/);
   assert.throws(() => set(s, 'accentColor', '#123'), /Hex/);
   assert.throws(() => set(s, 'showStreamChat', 'yes'), /弹幕窗/);
+  assert.throws(() => set(s, 'showVictoryRecap', 'yes'), /逐图战报/);
   assert.throws(() => set(newSession(), 'accentColor', '#1d4ed8'), /Hex/);
+  assert.throws(() => set(newSession(), 'showVictoryRecap', true), /逐图战报/);
 
   // Valid updates + reset
   s = set(s, 'accentColor', '#0F766E');
   assert.equal(s.match.accentColor, '#0f766e');
   s = set(s, 'showStreamChat', true);
   assert.equal(s.match.showStreamChat, true);
+  s = set(s, 'showVictoryRecap', true);
+  assert.equal(s.match.showVictoryRecap, true);
 
   // Persist & reload through SessionStore
   const dir = await mkdtemp(join(tmpdir(), 'custom-theme-'));
@@ -212,6 +217,7 @@ test('custom match validates, persists, and propagates accentColor and showStrea
   t.after(() => restored.close());
   assert.equal(restored.state.match.accentColor, '#0f766e');
   assert.equal(restored.state.match.showStreamChat, true);
+  assert.equal(restored.state.match.showVictoryRecap, true);
 
   // Showcase brand propagates accentColor and showStreamChat
   const showcase = new ShowcaseStore(restored, { websiteEnabled: false });
@@ -219,16 +225,17 @@ test('custom match validates, persists, and propagates accentColor and showStrea
   assert.equal(showcase.snapshot().brand?.accentColor, '#0f766e');
   assert.equal(showcase.snapshot().brand?.showStreamChat, true);
 
-  // next-match preserves accentColor and showStreamChat
+  // next-match preserves accentColor, showStreamChat and showVictoryRecap
   await restored.command({ id: randomUUID(), version: restored.state.version, type: 'next-match', payload: {} });
   assert.equal(restored.state.match.accentColor, '#0f766e');
   assert.equal(restored.state.match.showStreamChat, true);
+  assert.equal(restored.state.match.showVictoryRecap, true);
 
   // Empty string resets accentColor back to default
   const reset = set(restored.state, 'accentColor', '');
   assert.equal(reset.match.accentColor, '#d9483b');
 
-  // Template import syncs accentColor and showStreamChat
+  // Template import syncs accentColor, showStreamChat and showVictoryRecap
   const fromTpl = sessionFromTemplate({
     format: 'custom-match-config-v1',
     title: 'Test Cup',
@@ -236,11 +243,13 @@ test('custom match validates, persists, and propagates accentColor and showStrea
     bestOf: 9,
     accentColor: '#1d4ed8',
     showStreamChat: true,
+    showVictoryRecap: true,
     teams: { a: { name: 'Red', roster: [] }, b: { name: 'Blue', roster: [] } },
     pool,
   });
   assert.equal(fromTpl.match.accentColor, '#1d4ed8');
   assert.equal(fromTpl.match.showStreamChat, true);
+  assert.equal(fromTpl.match.showVictoryRecap, true);
 });
 
 test('custom logo handler validates uploads, updates session & Showcase brand, and supports delete', async t => {
