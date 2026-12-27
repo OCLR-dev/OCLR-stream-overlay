@@ -279,19 +279,34 @@ test('static HTML parser rejects invalid counts and does not execute embedded sc
   assert.throws(() => parseLdcImportFile('<html><body>no array</body></html>'), /未在 HTML 中找到 players/);
 });
 
-test('stable uses modded client scores and estimates only the individual SW1 mods', () => {
+test('stable uses modded client scores and supports ScoreV2 single and combo mods (HD/HR/DT/NC)', () => {
   assert.equal(resolveUnmoddedScore({ score: 500000, mods: 'NF' }).unmoddedScore, 500000);
   assert.equal(resolveUnmoddedScore({ score: 500000, mods: 'None' }).unmoddedScore, 500000);
   assert.equal(resolveUnmoddedScore({ score: 500000, mods: 'NFV2' }).unmoddedScore, 500000);
   assert.equal(resolveUnmoddedScore({ score: 1044691, mods: 'HR', unmoddedScore: 985558 }).unmoddedScore, 985558);
 
-  for (const [mods, score, expected] of [['NFHDv2', 473354, 446560], ['hr+nf', 110000, 100000], ['DTNFv2', 702930, 585775], ['DT', 3, 3], ['HD', 0, 0]]) {
+  for (const [mods, score, expected, expectedPct] of [
+    ['NFHDv2', 473354, 446560, 106],
+    ['hr+nf', 110000, 100000, 110],
+    ['DTNFv2', 702930, 585775, 120],
+    ['NC', 702930, 585775, 120],
+    ['DTNC', 702930, 585775, 120],
+    ['DT', 3, 3, 120],
+    ['HD', 0, 0, 106],
+    ['HDHR', 583000, 500000, 116.6],
+    ['NFHDHRv2', 583006, 500005, 116.6],
+    ['HDDT', 636000, 500000, 127.2],
+    ['HDNC', 636000, 500000, 127.2],
+    ['HRDT', 660000, 500000, 132],
+    ['HDHRDT', 699600, 500000, 139.92],
+  ]) {
     const res = resolveUnmoddedScore({ mods, score });
-    assert.equal(res.status, 'estimated');
+    assert.equal(res.status, 'estimated', `mods=${mods}`);
     assert.equal(res.clientScore, score);
-    assert.equal(res.unmoddedScore, expected);
+    assert.equal(res.unmoddedScore, expected, `mods=${mods}`);
+    assert.equal(res.modPercent, expectedPct, `mods=${mods}`);
   }
-  for (const mods of ['HDHR', 'HDDT', 'HDHD', 'NC', 'EZ', 'NFEZ', 'HT', 'FL', '', null, undefined]) {
+  for (const mods of ['HDHD', 'HRHR', 'DTDT', 'DTNCNC', 'EZ', 'NFEZ', 'HT', 'FL', '', null, undefined]) {
     const res = resolveUnmoddedScore({ score: 654321, mods });
     assert.equal(res.status, 'unverified-mod', `mods=${String(mods)}`);
     assert.equal(res.unmoddedScore, null);
@@ -528,6 +543,7 @@ test('LDC rounds before and after the curve, preserves stable scores and blocks 
   });
   Object.assign(players[0], { mods: 'NFHDv2', score: 473354 });
   Object.assign(players[1], { mods: 'HR', score: 110000, unmoddedScore: 99999 });
+  Object.assign(players[2], { mods: 'HDHR', score: 233200 }); // unmodded 200000 -> base 300000 -> *1.166 = 349800
   Object.assign(players[3], { mods: 'DT', score: 1200000 });
   const result = evaluateLdcRoom({}, { tourney: { ipcState: 4, players } }, lock);
   assert.equal(result.players[0].rawScore, 473354);
@@ -535,9 +551,13 @@ test('LDC rounds before and after the curve, preserves stable scores and blocks 
   assert.equal(result.players[0].baseContribution, 610476);
   assert.equal(result.players[0].score, 647105);
   assert.equal(result.players[1].score, 164999);
+  assert.equal(result.players[2].rawScore, 233200);
+  assert.equal(result.players[2].unmoddedScore, 200000);
+  assert.equal(result.players[2].baseContribution, 300000);
+  assert.equal(result.players[2].score, 349800);
   assert.equal(result.players[3].zone, 'capped');
   assert.equal(result.players[3].score, 487500);
-  assert.equal(result.totalScore.left, 1449604);
+  assert.equal(result.totalScore.left, 1649404);
   assert.equal(result.totalScore.right, 600000);
   assert.equal(result.estimated, true);
   assert.equal(result.autoAwardAllowed, false);

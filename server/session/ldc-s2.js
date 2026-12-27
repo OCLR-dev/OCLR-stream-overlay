@@ -36,8 +36,14 @@ export const DEFAULT_LDC_MASK = Object.freeze({
 
 const SIDES = ['left', 'right'];
 const DECIMAL_RE = /^\d+(?:\.\d+)?$/;
-// SW1 MP 122348886. Only the single scoring mods observed in this match.
-const MOD_PERCENT = new Map([['', 100], ['HD', 106], ['HR', 110], ['DT', 120]]);
+// ScoreV2 scoring mod multipliers as exact integer percentages; combinations multiply (e.g. HDHR = 1.06 * 1.10 = 1.166).
+const MOD_PERCENT = new Map([['HD', 106], ['HR', 110], ['DT', 120], ['NC', 120]]);
+
+const roundRatioHalfUp = (value, num, den) => {
+  const n = BigInt(value) * BigInt(num);
+  const d = BigInt(den);
+  return Number((n * 2n + d) / (d * 2n));
+};
 
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -479,25 +485,57 @@ export function normalizeLdcS2Config(input, current = null) {
 }
 
 // stable reports a modded score. Round on both sides of the LDC curve,
-// using integer percentages so a half point cannot slip below the boundary.
+// using exact integer ratios so a half point cannot slip below the boundary.
 export function resolveUnmoddedScore(player) {
   const clientScore = Number.isSafeInteger(player?.score) && player.score >= 0 ? player.score : null;
   const mods = player?.mods ?? null;
   const name = typeof mods === 'string' ? mods.toUpperCase().replace(/[\s+]/g, '') : '';
-  const tokens = name.match(/SCOREV2|NONE|NM|NF|V2|HD|HR|DT/g);
-  const scoring = tokens?.filter(token => MOD_PERCENT.has(token)) ?? [];
-  const modPercent = tokens?.join('') === name && scoring.length <= 1
-    ? MOD_PERCENT.get(scoring[0] ?? '') : null;
-  const base = { clientScore, mods, modPercent };
+  const tokens = name ? name.match(/SCOREV2|NONE|NM|NF|V2|HD|HR|DT|NC/g) : null;
+  let modNum = null;
+  let modDen = null;
+  if (tokens && tokens.join('') === name) {
+    let valid = true;
+    const seen = new Set();
+    let num = 1;
+    let den = 1;
+    for (const token of tokens) {
+      if (!MOD_PERCENT.has(token)) continue;
+      // Nightcore implies DT in osu! bitmasks; treat DTNC as a single 1.20x speed mod, reject duplicates like HDHD.
+      const canonical = token === 'NC' ? 'DT' : token;
+      if (seen.has(token) || (token === 'DT' && seen.has('NC')) || (token === 'NC' && seen.has('DT'))) {
+        if ((token === 'NC' && seen.has('DT') && !seen.has('NC')) || (token === 'DT' && seen.has('NC') && !seen.has('DT'))) {
+          seen.add(token);
+          continue;
+        }
+        valid = false;
+        break;
+      }
+      seen.add(token);
+      if (canonical === 'DT' && seen.has('DT') && seen.has('NC')) continue;
+      num *= MOD_PERCENT.get(token);
+      den *= 100;
+    }
+    if (valid) {
+      // Reduce trailing factor of 10 pairs while keeping modDen >= 100 for clean display.
+      while (den > 100 && num % 10 === 0 && den % 10 === 0) {
+        num /= 10;
+        den /= 10;
+      }
+      modNum = num;
+      modDen = den;
+    }
+  }
+  const modPercent = modNum !== null && modDen !== null ? Number(((modNum * 100) / modDen).toFixed(4)) : null;
+  const base = { clientScore, mods, modPercent, modNum, modDen };
   if (Number.isSafeInteger(player?.unmoddedScore) && player.unmoddedScore >= 0) {
     return { ...base, status: 'confirmed', source: 'explicit-s', unmoddedScore: player.unmoddedScore };
   }
   if (clientScore === null) return { ...base, status: 'missing-score', source: 'none', unmoddedScore: null };
-  if (!modPercent) return { ...base, status: 'unverified-mod', source: 'unknown-mods', unmoddedScore: null };
-  if (modPercent === 100) return { ...base, status: 'confirmed', source: 'unmodded-client', unmoddedScore: clientScore };
+  if (!modNum || !modDen) return { ...base, status: 'unverified-mod', source: 'unknown-mods', unmoddedScore: null };
+  if (modNum === modDen) return { ...base, status: 'confirmed', source: 'unmodded-client', unmoddedScore: clientScore };
   return {
     ...base, status: 'estimated', source: 'mod-estimate',
-    unmoddedScore: Math.round(clientScore * 100 / modPercent),
+    unmoddedScore: roundRatioHalfUp(clientScore, modDen, modNum),
   };
 }
 
@@ -705,7 +743,9 @@ export function evaluateLdcRoom(state, frame, lockedSnapshot = null, runId = nul
       modPercent: rawRes.modPercent,
       canCorrect: Boolean(!isDuplicate && param && canCorrect),
       baseContribution: calc?.contribution ?? null,
-      score: calc && rawRes.modPercent ? Math.round(calc.contribution * rawRes.modPercent / 100) : calc?.contribution ?? null,
+      score: calc && rawRes.modNum && rawRes.modDen
+        ? roundRatioHalfUp(calc.contribution, rawRes.modNum, rawRes.modDen)
+        : calc?.contribution ?? null,
       zone: calc ? calc.zone : null,
       scoreStatus,
       estimated,
