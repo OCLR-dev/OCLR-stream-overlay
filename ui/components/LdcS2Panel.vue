@@ -32,10 +32,11 @@ const ROUNDS: Array<{ id: LdcS2RoundId; label: string; star: string }> = [
 
 const DEFAULT_MASK: Required<LdcS2Mask> = {
   align: 'top-center',
-  width: 204,
-  height: 46,
+  width: 188,
+  height: 44,
   offsetX: 0,
   offsetY: 0,
+  opacity: 88,
 };
 
 const MASK_ALIGN_OPTIONS: Array<{ id: LdcS2MaskAlign; label: string }> = [
@@ -56,6 +57,7 @@ const mask = computed<Required<LdcS2Mask>>(() => {
     height: m?.height ?? DEFAULT_MASK.height,
     offsetX: m?.offsetX ?? DEFAULT_MASK.offsetX,
     offsetY: m?.offsetY ?? DEFAULT_MASK.offsetY,
+    opacity: typeof m?.opacity === 'number' && Number.isFinite(m.opacity) ? m.opacity : DEFAULT_MASK.opacity,
   };
 });
 
@@ -302,6 +304,7 @@ watch(mask, value => {
   maskDraft.height = value.height;
   maskDraft.offsetX = value.offsetX;
   maskDraft.offsetY = value.offsetY;
+  maskDraft.opacity = value.opacity;
 }, { immediate: true, deep: true });
 
 function commitMask() {
@@ -313,6 +316,7 @@ function commitMask() {
       height: Math.round(Number(maskDraft.height) || DEFAULT_MASK.height),
       offsetX: Math.round(Number(maskDraft.offsetX) || 0),
       offsetY: Math.round(Number(maskDraft.offsetY) || 0),
+      opacity: Math.round(Number(maskDraft.opacity) || DEFAULT_MASK.opacity),
     },
   });
 }
@@ -625,6 +629,10 @@ const previewSamples = computed(() => {
                   {{ opt.label }}
                 </option>
               </ControlSelect>
+            </label>
+            <label>
+              不透明度 (%)
+              <input v-model.number="maskDraft.opacity" type="number" min="40" max="100" step="2" :disabled="disabled" @change="commitMask" />
             </label>
           </div>
           <div class="ldc-mask-grid">

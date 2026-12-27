@@ -27,13 +27,14 @@ export const LDC_AUTO_AWARD_MIN_MARGIN = 1000;
 export const LDC_MASK_ALIGNS = Object.freeze(['top-center', 'top-right']);
 
 // Centralized score mask defaults (px within a 480x360 4:3 game capture; 16:9 scales height proportionally).
-// Calibrated to assets/tourney-skin/User (ScoreAlignCentre: 1): 8-digit score is 180px wide, y≈10..42; ACC starts at y≈47.
+// Calibrated to assets/tourney-skin/User (ScoreAlignCentre: 1): 8-digit score is 172px wide (x=154..326), y=13..41; ACC starts at y=49.
 export const DEFAULT_LDC_MASK = Object.freeze({
   align: 'top-center',
-  width: 204,
-  height: 46,
+  width: 188,
+  height: 44,
   offsetX: 0,
   offsetY: 0,
+  opacity: 88,
 });
 
 const SIDES = ['left', 'right'];
@@ -403,6 +404,7 @@ export function normalizeLdcMask(input) {
     height: clampInt(src.height, 32, 110, DEFAULT_LDC_MASK.height),
     offsetX: clampInt(src.offsetX, -120, 120, DEFAULT_LDC_MASK.offsetX),
     offsetY: clampInt(src.offsetY, -30, 120, DEFAULT_LDC_MASK.offsetY),
+    opacity: clampInt(src.opacity, 40, 100, DEFAULT_LDC_MASK.opacity),
   };
 }
 

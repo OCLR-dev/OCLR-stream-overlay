@@ -565,19 +565,20 @@ test('LDC rounds before and after the curve, preserves stable scores and blocks 
 });
 
 test('LDC mask alignment defaults, normalization, legacy session compatibility, and shared OBS capture rects', async t => {
-  assert.deepEqual(DEFAULT_LDC_MASK, { align: 'top-center', width: 204, height: 46, offsetX: 0, offsetY: 0 });
+  assert.deepEqual(DEFAULT_LDC_MASK, { align: 'top-center', width: 188, height: 44, offsetX: 0, offsetY: 0, opacity: 88 });
   assert.deepEqual(normalizeLdcMask(undefined), DEFAULT_LDC_MASK);
   assert.deepEqual(
     normalizeLdcMask({ width: 196, height: 46, offsetX: -12, offsetY: 4 }),
-    { align: 'top-center', width: 196, height: 46, offsetX: -12, offsetY: 4 },
+    { align: 'top-center', width: 196, height: 46, offsetX: -12, offsetY: 4, opacity: 88 },
   );
   assert.deepEqual(
-    normalizeLdcMask({ align: 'top-right', width: 999, height: 10, offsetX: -500, offsetY: 500 }),
-    { align: 'top-right', width: 320, height: 32, offsetX: -120, offsetY: 120 },
+    normalizeLdcMask({ align: 'top-right', width: 999, height: 10, offsetX: -500, offsetY: 500, opacity: 20 }),
+    { align: 'top-right', width: 320, height: 32, offsetX: -120, offsetY: 120, opacity: 40 },
   );
-  assert.equal(normalizeLdcMask({ align: 'invalid' }).align, 'top-center');
+  assert.equal(normalizeLdcMask({ align: 'invalid', opacity: 150 }).align, 'top-center');
+  assert.equal(normalizeLdcMask({ align: 'invalid', opacity: 150 }).opacity, 100);
 
-  // Legacy session saved without mask.align loads cleanly and preserves values when updating
+  // Legacy session saved without mask.align/opacity loads cleanly and preserves values when updating
   const legacy = newCustomSession();
   legacy.match.ldcS2 = {
     enabled: true,
@@ -598,15 +599,15 @@ test('LDC mask alignment defaults, normalization, legacy session compatibility, 
   assert.deepEqual(reopened.state.match.ldcS2.mask, { width: 196, height: 46, offsetX: 8, offsetY: 2 });
 
   const patched = normalizeLdcS2Config({ mask: { align: 'top-right' } }, reopened.state.match.ldcS2);
-  assert.deepEqual(patched.mask, { align: 'top-right', width: 196, height: 46, offsetX: 8, offsetY: 2 });
+  assert.deepEqual(patched.mask, { align: 'top-right', width: 196, height: 46, offsetX: 8, offsetY: 2, opacity: 88 });
 
   await reopened.command({
     id: crypto.randomUUID(),
     version: reopened.state.version,
     type: 'set-ldc-s2',
-    payload: { mask: { align: 'top-right', width: 204, height: 46, offsetX: -6, offsetY: 2 } },
+    payload: { mask: { align: 'top-right', width: 188, height: 44, offsetX: -6, offsetY: 2, opacity: 78 } },
   });
-  assert.deepEqual(reopened.state.match.ldcS2.mask, { align: 'top-right', width: 204, height: 46, offsetX: -6, offsetY: 2 });
+  assert.deepEqual(reopened.state.match.ldcS2.mask, { align: 'top-right', width: 188, height: 44, offsetX: -6, offsetY: 2, opacity: 78 });
 
   // Shared OBS slot rects match captureTransform 1:1 for both 4:3 and 16:9
   for (const source of ['4x3', '16x9']) {

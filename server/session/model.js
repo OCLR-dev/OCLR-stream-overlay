@@ -1076,7 +1076,7 @@ function applyCommand(s, command) {
       }
       if (p.mask !== undefined) {
         const alignLabel = nextLdc.mask.align === 'top-right' ? '右上角' : '顶部居中';
-        return `已更新 LDC S2 遮罩定位（${alignLabel} · ${nextLdc.mask.width}×${nextLdc.mask.height}，偏移 ${nextLdc.mask.offsetX},${nextLdc.mask.offsetY}）`;
+        return `已更新 LDC S2 遮罩（${alignLabel} · ${nextLdc.mask.width}×${nextLdc.mask.height} · 不透明度 ${nextLdc.mask.opacity}%，偏移 ${nextLdc.mask.offsetX},${nextLdc.mask.offsetY}）`;
       }
       if (p.allowEstimateAutoAward !== undefined && p.enabled === undefined) {
         return nextLdc.allowEstimateAutoAward

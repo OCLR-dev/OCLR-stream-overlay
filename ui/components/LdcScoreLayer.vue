@@ -23,12 +23,10 @@ const align = computed<LdcS2MaskAlign>(() =>
   props.mask.align === 'top-right' ? 'top-right' : 'top-center',
 );
 
-const pendingLabel = (player: LdcPlayerScore): string => {
-  if (player.scoreStatus === 'unbound') return '未绑定';
-  if (player.scoreStatus === 'duplicate-uid') return '重复 UID';
-  if (player.scoreStatus === 'missing-score') return '待同步';
-  return '待核对';
-};
+const maskAlpha = computed(() => {
+  const raw = typeof props.mask.opacity === 'number' && Number.isFinite(props.mask.opacity) ? props.mask.opacity : 88;
+  return Math.max(40, Math.min(100, Math.round(raw))) / 100;
+});
 
 const zoneBadge = (player: LdcPlayerScore): { text: string; tone: string } | null => {
   if (player.zone === 'capped') return { text: '封顶', tone: 'cap' };
@@ -63,7 +61,7 @@ const cells = computed(() => {
     const left = currentAlign === 'top-right'
       ? rect.w - maskWidth + offsetX
       : Math.round((rect.w - maskWidth) / 2) + offsetX;
-    const mainText = hasContribution ? fmtComma(player.score) : pendingLabel(player);
+    const mainText = hasContribution ? fmtComma(player.score) : '—';
     return {
       rect,
       player,
@@ -77,6 +75,7 @@ const cells = computed(() => {
         height: `${maskHeight}px`,
         left: `${left}px`,
         top: `${offsetY}px`,
+        '--ldc-mask-alpha': String(maskAlpha.value),
       },
     };
   }).filter((item): item is NonNullable<typeof item> => item !== null);
@@ -117,7 +116,6 @@ const cells = computed(() => {
           {
             'is-compact': item.compact,
             'is-pending': !item.hasContribution,
-            'is-danger': item.player.scoreStatus === 'duplicate-uid',
             'is-capped': item.hasContribution && item.player.zone === 'capped',
           },
         ]"

@@ -357,7 +357,8 @@ export function validateSessionV3(session) {
         check(ldc.dataset === null || (isPlainObject(ldc.dataset) && Array.isArray(ldc.dataset.players)), 'match.ldcS2.dataset');
         check(Array.isArray(ldc.bindings), 'match.ldcS2.bindings');
         check(ldc.mask === undefined || (isPlainObject(ldc.mask) &&
-          (ldc.mask.align === undefined || ['top-center', 'top-right'].includes(ldc.mask.align))), 'match.ldcS2.mask');
+          (ldc.mask.align === undefined || ['top-center', 'top-right'].includes(ldc.mask.align)) &&
+          (ldc.mask.opacity === undefined || (Number.isSafeInteger(ldc.mask.opacity) && ldc.mask.opacity >= 40 && ldc.mask.opacity <= 100))), 'match.ldcS2.mask');
       }
     }
     const expectedBans = state.match.custom && Number.isSafeInteger(state.match.banCount) ? state.match.banCount : 2;

@@ -895,7 +895,8 @@
 }
 .ldc-mask-align-row {
   display: grid;
-  grid-template-columns: minmax(0, 260px);
+  grid-template-columns: minmax(0, 260px) minmax(110px, 140px);
+  gap: 8px;
 }
 .ldc-mask-grid {
   display: grid;

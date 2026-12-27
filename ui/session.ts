@@ -146,6 +146,7 @@ export interface LdcS2Mask {
   height: number;
   offsetX: number;
   offsetY: number;
+  opacity?: number;
 }
 
 export interface LdcS2Config {

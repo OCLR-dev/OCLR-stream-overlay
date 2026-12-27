@@ -264,10 +264,11 @@ export function createOverlay(shared = false) {
     const rawMask = ldcConfig?.mask;
     const ldcMask = {
       align: rawMask?.align === 'top-right' ? ('top-right' as const) : ('top-center' as const),
-      width: rawMask?.width ?? 204,
-      height: rawMask?.height ?? 46,
+      width: rawMask?.width ?? 188,
+      height: rawMask?.height ?? 44,
       offsetX: rawMask?.offsetX ?? 0,
       offsetY: rawMask?.offsetY ?? 0,
+      opacity: typeof rawMask?.opacity === 'number' && Number.isFinite(rawMask.opacity) ? rawMask.opacity : 88,
     };
     const exEnabled = shared
       ? (isCustom ? !ldcActive && s?.match.exEnabled === true && Number.parseInt(state.mode, 10) >= 2 : s?.match.stage !== 'exhibition')
