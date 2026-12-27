@@ -347,6 +347,17 @@ export function validateSessionV3(session) {
       check(state.match.accentColor === undefined || (typeof state.match.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(state.match.accentColor)), 'match.accentColor');
       check(state.match.showStreamChat === undefined || typeof state.match.showStreamChat === 'boolean', 'match.showStreamChat');
       check(state.match.showVictoryRecap === undefined || typeof state.match.showVictoryRecap === 'boolean', 'match.showVictoryRecap');
+      if (state.match.ldcS2 !== undefined) {
+        const ldc = state.match.ldcS2;
+        check(isPlainObject(ldc), 'match.ldcS2');
+        check(typeof ldc.enabled === 'boolean', 'match.ldcS2.enabled');
+        check(['r1', 'r2', 'finals', 'gf'].includes(ldc.round), 'match.ldcS2.round');
+        check(ldc.officialRulesVerified === undefined || typeof ldc.officialRulesVerified === 'boolean', 'match.ldcS2.officialRulesVerified');
+        check(ldc.dataset === null || (isPlainObject(ldc.dataset) && Array.isArray(ldc.dataset.players)), 'match.ldcS2.dataset');
+        check(Array.isArray(ldc.bindings), 'match.ldcS2.bindings');
+        check(ldc.mask === undefined || (isPlainObject(ldc.mask) &&
+          (ldc.mask.align === undefined || ['top-center', 'top-right'].includes(ldc.mask.align))), 'match.ldcS2.mask');
+      }
     }
     const expectedBans = state.match.custom && Number.isSafeInteger(state.match.banCount) ? state.match.banCount : 2;
     for (const team of SIDES) {

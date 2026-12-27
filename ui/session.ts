@@ -112,6 +112,77 @@ export interface HistoryEntry {
   changes?: HistoryChange[];
 }
 
+export type LdcS2RoundId = 'r1' | 'r2' | 'finals' | 'gf';
+
+export interface LdcS2PlayerParam {
+  name: string;
+  tier: 1 | 2 | 3 | 4;
+  multiplier: string;
+  personalLines: Record<LdcS2RoundId, string>;
+  osuId?: number;
+}
+
+export interface LdcS2Dataset {
+  version: string;
+  precisionMode: 'public-estimate' | 'official-exact';
+  sourceName: string;
+  importedAt: string;
+  counts: { 1: number; 2: number; 3: number; 4: number; total: number };
+  countsMatchExpected?: boolean;
+  players: LdcS2PlayerParam[];
+}
+
+export interface LdcS2Binding {
+  osuId: number;
+  playerName: string;
+  confirmed: boolean;
+}
+
+export type LdcS2MaskAlign = 'top-center' | 'top-right';
+
+export interface LdcS2Mask {
+  align?: LdcS2MaskAlign;
+  width: number;
+  height: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+export interface LdcS2Config {
+  enabled: boolean;
+  round: LdcS2RoundId;
+  officialRulesVerified?: boolean;
+  dataset: LdcS2Dataset | null;
+  bindings: LdcS2Binding[];
+  mask: LdcS2Mask;
+}
+
+export interface LdcPlayerScore {
+  ipcId: number | null;
+  osuId: number;
+  side: 'left' | 'right' | null;
+  name?: string;
+  roomName?: string | null;
+  tier?: 1 | 2 | 3 | 4 | null;
+  multiplier?: number | null;
+  multiplierText?: string | null;
+  personalLineText?: string | null;
+  personalLine?: number | null;
+  tierSoftlineRaw?: number | null;
+  hardCap?: number | null;
+  mods: string | null;
+  rawScore: number | null;
+  refereeConfirmed?: boolean;
+  modPercent?: number | null;
+  canCorrect?: boolean;
+  baseContribution?: number | null;
+  unmoddedScore?: number | null;
+  score: number | null;
+  zone?: 'normal' | 'personal-soft' | 'tier-soft' | 'dual-soft' | 'capped' | null;
+  scoreStatus?: 'confirmed' | 'estimated' | 'unverified-mod' | 'unbound' | 'duplicate-uid' | 'missing-score';
+  estimated?: boolean;
+}
+
 export interface Session {
   schema: 3;
   id: string;
@@ -137,6 +208,7 @@ export interface Session {
     accentColor?: string;
     showStreamChat?: boolean;
     showVictoryRecap?: boolean;
+    ldcS2?: LdcS2Config;
     stage: MatchStage;
     mode: MatchMode;
     source: '4x3' | '16x9';
@@ -198,11 +270,22 @@ export interface RoomChatLine { id?: string; team?: string; name?: string; messa
 export interface RoomPlayer { ipcId: number | null; side: 'left' | 'right' | null; osuId: number | null; name: string | null }
 
 export interface CompetitionScore {
-  rule: 'client' | 'unknown' | 'fm-ez-v1' | 'ex-slots';
+  rule: 'client' | 'unknown' | 'fm-ez-v1' | 'ex-slots' | 'ldc-s2-v3.1';
   fm?: boolean;
   multiplier?: number;
   entryId?: string;
-  players?: { ipcId?: number; osuId: number; side: 'left' | 'right' | null; mods: string | null; rawScore: number | null; score: number | null }[];
+  version?: string;
+  precisionMode?: 'public-estimate' | 'official-exact';
+  estimated?: boolean;
+  officialRulesVerified?: boolean;
+  autoAwardAllowed?: boolean;
+  locked?: boolean;
+  runId?: string | null;
+  round?: LdcS2RoundId;
+  roundLabel?: string;
+  stageStar?: string;
+  lineupIssues?: string[];
+  players?: LdcPlayerScore[];
   totalScore: { left: number | null; right: number | null };
   rawTotalScore: { left: number | null; right: number | null };
   reason: string | null;

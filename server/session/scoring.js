@@ -1,5 +1,6 @@
 import { activeExContext, exPlayerScores, poolEntryForFrame, validScore } from './ex-scoring.js';
 import { fmEzMultiplierOf } from './rules.js';
+import { evaluateLdcRoom } from './ldc-s2.js';
 
 const SIDES = ['left', 'right'];
 
@@ -55,7 +56,14 @@ function adjustedScore(player, fm, playingEzPlayers, multiplier = 1.5) {
 
 // Playing can use observed EZ Mods with current scores. Ranking and result
 // recording always use the actual frame and validate complete FM input.
-export function competitionScore(state, frame, exEvidence, playingEzPlayers, runMode = null, runId = null, preferredEntryId = null, runPlayers = null) {
+export function competitionScore(state, frame, exEvidence, playingEzPlayers, runMode = null, runId = null, preferredEntryId = null, runPlayers = null, ldcLock = null) {
+  // A null lock on an observed run means it started with normal scoring.
+  if (state?.match?.custom && (runId ? ldcLock : state.match.ldcS2?.enabled)) {
+    return evaluateLdcRoom(state, frame, ldcLock, runId);
+  }
+  if (runId && state.match.ldcS2?.enabled) {
+    state = { ...state, match: { ...state.match, ldcS2: { enabled: false } } };
+  }
   const room = frame?.tourney;
   const rawTotalScore = Object.fromEntries(SIDES.map(side => [side, validScore(room?.totalScore?.[side]) ? room.totalScore[side] : null]));
   const multiplier = fmEzMultiplierOf(state);
@@ -176,13 +184,13 @@ export function competitionScore(state, frame, exEvidence, playingEzPlayers, run
   };
 }
 
-export function scoringLive(state, live, exEvidence, fmPlayingMods, runMode = null, runId = null, preferredEntryId = null, runPlayers = null) {
+export function scoringLive(state, live, exEvidence, fmPlayingMods, runMode = null, runId = null, preferredEntryId = null, runPlayers = null, ldcLock = null) {
   const frame = live.tosu.data;
   if (!frame?.tourney) return live;
   const playingEzPlayers = frame.tourney.ipcState === 3
     ? (fmPlayingMods?.key === fmPlayingKey(state, frame, runId, preferredEntryId) ? fmPlayingMods.ezPlayers : new Set())
     : undefined;
-  const score = competitionScore(state, frame, exEvidence, playingEzPlayers, runMode, runId, preferredEntryId, runPlayers);
+  const score = competitionScore(state, frame, exEvidence, playingEzPlayers, runMode, runId, preferredEntryId, runPlayers, ldcLock);
   return {
     ...live,
     tosu: { ...live.tosu, data: { ...frame, tourney: { ...frame.tourney, competitionScore: score } } },

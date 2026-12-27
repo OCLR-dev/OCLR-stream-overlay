@@ -131,13 +131,36 @@ export class SessionApplication {
       if (!this.state.commandIds.includes(command.id) && command.type === 'set-ex' &&
           ['a', 'b'].includes(command.payload?.team)) {
         const freshLive = this.live.tosu.status === 'live' && Date.now() - this.receivedAt < 5000;
+        requireValue(!this.automation.activeRun?.ldcLock || this.live.tosu.data?.tourney?.ipcState !== 3, '本图使用 LDC 计分，不能启用 EX');
         if (freshLive && poolEntryForFrame(this.state, this.live.tosu.data, this.automation.activeRun?.entryId ?? null)?.mod === 'TB') {
           throw new SessionRejection('TB 禁 EX');
         }
       }
 
+      const run = this.automation.activeRun;
+      if (command.type === 'ldc-referee-score') {
+        const room = this.live.tosu.data?.tourney;
+        const p = command.payload;
+        requireValue(this.live.tosu.status === 'live' && Date.now() - this.receivedAt < 5000 &&
+          run?.ldcLock && run.id === p?.runId && room?.ipcState === 4 && run.mapId === this.live.tosu.data.beatmap?.id &&
+          !run.awardedResultId && !run.retracted, '本局结算已变化，请刷新后核对');
+        const player = this.snapshot().live.tosu.data.tourney.competitionScore.players.find(item => item.osuId === p.osuId);
+        requireValue(player && (p.score === null ? player.refereeConfirmed : player.canCorrect && !player.refereeConfirmed) &&
+          player.rawScore === p.clientScore && player.mods === p.mods && player.side === p.side,
+          '选手成绩或 Mod 已变化，请重新核对');
+        requireValue(p.score === null || (Number.isSafeInteger(p.score) && p.score >= 0), '原分须为非负整数');
+        const entries = run.ldcLock.refereeScores ??= {};
+        if (p.score === null) delete entries[p.osuId];
+        else entries[p.osuId] = { clientScore: p.clientScore, side: p.side, mods: p.mods, score: p.score };
+        this.emit();
+        return this.snapshot();
+      }
+
       const before = this.state;
       const next = transition(before, command);
+      if (command.type === 'set-ldc-s2' && next.match.ldcS2?.enabled && !before.match.ldcS2?.enabled && run && before.ex.team) {
+        throw new SessionRejection('本局已启用 EX，请返回房间后再切换 LDC');
+      }
 
       if (next !== before) {
         const switchedMatch = command.type === 'next-match' || (command.type === 'import-streaming' && next.id !== before.id);

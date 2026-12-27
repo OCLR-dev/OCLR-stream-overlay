@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { parseBpRule, resolveActor, validBestOf, normalizeWsUrl } from './custom-rules.js';
 import { followScene } from './presentation.js';
+import { LDC_ROUND_BY_ID, LDC_S2_RULE, normalizeLdcS2Config } from './ldc-s2.js';
 import {
   MAX_BAN_COUNT,
   banCountOf,
@@ -1051,6 +1052,40 @@ function applyCommand(s, command) {
       return built ? '已同步 Roll，按独立先 Ban / 先 Pick 自动建立 BP 顺位游标' : '已同步 Roll 点数与先手，保留当前进度与比分';
     }
 
+    case 'set-ldc-s2': {
+      requireValue(s.match.custom, 'LDC S2 V3.1 模式仅适用于自定义赛事');
+      let nextLdc;
+      try {
+        nextLdc = normalizeLdcS2Config(p, s.match.ldcS2);
+      } catch (error) {
+        throw new SessionRejection(error instanceof Error ? error.message : 'LDC S2 配置无效');
+      }
+      s.match.ldcS2 = nextLdc;
+      if (nextLdc.enabled) s.ex.team = null;
+      const roundMeta = LDC_ROUND_BY_ID[nextLdc.round];
+      if (p.dataset !== undefined) {
+        const count = nextLdc.dataset?.players?.length ?? 0;
+        const modeText = nextLdc.dataset?.precisionMode === 'official-exact' ? '正式完整精度' : '公示预估';
+        return count > 0
+          ? `已导入 LDC S2 参数（${count} 人 · ${modeText}）`
+          : '已清空 LDC S2 参数表';
+      }
+      if (p.bindings !== undefined) {
+        const confirmed = nextLdc.bindings.filter(b => b.confirmed).length;
+        return `已更新 LDC S2 UID 绑定（已确认 ${confirmed} / ${nextLdc.bindings.length}）`;
+      }
+      if (p.mask !== undefined) {
+        const alignLabel = nextLdc.mask.align === 'top-right' ? '右上角' : '顶部居中';
+        return `已更新 LDC S2 遮罩定位（${alignLabel} · ${nextLdc.mask.width}×${nextLdc.mask.height}，偏移 ${nextLdc.mask.offsetX},${nextLdc.mask.offsetY}）`;
+      }
+      if (p.round !== undefined && p.enabled === undefined) {
+        return `已切换 LDC S2 轮次：${roundMeta.label}（${roundMeta.star}★）`;
+      }
+      return nextLdc.enabled
+        ? `已开启 LDC S2 V3.1 模式（${roundMeta.label} · ${roundMeta.star}★）`
+        : '已关闭 LDC S2 V3.1 模式，恢复原有计分';
+    }
+
     case 'setting': {
       const { field, value } = p;
       if (field === 'stageName') {
@@ -1304,6 +1339,9 @@ function applyCommand(s, command) {
         if (typeof s.match.showVictoryRecap === 'boolean') {
           fresh.match.showVictoryRecap = s.match.showVictoryRecap;
         }
+        if (s.match.ldcS2) {
+          fresh.match.ldcS2 = clone(s.match.ldcS2);
+        }
       }
       if (p.keepRoomBinding) {
         requireValue(s.auto.profile === 'stable-tourney' && s.auto.left && s.auto.right, '尚未收到 tosu 房间队名');
@@ -1444,7 +1482,7 @@ export function observedTransition(state, operation, message, eventId, { undo = 
         title: p.title ?? '',
         winner,
         finalScore: { a: left, b: right },
-        scoreCalculation: ['fm-ez-v1', 'ex-slots'].includes(p.scoring?.rule) ? p.scoring : undefined,
+        scoreCalculation: ['fm-ez-v1', 'ex-slots', LDC_S2_RULE].includes(p.scoring?.rule) ? p.scoring : undefined,
         source: 'tosu',
       });
       break;

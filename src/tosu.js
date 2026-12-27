@@ -110,6 +110,7 @@ export function normalizeTosuV2(raw) {
         combo: number(client.play?.combo?.current), maxCombo: number(client.play?.combo?.max),
         misses: number(client.play?.hits?.['0']), mods: text(client.play?.mods?.name),
         judgements: standardJudgements(client.play?.hits),
+        ...(number(client.play?.unmoddedScore) !== null ? { unmoddedScore: number(client.play?.unmoddedScore) } : {}),
       })) : [],
     } : null,
   };

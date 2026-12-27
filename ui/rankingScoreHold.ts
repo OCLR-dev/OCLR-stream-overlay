@@ -1,10 +1,11 @@
-import type { Envelope } from './session';
+import type { CompetitionScore, Envelope } from './session';
 
 export interface RankingScoreHold {
   key: string;
   mapId: number;
   scoreRule?: string;
-  scores: { left: number; right: number };
+  scores: { left: number; right: number } | null;
+  ldcCalculation?: CompetitionScore | null;
 }
 
 const complete = (score: { left: number | null | undefined; right: number | null | undefined }): score is { left: number; right: number } =>
@@ -38,19 +39,34 @@ export function retainRankingScores(
     : undefined;
   const scoreRule = room?.competitionScore?.rule ?? previous?.scoreRule;
   const key = JSON.stringify([session.id, !!session.warmup, mapId, session.auto.left, session.auto.right, scoreRule]);
-  let scores: RankingScoreHold['scores'] | null = null;
+  let scores: { left: number; right: number } | null = null;
   if (savedResult?.finalScore) {
     const saved = { left: savedResult.finalScore.a, right: savedResult.finalScore.b };
     if (complete(saved)) scores = saved;
   }
   const totals = room?.competitionScore?.totalScore ?? room?.totalScore;
-  if (!scores && connection === 'synced' && source.status === 'live' && room?.ipcState === 4 &&
-    room.scoreVisible !== false && liveMapId === mapId && totals && complete(totals)) {
+  const isLiveRanking = connection === 'synced' && source.status === 'live' && room?.ipcState === 4 && liveMapId === mapId;
+  if (!scores && isLiveRanking && room.scoreVisible !== false && totals && complete(totals)) {
     scores = totals;
   }
-  if (scores) {
-    if (previous?.key === key && previous.scores.left === scores.left && previous.scores.right === scores.right) return previous;
-    return { key, mapId, scoreRule, scores: { ...scores } };
+  // Hold LDC S2 per-player Ranking breakdown only while live on the same Ranking screen
+  // (e.g. during Ranking scoreVisible fade), and clear immediately on disconnect/stale/map change.
+  let ldcCalculation: CompetitionScore | null = null;
+  if (isLiveRanking && room.competitionScore?.rule === 'ldc-s2-v3.1') {
+    if (room.scoreVisible !== false && (room.competitionScore.players?.length ?? 0) > 0) {
+      ldcCalculation = room.competitionScore;
+    } else if (previous?.key === key && previous.ldcCalculation) {
+      ldcCalculation = previous.ldcCalculation;
+    }
   }
-  return previous?.key === key ? previous : null;
+  if (scores || ldcCalculation) {
+    if (previous?.key === key &&
+      previous.scores?.left === scores?.left &&
+      previous.scores?.right === scores?.right &&
+      previous.ldcCalculation === ldcCalculation) {
+      return previous;
+    }
+    return { key, mapId, scoreRule, scores: scores ? { ...scores } : null, ldcCalculation };
+  }
+  return previous?.key === key && previous.scores ? { ...previous, ldcCalculation: null } : null;
 }

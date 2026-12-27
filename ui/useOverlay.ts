@@ -141,7 +141,7 @@ export function createOverlay(shared = false) {
     state.banFirst = s.match.stage === 'exhibition' ? 'unknown' : s.roll.banFirst || 'unknown';
     state.pauseType = s.pauseType;
     const exEnabled = s.match.custom
-      ? s.match.exEnabled === true && Number.parseInt(s.match.mode, 10) >= 2
+      ? !s.match.ldcS2?.enabled && s.match.exEnabled === true && Number.parseInt(s.match.mode, 10) >= 2
       : s.match.stage !== 'exhibition';
     state.exTeam = exEnabled && s.ex.team ? s.ex.team : 'none';
     state.exA = s.ex.remaining.a;
@@ -256,8 +256,21 @@ export function createOverlay(shared = false) {
       return id ? pool.find(e => e.id === id) || null : null;
     };
     const isCustom = Boolean(s?.match.custom);
+    const ldcConfig = shared && isCustom ? s?.match.ldcS2 : null;
+    const currentScore = bound && (bound.ipcState === 3 || bound.ipcState === 4) ? bound.competitionScore : null;
+    const liveLdcCalc = currentScore?.rule === 'ldc-s2-v3.1' ? currentScore : null;
+    const ldcActive = currentScore ? Boolean(liveLdcCalc) : Boolean(ldcConfig?.enabled);
+    const ldcCalculation = ldcActive ? (liveLdcCalc ?? rankingScores.value?.ldcCalculation ?? null) : null;
+    const rawMask = ldcConfig?.mask;
+    const ldcMask = {
+      align: rawMask?.align === 'top-right' ? ('top-right' as const) : ('top-center' as const),
+      width: rawMask?.width ?? 204,
+      height: rawMask?.height ?? 46,
+      offsetX: rawMask?.offsetX ?? 0,
+      offsetY: rawMask?.offsetY ?? 0,
+    };
     const exEnabled = shared
-      ? (isCustom ? s?.match.exEnabled === true && Number.parseInt(state.mode, 10) >= 2 : s?.match.stage !== 'exhibition')
+      ? (isCustom ? !ldcActive && s?.match.exEnabled === true && Number.parseInt(state.mode, 10) >= 2 : s?.match.stage !== 'exhibition')
       : !base.exhibition;
     const banCount = shared
       ? (s?.bans?.a?.length ?? (isCustom ? (s?.match.banCount ?? 2) : 2))
@@ -400,8 +413,13 @@ export function createOverlay(shared = false) {
           : (state.mapType === 'tb' ? null : (state.lead.startsWith('right') ? 'b' : 'a'));
         return team === 'a' || team === 'b' ? names[team] : null;
       })(),
-      showPlayingScores: !shared || !!scores,
-      fixedExScores: envelope?.live.tosu.data?.tourney?.competitionScore?.rule === 'ex-slots',
+      showPlayingScores: !shared || !!scores || Boolean(ldcCalculation),
+      fixedExScores: envelope?.live.tosu.data?.tourney?.competitionScore?.rule === 'ex-slots' || Boolean(ldcCalculation),
+      ldcActive,
+      ldcCalculation,
+      ldcMask,
+      ldcEstimated: Boolean(ldcActive && (ldcCalculation?.estimated ?? ldcConfig?.dataset?.precisionMode !== 'official-exact')),
+      ldcPendingTotal: Boolean(ldcCalculation && (ldcCalculation.totalScore.left === null || ldcCalculation.totalScore.right === null)),
       parameterMode: mapParameterMode(envelope?.live.sources?.tosu === 'simulated', currentMap?.mod),
       winnerTeam,
       winner: winnerTeam ? names[winnerTeam] : null,

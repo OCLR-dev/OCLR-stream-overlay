@@ -3,6 +3,7 @@ import { tosuRoomTeams } from '../../src/tosu.js';
 import { resultFacts } from './room-facts.js';
 import { competitionScore, easyMod } from './scoring.js';
 import { poolEntryForFrame } from './ex-scoring.js';
+import { createLdcRunLock, LDC_S2_RULE } from './ldc-s2.js';
 import {
   observedTransition,
   observation,
@@ -211,6 +212,7 @@ export class RoomAutomation {
             confirmedPlayers: null,
             retracted: false,
             players: new Map(),
+            ldcLock: createLdcRunLock(state.match?.ldcS2, frame),
             resumed: true,
           };
           recordPlayingPlayers(this.activeRun.players, room.players);
@@ -381,6 +383,7 @@ export class RoomAutomation {
           confirmedPlayers: null,
           retracted: false,
           players: new Map(),
+          ldcLock: createLdcRunLock(state.match?.ldcS2, frame),
         };
         recordPlayingPlayers(this.activeRun.players, room.players);
         this.readyMapId = null;
@@ -390,6 +393,8 @@ export class RoomAutomation {
           this.activeRun.entryId = poolEntryForFrame(state, frame)?.id ?? null;
         }
         if (this.activeRun.ranking) {
+          // A correction is only valid for the Ranking in which it was entered.
+          if (this.activeRun.ldcLock) delete this.activeRun.ldcLock.refereeScores;
           // Brief Ranking blip returned to Playing.
           this.activeRun.ranking = null;
           this.scoreCandidate = null;
@@ -425,7 +430,13 @@ export class RoomAutomation {
     if (ipc === 4 && this.activeRun && this.activeRun.mapId === mapId) {
       const { state: scoringState, awarded } = this.scoringContext(state, frame);
       const runPlayers = this.activeRun.players ?? null;
-      const calculation = competitionScore(scoringState, frame, exScoreEvidence, undefined, this.activeRun.exMode, this.activeRun.id, this.activeRun.entryId, runPlayers);
+      const calculation = competitionScore(scoringState, frame, exScoreEvidence, undefined, this.activeRun.exMode, this.activeRun.id, this.activeRun.entryId, runPlayers, this.activeRun.ldcLock ?? null);
+      const entries = this.activeRun.ldcLock?.refereeScores;
+      if (entries) {
+        for (const uid of Object.keys(entries)) {
+          if (!calculation.players.some(p => p.osuId === Number(uid) && p.refereeConfirmed)) delete entries[uid];
+        }
+      }
       const fixedEx = calculation.rule === 'ex-slots';
       const totals = calculation.totalScore;
       const clients = (room.players || []).filter(p => p.osuId > 0);
@@ -479,7 +490,11 @@ export class RoomAutomation {
             this.scoreCandidate.frames++;
           }
 
-          if (config.results && !state.warmup && !state.paused && !seriesComplete(state) &&
+          if (calculation.rule === LDC_S2_RULE && !calculation.autoAwardAllowed) {
+            note = calculation.estimated
+              ? 'LDC S2 V3.1 预估模式不自动判胜；请核对贡献后由裁判确认并手动记胜'
+              : (calculation.reason || 'LDC S2 原分或阵容待核对，暂不自动判胜；请核对后手动记胜');
+          } else if (config.results && !state.warmup && !state.paused && !seriesComplete(state) &&
               !state.winnerConfirmed && !state.skipNextAutoAward) {
             const rankingStable = this.activeRun.ranking.frames >= 2 &&
               now - this.activeRun.ranking.at >= config.rankingDebounceMs;

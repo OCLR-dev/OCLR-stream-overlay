@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { matchFormat } from '../matchFormat';
-import { useSession, type MapResult, type PoolEntry } from '../session';
+import { useSession, type LdcPlayerScore, type MapResult, type PoolEntry } from '../session';
 import { exhibitionFormat, sceneLabels, normalizeScene, stages, type Scene, type Team } from '../model';
 import { formatScoreMargin, resolveSceneDisplayCommand } from '../victoryDisplay';
 import { inDesktopLauncher } from '../desktopHost';
@@ -10,6 +10,7 @@ import ObsSettings from './ObsSettings.vue';
 import ObsRecording from './ObsRecording.vue';
 import ControlSelect from './ControlSelect.vue';
 import BpRuleEditor from './BpRuleEditor.vue';
+import LdcS2Panel from './LdcS2Panel.vue';
 import { describeBpRule } from '../bpRuleBuilder';
 import { useObsProgram } from '../obsProgram';
 import { useObsControl } from '../obsControl';
@@ -131,10 +132,45 @@ const topFormatPill = computed(() => {
   return `${stages[state.match.stage].format} · ${state.match.mode}`;
 });
 
+const ldcConfig = computed(() => (s.value?.match.custom ? s.value.match.ldcS2 : undefined));
+const ldcCalc = computed(() => (setupRoom.value?.competitionScore?.rule === 'ldc-s2-v3.1' ? setupRoom.value.competitionScore : null));
+const ldcEnabled = computed(() => liveIpc.value === 3 || liveIpc.value === 4
+  ? Boolean(ldcCalc.value)
+  : Boolean(ldcConfig.value?.enabled));
+async function setRefereeScore(player: LdcPlayerScore, event: Event | null) {
+  const score = event ? Number(new FormData(event.target as HTMLFormElement).get('score')) : null;
+  const ok = await command('ldc-referee-score', {
+    runId: ldcCalc.value?.runId, osuId: player.osuId, side: player.side,
+    clientScore: player.rawScore, mods: player.mods, score,
+  });
+  if (ok) showFeedback(score === null ? '已撤销本图补录' : '已按裁判原分重算本图，请手动记胜', 'success');
+}
+const ldcRoundMeta = computed(() => {
+  const map = { r1: { label: 'Round 1', star: '6.4' }, r2: { label: 'Round 2', star: '6.6' }, finals: { label: 'Finals', star: '6.8' }, gf: { label: 'Grand Finals', star: '7.0' } } as const;
+  return map[ldcConfig.value?.round || 'r1'] || map.r1;
+});
+const ldcPlayersOf = (side: 'left' | 'right') =>
+  (ldcCalc.value?.players || [])
+    .filter(p => p.side === side)
+    .slice()
+    .sort((a, b) => (a.ipcId ?? 99) - (b.ipcId ?? 99));
+const fmtCommaNum = (value: number | null | undefined) =>
+  typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value).toLocaleString('en-US') : '—';
+const ldcZoneLabel = (p: LdcPlayerScore) => {
+  if (p.scoreStatus === 'unverified-mod') return 'Mod待核对';
+  if (p.scoreStatus === 'unbound') return '未绑定';
+  if (p.scoreStatus === 'duplicate-uid') return '重复UID';
+  if (p.zone === 'capped') return '封顶';
+  if (p.zone === 'dual-soft') return '双软线';
+  if (p.zone === 'personal-soft') return '个人线';
+  if (p.zone === 'tier-soft') return 'Tier线';
+  return '常规';
+};
+
 const exEnabled = computed(() => {
   const state = s.value;
   if (!state) return false;
-  if (state.match.custom) return state.match.exEnabled === true && Number.parseInt(state.match.mode, 10) >= 2;
+  if (state.match.custom) return !ldcEnabled.value && state.match.exEnabled === true && Number.parseInt(state.match.mode, 10) >= 2;
   return !exhibition.value;
 });
 const banCount = computed(() => {
@@ -209,6 +245,7 @@ const ipcPill = computed(() => {
 });
 
 const isFmBoostActive = computed(() => {
+  if (ldcEnabled.value) return false;
   const scoring = setupRoom.value?.competitionScore;
   if (scoring?.rule === 'fm-ez-v1') return true;
   if (scoring?.rule === 'ex-slots' && scoring.fm) return true;
@@ -489,6 +526,9 @@ async function recordWin(winner: Team | null, chosen: PoolEntry | null) {
     winner,
     finalScore: completeLiveScores,
   };
+  if (ldcCalc.value && (!chosen || liveMap.value?.id === chosen.beatmapId)) {
+    payload.scoreCalculation = ldcCalc.value;
+  }
   if (chosen) {
     payload.entryId = chosen.id;
   } else if (liveMap.value) {
@@ -1284,6 +1324,15 @@ onUnmounted(() => {
               </div>
             </details>
 
+            <LdcS2Panel
+              v-if="s.match.custom"
+              :config="ldcConfig"
+              :teams="s.match.teams"
+              :observed-players="observedPlayers"
+              :disabled="disabled"
+              @update="payload => run('set-ldc-s2', payload)"
+            />
+
             <label v-if="s.match.custom">BP 流程
               <ControlSelect :value="s.match.bpPreset || ''" aria-label="BP 流程" @change="value => run('set-bp-preset', { value: value || null })">
                 <option value="">自由操作／自定义 BP 顺序</option>
@@ -1380,6 +1429,9 @@ onUnmounted(() => {
                 <span v-if="s.warmup" class="pill ranking" title="热身模式下不会自动计胜，观众端隐藏系列比分">热身中 · 不自动计胜</span>
                 <span class="pill" :class="ipcPill.cls">{{ ipcPill.label }}</span>
                 <span v-if="s.ex.team" class="pill ex">EX 6路 · {{ names[s.ex.team] }}</span>
+                <span v-if="ldcEnabled" class="pill ranking" :title="ldcCalc?.reason || 'LDC S2 V3.1 贡献计分'">
+                  LDC V3.1 · {{ ldcCalc?.roundLabel || ldcRoundMeta.label }} {{ ldcCalc?.stageStar || ldcRoundMeta.star }}★ · {{ ldcCalc?.estimated === false ? '正式精度' : '预估（不自动判胜）' }}
+                </span>
                 <span v-if="isFmBoostActive" class="pill fm">FM EZ × {{ activeFmMultiplier }}</span>
                 <label class="skip-toggle" :class="{ active: s.skipNextAutoAward }" title="仅跳过当前这一局的自动计胜，离开 Ranking 返回大厅后自动恢复">
                   <input type="checkbox" :checked="s.skipNextAutoAward" :disabled="disabled" @change="run('set-skip-auto-award', { skip: ($event.target as HTMLInputElement).checked })">
@@ -1409,6 +1461,50 @@ onUnmounted(() => {
 
             <div v-if="drawAllowed" class="draw-row">
               <button type="button" class="btn-xs" :disabled="disabled" @click="quickRecordWin(null)">记录本图平局（表演赛）</button>
+            </div>
+
+            <div v-if="ldcEnabled && ldcCalc?.lineupIssues?.length" class="ldc-live-warn" role="status">
+              <strong>核对提示：</strong>{{ ldcCalc.lineupIssues.join('；') }}
+            </div>
+
+            <div v-if="ldcEnabled && ldcCalc && (ldcCalc.players?.length ?? 0) > 0" class="ldc-live-breakdown" data-ldc-live-breakdown>
+              <div class="ldc-live-breakdown-head">
+                <span>
+                  LDC 个人贡献明细{{ ldcCalc.locked ? '（本图已锁参）' : '' }}{{ ldcCalc.estimated ? ' · 预估' : '' }}
+                </span>
+                <span v-if="ldcCalc.rawTotalScore.left !== null && ldcCalc.rawTotalScore.right !== null" class="ldc-raw-compare">
+                  原生房间总分：{{ fmtCommaNum(ldcCalc.rawTotalScore.left) }} : {{ fmtCommaNum(ldcCalc.rawTotalScore.right) }}
+                </span>
+              </div>
+              <div class="ldc-live-sides">
+                <div v-for="side in (['left', 'right'] as const)" :key="side" class="ldc-live-side" :class="side === 'left' ? 'a' : 'b'">
+                  <div class="ldc-live-side-head">
+                    <strong>{{ side === 'left' ? names.a : names.b }}</strong>
+                    <span class="mono">{{ ldcCalc.totalScore[side] !== null ? fmtCommaNum(ldcCalc.totalScore[side]) : '待核对' }}</span>
+                  </div>
+                  <div v-for="p in ldcPlayersOf(side)" :key="`${p.ipcId}-${p.osuId}`" class="ldc-live-player">
+                    <span class="ldc-lp-slot mono">{{ side === 'left' ? 'A' : 'B' }}{{ p.ipcId != null ? (p.ipcId % 4) + 1 : '?' }}</span>
+                    <span class="ldc-lp-name" :title="`UID ${p.osuId}`">{{ p.name || p.osuId }}</span>
+                    <span v-if="p.tier" class="ldc-lp-tier">T{{ p.tier }}</span>
+                    <span v-if="p.multiplier != null" class="ldc-lp-mult mono" title="基础倍率">{{ p.multiplier.toFixed(6) }}×</span>
+                    <span class="ldc-lp-raw mono" :title="`去 Mod 原分 ${fmtCommaNum(p.unmoddedScore)} · 折算贡献 ${fmtCommaNum(p.baseContribution)}`">{{ p.mods }} {{ fmtCommaNum(p.rawScore) }}</span>
+                    <strong class="ldc-lp-score mono" :class="{ warn: p.score === null }">{{ p.score !== null ? fmtCommaNum(p.score) : '待核对' }}</strong>
+                    <span class="ldc-lp-zone" :data-zone="p.zone || p.scoreStatus">{{ ldcZoneLabel(p) }}</span>
+                    <form v-if="liveIpc === 4 && ldcCalc.runId && p.canCorrect"
+                      :key="JSON.stringify([ldcCalc.runId, p.rawScore, p.mods, p.refereeConfirmed])"
+                      class="ldc-referee" @submit.prevent="setRefereeScore(p, $event)">
+                      <template v-if="p.refereeConfirmed">
+                        <span>裁判已补录 · 手动记胜</span>
+                        <button type="button" :disabled="disabled" @click="setRefereeScore(p, null)">撤销补录</button>
+                      </template>
+                      <template v-else>
+                        <input name="score" type="number" min="0" step="1" required :aria-label="p.name + ' 裁判原分'" placeholder="去 Mod 后原分" />
+                        <button type="submit" :disabled="disabled">补录裁判原分</button>
+                      </template>
+                    </form>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div v-if="latestResult" class="last-result-strip">
@@ -1641,6 +1737,9 @@ onUnmounted(() => {
                           <span v-if="r.pickedBy && r.winner && r.pickedBy !== r.winner" class="mini-tag break">破发</span>
                           <span v-if="r.winner && !r.counted" class="mini-tag break">未计入系列分</span>
                           <span v-if="r.exTeam" class="mini-tag ex">{{ r.exTeam === 'a' ? '红' : '蓝' }} EX</span>
+                          <span v-if="r.scoreCalculation?.rule === 'ldc-s2-v3.1'" class="mini-tag ldc">
+                            LDC {{ r.scoreCalculation.roundLabel }} {{ r.scoreCalculation.stageStar }}★{{ r.scoreCalculation.estimated ? ' · 预估' : '' }}
+                          </span>
                           <span v-if="r.finalScore" class="mini-tag">{{ formatScoreMargin(r.finalScore) }}</span>
                           <span class="mini-tag">{{ r.source === 'tosu' ? '自动' : '人工' }}</span>
                         </div>

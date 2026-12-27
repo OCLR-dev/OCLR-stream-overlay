@@ -76,6 +76,7 @@ export class SessionStore extends SessionApplication {
         this.automation.activeRun?.id ?? null,
         this.automation.activeRun?.entryId ?? null,
         this.automation.activeRun?.players ?? null,
+        this.automation.activeRun?.ldcLock ?? null,
       ),
       persistence: this.persistence,
       catalog: this.catalog || null,

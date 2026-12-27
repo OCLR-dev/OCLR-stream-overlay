@@ -17,6 +17,7 @@ import ArenaScene from './components/ArenaScene.vue';
 import VictoryScene from './components/VictoryScene.vue';
 import PauseScene from './components/PauseScene.vue';
 import RollScene from './components/RollScene.vue';
+import LdcScoreLayer from './components/LdcScoreLayer.vue';
 import PrismSceneTransition from './components/PrismSceneTransition.vue';
 
 const shared = location.pathname === '/overlay';
@@ -261,6 +262,13 @@ onUnmounted(clearPrismCanvasStyles);
             <ChatPanel />
           </div>
         </div>
+        <LdcScoreLayer
+          :active="displayedScene === 'playing' && view.ldcActive && Boolean(view.ldcCalculation)"
+          :scale="scale"
+          :source="state.source"
+          :ipc-state="view.roomIpc"
+          :calculation="view.ldcCalculation"
+          :mask="view.ldcMask" />
         <PrismSceneTransition
           :active="prism.active.value"
           :scale="scale"

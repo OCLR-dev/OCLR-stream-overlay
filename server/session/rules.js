@@ -16,13 +16,14 @@ export const allowSameModBanOf = s => (s.match?.custom ? s.match.allowSameModBan
 
 export const fmEzMultiplierOf = s => {
   if (!s.match?.custom) return 1.5;
+  if (s.match.ldcS2?.enabled) return 1;
   const value = s.match.fmEzMultiplier;
   return typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 3 ? value : 1;
 };
 
 export const exEnabledOf = s => (
   s.match?.custom
-    ? s.match.exEnabled === true && Number.parseInt(s.match.mode, 10) >= 2
+    ? !s.match.ldcS2?.enabled && s.match.exEnabled === true && Number.parseInt(s.match.mode, 10) >= 2
     : s.match?.stage !== 'exhibition'
 );
 

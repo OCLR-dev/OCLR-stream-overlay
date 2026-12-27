@@ -12,6 +12,7 @@ import { createCustomLogoHandler } from './custom-logo.js';
 import { obsHttp } from './obs/http.js';
 import { ShowcaseStore, showcaseHttp } from './showcase.js';
 import { ShowcaseReplayList } from './showcase-replay-list.js';
+import { parseLdcImportFile } from './session/ldc-s2.js';
 
 const SLUG = '[a-z0-9]+(?:-[a-z0-9]+)*';
 const UUID = '[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}';
@@ -158,6 +159,29 @@ export function createOverlayServer(config, fetchImpl = fetch, uiRoot = UI_ROOT,
     if (await showcaseHttp(req, res, url, showcase, streaming, replays)) return;
     if (streaming && await streamingHttp(req, res, url, streaming, activeSession)) return;
     if (await sessionHttp(req, res, url, activeSession)) return;
+    if (url.pathname === '/api/ldc-s2/parse') {
+      if (req.method !== 'POST') return fail(res, 405, 'METHOD_NOT_ALLOWED', { Allow: 'POST' });
+      if (!config.customMatch) return fail(res, 403, 'LDC_S2_CUSTOM_MATCH_ONLY');
+      if (req.headers.origin !== `http://${req.headers.host}` ||
+          req.headers['content-type']?.split(';')[0].trim() !== 'application/json') {
+        return fail(res, 403, 'SAME_ORIGIN_JSON_REQUIRED');
+      }
+      try {
+        let size = 0;
+        const chunks = [];
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > MAX_BYTES) throw new Error('导入文件过大（最大 2 MiB）');
+          chunks.push(chunk);
+        }
+        const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const dataset = parseLdcImportFile(payload?.content, { filename: typeof payload?.filename === 'string' ? payload.filename : '' });
+        return reply(res, 200, { dataset });
+      } catch (error) {
+        const message = error instanceof Error && /[\u4e00-\u9fff]/.test(error.message) ? error.message : '参数文件解析失败，请确认使用 LDC S2 V3.1 HTML 或 JSON';
+        return reply(res, 400, { error: { code: 'LDC_S2_PARSE_FAILED', message } });
+      }
+    }
     if (await customLogo(req, res, url, activeSession)) return;
     if (await playerArt(req, res, url)) return;
     if (await artwork(req, res, url)) return;

@@ -68,6 +68,11 @@ const centerTagLabel = computed(() => {
       </Transition>
     </div>
 
-    <div class="p-meta-right" aria-hidden="true"></div>
+    <div class="p-meta-right" :aria-hidden="!view.ldcActive">
+      <span v-if="view.ldcActive" class="p-ldc-masthead-tag" :data-pending="view.ldcPendingTotal ? '1' : '0'"
+        :title="view.ldcCalculation?.reason || 'LDC S2 V3.1 贡献计分'">
+        {{ view.ldcPendingTotal ? 'LDC V3.1 · 待核对' : view.ldcEstimated ? 'LDC V3.1 · 预估' : 'LDC V3.1' }}
+      </span>
+    </div>
   </header>
 </template>

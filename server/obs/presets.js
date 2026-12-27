@@ -1,9 +1,11 @@
 import { ObsError } from './socket.js';
+import { captureTransform, modeSlots, slots } from '../../src/playing-layout.js';
+
+export { captureTransform, modeSlots, slots };
 
 export const CAPTURE_LAYOUT_VERSION = 2;
 export const presetScenes = { regular: 'Overlay · 常规', ex: 'Overlay · EX 3v3' };
 export const legacyPresetScenes = { regular: 'OCLR · 常规 4v4', ex: 'OCLR · EX 3v3' };
-export const slots = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4'];
 export const exPositions = slots.filter(slot => !slot.endsWith('4'));
 const desktopKind = 'wasapi_output_capture';
 export const capture = slot => `Overlay · 捕获 ${slot}`;
@@ -40,72 +42,6 @@ const overlayFit = {
   cropLeft: 0, cropTop: 0, cropRight: 0, cropBottom: 0,
 };
 const overlayFps = { fps_custom: true, fps: 60 };
-
-export function modeSlots(count = 4) {
-  const n = Math.max(1, Math.min(4, Number.isSafeInteger(count) ? count : Number.parseInt(String(count), 10) || 4));
-  return [
-    ...Array.from({ length: n }, (_, index) => `A${index + 1}`),
-    ...Array.from({ length: n }, (_, index) => `B${index + 1}`),
-  ];
-}
-
-export function captureTransform(position, source, countOrEx = 4) {
-  const count = typeof countOrEx === 'number'
-    ? Math.max(1, Math.min(4, countOrEx))
-    : (countOrEx ? 3 : 4);
-  const isB = position[0] === 'B';
-  const n = Number(position[1]) - 1;
-  const is16 = source === '16x9';
-  let positionX;
-  let positionY;
-  let boundsWidth;
-  let boundsHeight;
-
-  if (count === 1) {
-    boundsWidth = 960;
-    boundsHeight = is16 ? 540 : 720;
-    positionX = isB ? 960 : 0;
-    positionY = is16 ? 176 : 86;
-  } else if (count === 2) {
-    if (is16) {
-      boundsWidth = 608;
-      boundsHeight = 342;
-      positionX = isB ? 980 : 332;
-      positionY = n === 0 ? 98 : 452;
-    } else {
-      boundsWidth = 480;
-      boundsHeight = 360;
-      positionX = (isB ? 960 : 0) + (n % 2) * 480;
-      positionY = 266;
-    }
-  } else if (count === 3) {
-    // Upright triangle (正三角): top 1 centered + bottom 2, zero shrink (480×360 in 4:3)
-    boundsWidth = 480;
-    boundsHeight = is16 ? 270 : 360;
-    if (n === 0) {
-      positionX = isB ? 1200 : 240;
-      positionY = is16 ? 140 : 84;
-    } else {
-      positionX = (isB ? 960 : 0) + (n === 2 ? 480 : 0);
-      positionY = is16 ? 482 : 448;
-    }
-  } else {
-    boundsWidth = 480;
-    boundsHeight = is16 ? 270 : 360;
-    positionX = (isB ? 960 : 0) + (n % 2) * 480;
-    positionY = n < 2 ? (is16 ? 140 : 84) : (is16 ? 482 : 448);
-  }
-
-  return {
-    alignment: 5,
-    positionX,
-    positionY,
-    boundsType: 'OBS_BOUNDS_SCALE_INNER',
-    boundsAlignment: 0,
-    boundsWidth,
-    boundsHeight,
-  };
-}
 
 export async function newPreset(call) {
   const { baseWidth, baseHeight } = await call('GetVideoSettings');
