@@ -152,6 +152,7 @@ export interface LdcS2Config {
   enabled: boolean;
   round: LdcS2RoundId;
   officialRulesVerified?: boolean;
+  allowEstimateAutoAward?: boolean;
   dataset: LdcS2Dataset | null;
   bindings: LdcS2Binding[];
   mask: LdcS2Mask;
@@ -278,6 +279,8 @@ export interface CompetitionScore {
   precisionMode?: 'public-estimate' | 'official-exact';
   estimated?: boolean;
   officialRulesVerified?: boolean;
+  allowEstimateAutoAward?: boolean;
+  closeMarginBlocked?: boolean;
   autoAwardAllowed?: boolean;
   locked?: boolean;
   runId?: string | null;

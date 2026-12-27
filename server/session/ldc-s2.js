@@ -22,6 +22,8 @@ export const LDC_ROUND_BY_ID = Object.freeze(Object.fromEntries(LDC_ROUNDS.map(r
 
 export const EXPECTED_V31_COUNTS = Object.freeze({ 1: 24, 2: 24, 3: 24, 4: 25, total: 97 });
 
+export const LDC_AUTO_AWARD_MIN_MARGIN = 1000;
+
 export const LDC_MASK_ALIGNS = Object.freeze(['top-center', 'top-right']);
 
 // Centralized score mask defaults (px within a 480x360 4:3 game capture; 16:9 scales height proportionally).
@@ -453,6 +455,7 @@ export function defaultLdcS2Config() {
     enabled: false,
     round: 'r1',
     officialRulesVerified: false,
+    allowEstimateAutoAward: false,
     dataset: null,
     bindings: [],
     mask: { ...DEFAULT_LDC_MASK },
@@ -474,10 +477,15 @@ export function normalizeLdcS2Config(input, current = null) {
     input.officialRulesVerified !== undefined
       ? Boolean(input.officialRulesVerified)
       : Boolean(base.officialRulesVerified);
+  const allowEstimateAutoAward =
+    input.allowEstimateAutoAward !== undefined
+      ? Boolean(input.allowEstimateAutoAward)
+      : Boolean(base.allowEstimateAutoAward);
   return {
     enabled,
     round,
     officialRulesVerified: dataset?.precisionMode === 'official-exact' ? officialRulesVerified : false,
+    allowEstimateAutoAward,
     dataset,
     bindings,
     mask,
@@ -808,22 +816,46 @@ export function evaluateLdcRoom(state, frame, lockedSnapshot = null, runId = nul
   const bothTeamsScored = SIDES.every(s => Number.isSafeInteger(totalScore[s]) && totalScore[s] >= 0);
   const bothLineupsValid = sideValidLineup.left && sideValidLineup.right;
   const hasDataset = Boolean(config?.dataset?.players?.length);
-
-  // Hard safety gate: NEVER auto-award under public-estimate mode or unverified rules/mods/lineups.
-  const autoAwardAllowed =
+  const allowEstimateAutoAward = Boolean(config?.allowEstimateAutoAward);
+  const scoreMargin = bothTeamsScored ? Math.abs(totalScore.left - totalScore.right) : null;
+  const allPlayersAutoAwardable = players.every(
+    p => (p.scoreStatus === 'confirmed' || p.scoreStatus === 'estimated') && !p.refereeConfirmed,
+  );
+  const exactAutoAwardAllowed =
     !estimated &&
     officialRulesVerified &&
     bothTeamsScored &&
     bothLineupsValid &&
     players.every(p => p.scoreStatus === 'confirmed' && !p.refereeConfirmed);
+  const estimateAutoAwardEligible =
+    allowEstimateAutoAward &&
+    bothTeamsScored &&
+    bothLineupsValid &&
+    allPlayersAutoAwardable;
+  const closeMarginBlocked =
+    !exactAutoAwardAllowed &&
+    estimateAutoAwardEligible &&
+    scoreMargin !== null &&
+    scoreMargin > 0 &&
+    scoreMargin < LDC_AUTO_AWARD_MIN_MARGIN;
+
+  // Allow auto-award either under exact verified rules, or when operator opts in to
+  // LDC estimate auto-award with a >= 1,000 point safety margin against rounding drift.
+  const autoAwardAllowed =
+    exactAutoAwardAllowed ||
+    (estimateAutoAwardEligible && scoreMargin !== null && scoreMargin >= LDC_AUTO_AWARD_MIN_MARGIN);
 
   let reason = null;
   if (!hasDataset && !locked) {
     reason = 'LDC S2 V3.1 已开启，请先导入参数表并确认 UID 绑定';
   } else if (lineupIssues.length > 0) {
     reason = `LDC S2 核对提示：${lineupIssues.join('；')}`;
-  } else if (estimated) {
+  } else if (closeMarginBlocked) {
+    reason = `LDC S2 分差仅 ${scoreMargin.toLocaleString('en-US')} 分（低于 ${LDC_AUTO_AWARD_MIN_MARGIN.toLocaleString('en-US')} 分保护阈值），暂不自动判胜，请与裁判核对后手动记胜`;
+  } else if (estimated && !allowEstimateAutoAward) {
     reason = `LDC S2 V3.1 预估模式（${roundInfo.label} · ${roundInfo.star}★），不自动判胜`;
+  } else if (estimated && allowEstimateAutoAward) {
+    reason = `LDC S2 V3.1 预估模式（${roundInfo.label} · ${roundInfo.star}★ · 分差 ≥ ${LDC_AUTO_AWARD_MIN_MARGIN.toLocaleString('en-US')} 自动判胜）`;
   }
 
   return {
@@ -832,6 +864,8 @@ export function evaluateLdcRoom(state, frame, lockedSnapshot = null, runId = nul
     precisionMode,
     estimated,
     officialRulesVerified,
+    allowEstimateAutoAward,
+    closeMarginBlocked,
     autoAwardAllowed,
     locked,
     runId,

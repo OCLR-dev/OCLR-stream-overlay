@@ -353,6 +353,7 @@ export function validateSessionV3(session) {
         check(typeof ldc.enabled === 'boolean', 'match.ldcS2.enabled');
         check(['r1', 'r2', 'finals', 'gf'].includes(ldc.round), 'match.ldcS2.round');
         check(ldc.officialRulesVerified === undefined || typeof ldc.officialRulesVerified === 'boolean', 'match.ldcS2.officialRulesVerified');
+        check(ldc.allowEstimateAutoAward === undefined || typeof ldc.allowEstimateAutoAward === 'boolean', 'match.ldcS2.allowEstimateAutoAward');
         check(ldc.dataset === null || (isPlainObject(ldc.dataset) && Array.isArray(ldc.dataset.players)), 'match.ldcS2.dataset');
         check(Array.isArray(ldc.bindings), 'match.ldcS2.bindings');
         check(ldc.mask === undefined || (isPlainObject(ldc.mask) &&

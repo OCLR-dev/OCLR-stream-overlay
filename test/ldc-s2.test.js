@@ -9,6 +9,7 @@ import {
   DEFAULT_LDC_MASK,
   evaluateLdcRoom,
   calculateLdcPlayerContribution,
+  LDC_AUTO_AWARD_MIN_MARGIN,
   LDC_ROUNDS,
   LDC_S2_RULE,
   LDC_S2_VERSION,
@@ -622,4 +623,78 @@ test('LDC mask alignment defaults, normalization, legacy session compatibility, 
       assert.equal(rect.h, obs.boundsHeight);
     });
   }
+});
+
+test('LDC opt-in estimate auto-award awards on >= 1000 margin and blocks close margins or unverified mods', async t => {
+  const { html } = buildSynthetic97Dataset();
+  const dataset = parseLdcV31Html(html);
+
+  const initial = newCustomSession();
+  initial.match.bestOf = 9;
+  initial.pool = [
+    { id: 'FM1', beatmapId: 201, mod: 'FM', label: 'FM1', title: 'Map Close', artist: '', difficulty: '' },
+    { id: 'FM2', beatmapId: 202, mod: 'FM', label: 'FM2', title: 'Map Clear', artist: '', difficulty: '' },
+  ];
+  const store = new SessionStore({ state: initial });
+  t.after(() => store.close());
+  let now = 10000;
+  const cmd = (type, payload = {}) => store.command({ id: crypto.randomUUID(), version: store.state.version, type, payload });
+  const feed = frame => store.frame(frame, now += 700);
+
+  const bindings = [
+    { osuId: 1001, playerName: 'Ledeau_Fox', confirmed: true },
+    { osuId: 1002, playerName: 'Sand-Star', confirmed: true },
+    { osuId: 1003, playerName: 'YRScarlet', confirmed: true },
+    { osuId: 1004, playerName: 'Sayori_yui', confirmed: true },
+    { osuId: 2001, playerName: 'Crystal', confirmed: true },
+    { osuId: 2002, playerName: 'zmyk', confirmed: true },
+    { osuId: 2003, playerName: 'mickeymouse', confirmed: true },
+    { osuId: 2004, playerName: 'xiaolinxiaolin', confirmed: true },
+  ];
+  await cmd('set-ldc-s2', { enabled: true, round: 'finals', allowEstimateAutoAward: true, dataset, bindings });
+  assert.equal(store.state.match.ldcS2.allowEstimateAutoAward, true);
+
+  // 1) Close margin (< 1000 pts) with identical exact players -> evaluateLdcRoom blocks autoAwardAllowed
+  const closeLock = { precisionMode: 'public-estimate', officialRulesVerified: false, round: 'r1', playersByUid: {} };
+  const closePlayers = Array.from({ length: 8 }, (_, i) => {
+    const tier = (i % 4) + 1;
+    const osuId = i + 1;
+    closeLock.playersByUid[osuId] = { tier, multiplier: '1', personalLine: '600000' };
+    return { osuId, ipcId: i, side: i < 4 ? 'left' : 'right', mods: 'NF', score: i === 0 ? 100500 : 100000 };
+  });
+  const closeEval = evaluateLdcRoom({ match: { ldcS2: { allowEstimateAutoAward: true } } }, { tourney: { ipcState: 4, players: closePlayers } }, closeLock);
+  assert.equal(Math.abs(closeEval.totalScore.left - closeEval.totalScore.right), 500);
+  assert.ok(500 < LDC_AUTO_AWARD_MIN_MARGIN);
+  assert.equal(closeEval.closeMarginBlocked, true);
+  assert.equal(closeEval.autoAwardAllowed, false);
+  assert.match(closeEval.reason, /保护阈值/);
+
+  // Exactly 1000 margin -> allowed!
+  closePlayers[0].score = 101000;
+  const edgeEval = evaluateLdcRoom({ match: { ldcS2: { allowEstimateAutoAward: true } } }, { tourney: { ipcState: 4, players: closePlayers } }, closeLock);
+  assert.equal(Math.abs(edgeEval.totalScore.left - edgeEval.totalScore.right), 1000);
+  assert.equal(edgeEval.closeMarginBlocked, false);
+  assert.equal(edgeEval.autoAwardAllowed, true);
+
+  // 2) Full SessionStore end-to-end auto-award with HDHR + public-estimate when margin >= 1000
+  const clearClients = [
+    { ipcId: 0, side: 'left', osuId: 1001, name: 'Ledeau_Fox', score: 900000, mods: 'HDHR' },
+    { ipcId: 1, side: 'left', osuId: 1002, name: 'Sand-Star', score: 400000, mods: 'HD' },
+    { ipcId: 2, side: 'left', osuId: 1003, name: 'YRScarlet', score: 300000, mods: 'HR' },
+    { ipcId: 3, side: 'left', osuId: 1004, name: 'Sayori_yui', score: 200000, mods: 'NF' },
+    { ipcId: 4, side: 'right', osuId: 2001, name: 'Crystal', score: 800000, mods: 'HDHR' },
+    { ipcId: 5, side: 'right', osuId: 2002, name: 'zmyk', score: 340000, mods: 'HD' },
+    { ipcId: 6, side: 'right', osuId: 2003, name: 'mickeymouse', score: 240000, mods: 'HR' },
+    { ipcId: 7, side: 'right', osuId: 2004, name: 'xiaolinxiaolin', score: 30000, mods: 'NF' },
+  ];
+  await feed(makeFrame({ ipcState: 1, mapId: 202, clients: clearClients.map(c => ({ ...c, score: 0 })) }));
+  await feed(makeFrame({ ipcState: 3, mapId: 202, clients: clearClients }));
+  await feed(makeFrame({ ipcState: 4, mapId: 202, clients: clearClients }));
+  await feed(makeFrame({ ipcState: 4, mapId: 202, clients: clearClients }));
+  await feed(makeFrame({ ipcState: 4, mapId: 202, clients: clearClients }));
+
+  assert.equal(store.state.mapResults.length, 1, 'Estimate auto-award records map result when opted in and margin >= 1000');
+  assert.equal(store.state.mapResults[0].source, 'tosu');
+  assert.equal(store.state.mapResults[0].scoreCalculation.rule, LDC_S2_RULE);
+  assert.equal(seriesOf(store.state)[store.state.mapResults[0].winner], 1);
 });

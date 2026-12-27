@@ -491,9 +491,11 @@ export class RoomAutomation {
           }
 
           if (calculation.rule === LDC_S2_RULE && !calculation.autoAwardAllowed) {
-            note = calculation.estimated
-              ? 'LDC S2 V3.1 预估模式不自动判胜；请核对贡献后由裁判确认并手动记胜'
-              : (calculation.reason || 'LDC S2 原分或阵容待核对，暂不自动判胜；请核对后手动记胜');
+            note = calculation.closeMarginBlocked && calculation.reason
+              ? calculation.reason
+              : calculation.estimated && !calculation.allowEstimateAutoAward
+                ? 'LDC S2 V3.1 预估模式不自动判胜；请核对贡献后由裁判确认并手动记胜'
+                : (calculation.reason || 'LDC S2 原分或阵容待核对，暂不自动判胜；请核对后手动记胜');
           } else if (config.results && !state.warmup && !state.paused && !seriesComplete(state) &&
               !state.winnerConfirmed && !state.skipNextAutoAward) {
             const rankingStable = this.activeRun.ranking.frames >= 2 &&

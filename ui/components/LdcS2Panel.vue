@@ -44,6 +44,7 @@ const MASK_ALIGN_OPTIONS: Array<{ id: LdcS2MaskAlign; label: string }> = [
 ];
 
 const enabled = computed(() => Boolean(props.config?.enabled));
+const allowEstimateAutoAward = computed(() => Boolean(props.config?.allowEstimateAutoAward));
 const round = computed<LdcS2RoundId>(() => props.config?.round || 'r1');
 const dataset = computed<LdcS2Dataset | null>(() => props.config?.dataset || null);
 const bindings = computed<LdcS2Binding[]>(() => props.config?.bindings || []);
@@ -357,8 +358,17 @@ const previewSamples = computed(() => {
           />
           <span>启用 LDC S2 V3.1 倍率计分（正赛 4v4 ScoreV2，含 FM / TB）</span>
         </label>
+        <label v-if="enabled" class="operator-check">
+          <input
+            type="checkbox"
+            :checked="allowEstimateAutoAward"
+            :disabled="disabled"
+            @change="emit('update', { allowEstimateAutoAward: ($event.target as HTMLInputElement).checked })"
+          />
+          <span>允许按 LDC 估算自动判胜（分差 ≥ 1,000 分时自动记胜）</span>
+        </label>
         <p class="operator-hint">
-          开局锁定计分模式与参数，本局中修改从下一局生效。LDC 不叠加 FM EZ 或 EX。公示预估和裁判补录均需手动记胜。
+          开局锁定计分模式与参数，本局中修改从下一局生效。LDC 不叠加 FM EZ 或 EX。分差低于 1,000 分、阵容不全、存在未支持 Mod 或裁判补录时仍需手动记胜。
         </p>
       </div>
 

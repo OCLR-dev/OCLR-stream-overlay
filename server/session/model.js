@@ -1078,6 +1078,11 @@ function applyCommand(s, command) {
         const alignLabel = nextLdc.mask.align === 'top-right' ? '右上角' : '顶部居中';
         return `已更新 LDC S2 遮罩定位（${alignLabel} · ${nextLdc.mask.width}×${nextLdc.mask.height}，偏移 ${nextLdc.mask.offsetX},${nextLdc.mask.offsetY}）`;
       }
+      if (p.allowEstimateAutoAward !== undefined && p.enabled === undefined) {
+        return nextLdc.allowEstimateAutoAward
+          ? '已开启 LDC S2 估算自动判胜（分差 ≥ 1,000 分生效）'
+          : '已关闭 LDC S2 估算自动判胜（恢复手动记胜）';
+      }
       if (p.round !== undefined && p.enabled === undefined) {
         return `已切换 LDC S2 轮次：${roundMeta.label}（${roundMeta.star}★）`;
       }
