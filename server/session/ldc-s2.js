@@ -34,7 +34,7 @@ export const DEFAULT_LDC_MASK = Object.freeze({
   height: 44,
   offsetX: 0,
   offsetY: 0,
-  opacity: 88,
+  opacity: 100,
 });
 
 const SIDES = ['left', 'right'];

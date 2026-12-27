@@ -268,7 +268,7 @@ export function createOverlay(shared = false) {
       height: rawMask?.height ?? 44,
       offsetX: rawMask?.offsetX ?? 0,
       offsetY: rawMask?.offsetY ?? 0,
-      opacity: typeof rawMask?.opacity === 'number' && Number.isFinite(rawMask.opacity) ? rawMask.opacity : 88,
+      opacity: typeof rawMask?.opacity === 'number' && Number.isFinite(rawMask.opacity) ? rawMask.opacity : 100,
     };
     const exEnabled = shared
       ? (isCustom ? !ldcActive && s?.match.exEnabled === true && Number.parseInt(state.mode, 10) >= 2 : s?.match.stage !== 'exhibition')

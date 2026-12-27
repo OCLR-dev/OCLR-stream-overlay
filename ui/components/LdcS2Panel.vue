@@ -36,7 +36,7 @@ const DEFAULT_MASK: Required<LdcS2Mask> = {
   height: 44,
   offsetX: 0,
   offsetY: 0,
-  opacity: 88,
+  opacity: 100,
 };
 
 const MASK_ALIGN_OPTIONS: Array<{ id: LdcS2MaskAlign; label: string }> = [
@@ -296,29 +296,78 @@ function addManualBinding() {
   manualPlayer.value = '';
 }
 
-// Mask geometry local editor
-const maskDraft = reactive<Required<LdcS2Mask>>({ ...DEFAULT_MASK });
-watch(mask, value => {
-  maskDraft.align = value.align;
-  maskDraft.width = value.width;
-  maskDraft.height = value.height;
-  maskDraft.offsetX = value.offsetX;
-  maskDraft.offsetY = value.offsetY;
-  maskDraft.opacity = value.opacity;
-}, { immediate: true, deep: true });
+// Mask geometry local editor (protected from high-frequency tosu SSE snapshots while typing)
+type MaskNumericField = 'width' | 'height' | 'offsetX' | 'offsetY' | 'opacity';
+const maskDraft = reactive<Record<MaskNumericField, string> & { align: LdcS2MaskAlign }>({
+  align: DEFAULT_MASK.align,
+  width: String(DEFAULT_MASK.width),
+  height: String(DEFAULT_MASK.height),
+  offsetX: String(DEFAULT_MASK.offsetX),
+  offsetY: String(DEFAULT_MASK.offsetY),
+  opacity: String(DEFAULT_MASK.opacity),
+});
+const focusedMaskField = ref<MaskNumericField | null>(null);
+
+watch(
+  () => [
+    mask.value.align,
+    mask.value.width,
+    mask.value.height,
+    mask.value.offsetX,
+    mask.value.offsetY,
+    mask.value.opacity,
+  ] as const,
+  ([nextAlign, nextWidth, nextHeight, nextOffsetX, nextOffsetY, nextOpacity]) => {
+    maskDraft.align = nextAlign;
+    if (focusedMaskField.value !== 'width') maskDraft.width = String(nextWidth);
+    if (focusedMaskField.value !== 'height') maskDraft.height = String(nextHeight);
+    if (focusedMaskField.value !== 'offsetX') maskDraft.offsetX = String(nextOffsetX);
+    if (focusedMaskField.value !== 'offsetY') maskDraft.offsetY = String(nextOffsetY);
+    if (focusedMaskField.value !== 'opacity') maskDraft.opacity = String(nextOpacity);
+  },
+  { immediate: true },
+);
+
+function parseMaskField(raw: string, fallback: number, min: number, max: number) {
+  const trimmed = String(raw).trim();
+  if (!trimmed) return fallback;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
 
 function commitMask() {
   if (props.disabled) return;
-  emit('update', {
-    mask: {
-      align: maskDraft.align === 'top-right' ? 'top-right' : 'top-center',
-      width: Math.round(Number(maskDraft.width) || DEFAULT_MASK.width),
-      height: Math.round(Number(maskDraft.height) || DEFAULT_MASK.height),
-      offsetX: Math.round(Number(maskDraft.offsetX) || 0),
-      offsetY: Math.round(Number(maskDraft.offsetY) || 0),
-      opacity: Math.round(Number(maskDraft.opacity) || DEFAULT_MASK.opacity),
-    },
-  });
+  const next: Required<LdcS2Mask> = {
+    align: maskDraft.align === 'top-right' ? 'top-right' : 'top-center',
+    width: parseMaskField(maskDraft.width, mask.value.width, 120, 320),
+    height: parseMaskField(maskDraft.height, mask.value.height, 32, 110),
+    offsetX: parseMaskField(maskDraft.offsetX, mask.value.offsetX, -120, 120),
+    offsetY: parseMaskField(maskDraft.offsetY, mask.value.offsetY, -30, 120),
+    opacity: parseMaskField(maskDraft.opacity, mask.value.opacity, 40, 100),
+  };
+  maskDraft.align = next.align;
+  maskDraft.width = String(next.width);
+  maskDraft.height = String(next.height);
+  maskDraft.offsetX = String(next.offsetX);
+  maskDraft.offsetY = String(next.offsetY);
+  maskDraft.opacity = String(next.opacity);
+  if (
+    next.align === mask.value.align &&
+    next.width === mask.value.width &&
+    next.height === mask.value.height &&
+    next.offsetX === mask.value.offsetX &&
+    next.offsetY === mask.value.offsetY &&
+    next.opacity === mask.value.opacity
+  ) {
+    return;
+  }
+  emit('update', { mask: next });
+}
+
+function onMaskBlur(field: MaskNumericField) {
+  if (focusedMaskField.value === field) focusedMaskField.value = null;
+  commitMask();
 }
 
 function setMaskAlign(value: string | number) {
@@ -329,6 +378,13 @@ function setMaskAlign(value: string | number) {
 
 function resetMask() {
   if (props.disabled) return;
+  focusedMaskField.value = null;
+  maskDraft.align = DEFAULT_MASK.align;
+  maskDraft.width = String(DEFAULT_MASK.width);
+  maskDraft.height = String(DEFAULT_MASK.height);
+  maskDraft.offsetX = String(DEFAULT_MASK.offsetX);
+  maskDraft.offsetY = String(DEFAULT_MASK.offsetY);
+  maskDraft.opacity = String(DEFAULT_MASK.opacity);
   emit('update', { mask: { ...DEFAULT_MASK } });
 }
 
@@ -632,14 +688,14 @@ const previewSamples = computed(() => {
             </label>
             <label>
               不透明度 (%)
-              <input v-model.number="maskDraft.opacity" type="number" min="40" max="100" step="2" :disabled="disabled" @change="commitMask" />
+              <input v-model="maskDraft.opacity" type="number" min="40" max="100" step="2" :disabled="disabled" @focus="focusedMaskField = 'opacity'" @blur="onMaskBlur('opacity')" @change="commitMask" @keydown.enter="commitMask" />
             </label>
           </div>
           <div class="ldc-mask-grid">
-            <label>遮罩宽度 (px)<input v-model.number="maskDraft.width" type="number" min="120" max="320" step="2" :disabled="disabled" @change="commitMask" /></label>
-            <label>遮罩高度 (px)<input v-model.number="maskDraft.height" type="number" min="32" max="110" step="2" :disabled="disabled" @change="commitMask" /></label>
-            <label>水平偏移 (px)<input v-model.number="maskDraft.offsetX" type="number" min="-120" max="120" step="1" :disabled="disabled" @change="commitMask" /></label>
-            <label>垂直偏移 (px)<input v-model.number="maskDraft.offsetY" type="number" min="-30" max="120" step="1" :disabled="disabled" @change="commitMask" /></label>
+            <label>遮罩宽度 (px)<input v-model="maskDraft.width" type="number" min="120" max="320" step="2" :disabled="disabled" @focus="focusedMaskField = 'width'" @blur="onMaskBlur('width')" @change="commitMask" @keydown.enter="commitMask" /></label>
+            <label>遮罩高度 (px)<input v-model="maskDraft.height" type="number" min="32" max="110" step="2" :disabled="disabled" @focus="focusedMaskField = 'height'" @blur="onMaskBlur('height')" @change="commitMask" @keydown.enter="commitMask" /></label>
+            <label>水平偏移 (px)<input v-model="maskDraft.offsetX" type="number" min="-120" max="120" step="1" :disabled="disabled" @focus="focusedMaskField = 'offsetX'" @blur="onMaskBlur('offsetX')" @change="commitMask" @keydown.enter="commitMask" /></label>
+            <label>垂直偏移 (px)<input v-model="maskDraft.offsetY" type="number" min="-30" max="120" step="1" :disabled="disabled" @focus="focusedMaskField = 'offsetY'" @blur="onMaskBlur('offsetY')" @change="commitMask" @keydown.enter="commitMask" /></label>
           </div>
           <p class="operator-hint">
             水平偏移按当前定位锚点计算（正值向右、负值向左），垂直偏移正值向下。默认尺寸按 4:3（480×360）校准，16:9 自动按窗口高度缩放高度以避开原生 ACC。

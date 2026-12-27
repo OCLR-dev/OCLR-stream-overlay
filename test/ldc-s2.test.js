@@ -565,11 +565,11 @@ test('LDC rounds before and after the curve, preserves stable scores and blocks 
 });
 
 test('LDC mask alignment defaults, normalization, legacy session compatibility, and shared OBS capture rects', async t => {
-  assert.deepEqual(DEFAULT_LDC_MASK, { align: 'top-center', width: 188, height: 44, offsetX: 0, offsetY: 0, opacity: 88 });
+  assert.deepEqual(DEFAULT_LDC_MASK, { align: 'top-center', width: 188, height: 44, offsetX: 0, offsetY: 0, opacity: 100 });
   assert.deepEqual(normalizeLdcMask(undefined), DEFAULT_LDC_MASK);
   assert.deepEqual(
     normalizeLdcMask({ width: 196, height: 46, offsetX: -12, offsetY: 4 }),
-    { align: 'top-center', width: 196, height: 46, offsetX: -12, offsetY: 4, opacity: 88 },
+    { align: 'top-center', width: 196, height: 46, offsetX: -12, offsetY: 4, opacity: 100 },
   );
   assert.deepEqual(
     normalizeLdcMask({ align: 'top-right', width: 999, height: 10, offsetX: -500, offsetY: 500, opacity: 20 }),
@@ -599,7 +599,7 @@ test('LDC mask alignment defaults, normalization, legacy session compatibility, 
   assert.deepEqual(reopened.state.match.ldcS2.mask, { width: 196, height: 46, offsetX: 8, offsetY: 2 });
 
   const patched = normalizeLdcS2Config({ mask: { align: 'top-right' } }, reopened.state.match.ldcS2);
-  assert.deepEqual(patched.mask, { align: 'top-right', width: 196, height: 46, offsetX: 8, offsetY: 2, opacity: 88 });
+  assert.deepEqual(patched.mask, { align: 'top-right', width: 196, height: 46, offsetX: 8, offsetY: 2, opacity: 100 });
 
   await reopened.command({
     id: crypto.randomUUID(),

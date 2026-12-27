@@ -24,7 +24,7 @@ const align = computed<LdcS2MaskAlign>(() =>
 );
 
 const maskAlpha = computed(() => {
-  const raw = typeof props.mask.opacity === 'number' && Number.isFinite(props.mask.opacity) ? props.mask.opacity : 88;
+  const raw = typeof props.mask.opacity === 'number' && Number.isFinite(props.mask.opacity) ? props.mask.opacity : 100;
   return Math.max(40, Math.min(100, Math.round(raw))) / 100;
 });
 

@@ -4515,15 +4515,15 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-1v1
 }
 /* Compact translucent core covering the native score digits; light feathered wings keep footprint tight */
 .ldc-mask-plate {
-  --ldc-alpha: var(--ldc-mask-alpha, 0.88);
+  --ldc-alpha: var(--ldc-mask-alpha, 1);
   position: absolute;
   inset: 0;
   z-index: 0;
   background: linear-gradient(
     180deg,
-    rgb(22 20 18 / calc(var(--ldc-alpha) * 0.86)) 0%,
-    rgb(18 16 15 / var(--ldc-alpha)) 32%,
-    rgb(16 15 14 / calc(var(--ldc-alpha) * 0.94)) 100%
+    rgb(22 20 18 / var(--ldc-alpha)) 0%,
+    rgb(18 16 15 / var(--ldc-alpha)) 68%,
+    rgb(16 15 14 / var(--ldc-alpha)) 100%
   );
   border-bottom: 1px solid rgb(244 239 230 / 0.08);
   box-sizing: border-box;
@@ -4559,9 +4559,9 @@ body.is-shared-output .broadcast-canvas[data-current-scene='playing'].layout-1v1
 .ldc-score-mask.is-capped .ldc-mask-plate {
   background: linear-gradient(
     180deg,
-    rgb(28 23 16 / calc(var(--ldc-alpha) * 0.90)) 0%,
-    rgb(21 18 14 / var(--ldc-alpha)) 36%,
-    rgb(18 16 13 / calc(var(--ldc-alpha) * 0.94)) 100%
+    rgb(28 23 16 / var(--ldc-alpha)) 0%,
+    rgb(21 18 14 / var(--ldc-alpha)) 68%,
+    rgb(18 16 13 / var(--ldc-alpha)) 100%
   );
   border-bottom-color: rgb(234 179 8 / 0.34);
 }
