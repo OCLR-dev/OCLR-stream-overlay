@@ -1,7 +1,10 @@
 import { fork } from 'node:child_process';
 
-export const TEST_MODS = ['NM', 'HD', 'HR', 'DT'];
-export const testModForCategory = mod => TEST_MODS.includes(mod) ? mod : 'NM';
+export const TEST_MODS = ['NM', 'HD', 'HR', 'DT', 'EZ', 'HT', 'FL'];
+export const testModForCategory = mod => {
+  if (mod === 'NC') return 'DT';
+  return TEST_MODS.includes(mod) ? mod : 'NM';
+};
 export const STAR_ENGINE = '@tosuapp/lazer-calculator-prebuilt@0.6.1-20260729-main.0';
 
 // The pool queue starts the next job only after this process has closed.

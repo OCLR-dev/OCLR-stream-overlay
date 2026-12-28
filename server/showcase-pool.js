@@ -1,12 +1,22 @@
-import { comparePoolSlots, normalizePool } from './session/model.js';
+import { comparePoolSlots, isValidMod, normalizePool } from './session/model.js';
 
-export const slotPattern = /^(NM|HD|HR|DT|FM|CA|TB)(?:[1-9]\d*)?$/;
+export const slotPattern = /^(?:[A-Z]{2,6}|[1-9]\d?K)(?:[1-9]\d*)?$/;
+
+function extractSlotMod(label) {
+  const keyMod = /^([1-9]\d?K)(?:[1-9]\d*)?$/.exec(label);
+  if (keyMod) return keyMod[1];
+  const letters = /^([A-Z]{2,6})(?:[1-9]\d*)?$/.exec(label);
+  return letters ? letters[1] : '';
+}
 
 export function showcasePool(entries) {
   const pool = normalizePool(entries);
   const labels = new Set();
   for (const entry of pool) {
-    if (!slotPattern.test(entry.label) || entry.label.match(/^[A-Z]+/)[0] !== entry.mod) throw new Error('请使用 NM1、HD2、HR1、DT1、FM1、CA1、TB 等图池 Slot。');
+    const inferred = extractSlotMod(entry.label);
+    if (!slotPattern.test(entry.label) || !isValidMod(entry.mod) || (inferred && inferred !== entry.mod)) {
+      throw new Error('请使用 NM1、HD2、HR1、DT1、EZ1、HT1、FL1、FM1、CA1、TB 等有效图池 Slot。');
+    }
     if (labels.has(entry.label)) throw new Error(`图池 Slot ${entry.label} 重复，请核对列表。`);
     labels.add(entry.label);
   }
@@ -37,7 +47,7 @@ export function parseShowcasePool(text, previous = []) {
     }
     // Changing a Slot's ID cannot borrow metadata from the former difficulty.
     const old = previous.find(entry => entry.label === label && entry.beatmapId === id) || previous.find(entry => entry.beatmapId === id);
-    entries.push({ id: label, label, mod: label.match(/^[A-Z]+/)[0], beatmapId: id,
+    entries.push({ id: label, label, mod: extractSlotMod(label), beatmapId: id,
       title: match[3] || '', artist: old?.artist || '', difficulty: old?.difficulty || '', ...(old?.setId ? { setId: old.setId } : {}) });
   }
   return showcasePool(entries);

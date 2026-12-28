@@ -45,7 +45,7 @@ export function createArtworkHandler(config, fetchImpl, store, showcase = null, 
   const backgrounds = new Map(); const pending = new Map();
   return async (req, res, url) => {
     if (!url.pathname.startsWith('/api/beatmaps/')) return false;
-    const match = url.pathname.match(/^\/api\/beatmaps\/([1-9]\d*|local-[a-f0-9]{32})\/(cover|list|fullsize|background|local-background|metadata)(?:\/(NM|HD|HR|DT))?$/);
+    const match = url.pathname.match(/^\/api\/beatmaps\/([1-9]\d*|local-[a-f0-9]{32})\/(cover|list|fullsize|background|local-background|metadata)(?:\/(NM|HD|HR|DT|EZ|HT|FL))?$/);
     const checksum = match?.[1].startsWith('local-') ? match[1].slice(6) : null;
     const id = checksum || Number(match?.[1]);
     const current = snapshot();
