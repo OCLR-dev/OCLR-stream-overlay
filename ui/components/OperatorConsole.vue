@@ -670,6 +670,7 @@ interface CustomBundlePool {
   stageName: string;
   bestOf: number | null;
   mapCount: number;
+  entries?: PoolEntry[];
 }
 interface CustomBundleMatch {
   id: string;
@@ -838,18 +839,104 @@ async function clearCustomBundle() {
   }
 }
 
-function exportBundleJson() {
-  window.location.href = '/api/custom-match/bundle?download=1';
+function exportBundleJson(includeAssets = true) {
+  window.location.href = includeAssets ? '/api/custom-match/bundle?download=1' : '/api/custom-match/bundle?download=1&includeAssets=0';
 }
 
 function downloadBundleTemplate() {
   window.location.href = '/api/custom-match/bundle?template=1';
 }
 
+const bundlePoolEditorOpen = ref(false);
+const bundlePoolForm = reactive({
+  targetId: '',
+  name: '',
+  stageName: '',
+  bestOf: '',
+  entriesText: '',
+});
+
+function loadBundlePoolForm(value: string | number) {
+  const id = String(value);
+  bundlePoolForm.targetId = id;
+  bundleError.value = '';
+  if (!id) {
+    bundlePoolForm.name = '';
+    bundlePoolForm.stageName = '';
+    bundlePoolForm.bestOf = '';
+    bundlePoolForm.entriesText = '';
+    return;
+  }
+  const pool = bundle.value?.pools.find(item => item.id === id);
+  if (!pool) return;
+  bundlePoolForm.name = pool.name;
+  bundlePoolForm.stageName = pool.stageName || '';
+  bundlePoolForm.bestOf = pool.bestOf == null ? '' : String(pool.bestOf);
+  bundlePoolForm.entriesText = (pool.entries || [])
+    .map(entry => `${entry.label} ${entry.beatmapId}${entry.title ? ` ${entry.title}` : ''}`)
+    .join('\n');
+}
+
+function toggleBundlePoolEditor() {
+  bundlePoolEditorOpen.value = !bundlePoolEditorOpen.value;
+  if (bundlePoolEditorOpen.value) loadBundlePoolForm('');
+}
+
+async function saveBundlePool() {
+  if (bundleBusy.value) return;
+  bundleError.value = '';
+  const name = bundlePoolForm.name.trim();
+  if (!name) {
+    bundleError.value = '请填写图池名称（如 瑞士轮2 / 淘汰赛）';
+    return;
+  }
+  const rawBo = bundlePoolForm.bestOf.trim();
+  let bestOf: number | null | undefined;
+  if (rawBo !== '') {
+    const parsedBo = Number(rawBo);
+    if (!Number.isInteger(parsedBo) || parsedBo < 1 || parsedBo > 31 || parsedBo % 2 === 0) {
+      bundleError.value = 'BO 须为 1–31 的奇数，或留空';
+      return;
+    }
+    bestOf = parsedBo;
+  }
+  if (!bundlePoolForm.entriesText.trim()) {
+    bundleError.value = '请填写至少一张谱面（每行「标签 谱面ID 标题」）';
+    return;
+  }
+  bundleBusy.value = true;
+  try {
+    const response = await fetch('/api/custom-match/bundle/pool', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...(bundlePoolForm.targetId ? { id: bundlePoolForm.targetId } : {}),
+        name,
+        stageName: bundlePoolForm.stageName.trim(),
+        ...(bestOf !== undefined ? { bestOf } : {}),
+        entries: bundlePoolForm.entriesText,
+      }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body?.error?.message || '保存图池失败');
+    if (body?.bundle) hydrateBundleView(body.bundle);
+    if (body?.pool?.id) {
+      onBundlePoolChange(body.pool.id);
+    }
+    bundlePoolEditorOpen.value = false;
+    showFeedback(bundlePoolForm.targetId ? `已更新资料包图池：${name}` : `已添加图池到资料包：${name}`);
+  } catch (err) {
+    bundleError.value = err instanceof Error ? err.message : '保存图池失败，请重试';
+  } finally {
+    bundleBusy.value = false;
+  }
+}
+
 const jsonImportInput = ref<HTMLInputElement>();
 const jsonPasteOpen = ref(false);
 const jsonPasteText = ref('');
 const jsonImportReset = ref(false);
+const jsonImportMerge = ref(true);
 const jsonImportBusy = ref(false);
 const jsonImportStatus = ref('');
 const jsonImportError = ref('');
@@ -921,7 +1008,7 @@ async function submitCustomJson(rawText: string) {
     const response = await fetch('/api/custom-match/import', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ config: parsed, reset: jsonImportReset.value }),
+      body: JSON.stringify({ config: parsed, reset: jsonImportReset.value, merge: jsonImportMerge.value }),
     });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body?.error?.message || '导入失败，请核对 JSON 内容');
@@ -934,7 +1021,8 @@ async function submitCustomJson(rawText: string) {
       const countMatches = body?.bundle?.matches?.length ?? 0;
       const cachedFlags = Number(body?.cachedFlags || 0);
       const flagSuffix = cachedFlags > 0 ? `，已缓存 ${cachedFlags} 面队旗` : '';
-      jsonImportStatus.value = `已导入赛事资料包（${countTeams} 队 · ${countPools} 图池 · ${countMatches} 场次${flagSuffix}），可在上方直接选场切换`;
+      const verb = body?.merged ? '已增量合并赛事资料包' : '已导入赛事资料包';
+      jsonImportStatus.value = `${verb}（${countTeams} 队 · ${countPools} 图池 · ${countMatches} 场次${flagSuffix}），可在上方直接选场切换`;
     } else {
       const assets: string[] = [];
       if (body?.importedAssets?.logo === 'updated') assets.push('赛事 Logo');
@@ -1666,8 +1754,36 @@ onUnmounted(() => {
                 <button type="button" :class="{ 'btn-primary': !hasMatchRecords }" :disabled="disabled || !canApplyBundle" @click="applyBundleSelection(false)">应用到当前场</button>
                 <button type="button" :class="{ 'btn-primary': hasMatchRecords }" :disabled="disabled || !canApplyBundle" @click="applyBundleSelection(true)">存档并切换为新场</button>
                 <button type="button" class="btn-ghost-sm" :disabled="disabled || bundleBusy || (!bundleSelection.leftTeamId && !bundleSelection.rightTeamId)" @click="swapBundleTeams">交换红蓝</button>
-                <button type="button" class="btn-ghost-sm" :disabled="bundleBusy" @click="exportBundleJson">导出资料包</button>
+                <button type="button" class="btn-ghost-sm" :disabled="disabled || bundleBusy" @click="toggleBundlePoolEditor">{{ bundlePoolEditorOpen ? '收起图池编辑' : '+ 新增 / 更新图池' }}</button>
+                <button type="button" class="btn-ghost-sm" :disabled="bundleBusy" @click="exportBundleJson(false)">导出纯文本</button>
+                <button type="button" class="btn-ghost-sm" :disabled="bundleBusy" @click="exportBundleJson(true)">导出含图包</button>
                 <button type="button" class="btn-danger-ghost btn-ghost-sm" :disabled="disabled || bundleBusy" @click="clearCustomBundle">清除资料包</button>
+              </div>
+              <div v-if="bundlePoolEditorOpen" class="bundle-pool-editor">
+                <div class="setup-meta">
+                  <label>操作
+                    <ControlSelect :value="bundlePoolForm.targetId" :disabled="disabled || bundleBusy" aria-label="新增或更新图池" @change="loadBundlePoolForm">
+                      <option value="">新建一套图池</option>
+                      <option v-for="p in bundle.pools" :key="p.id" :value="p.id">更新：{{ p.name }}</option>
+                    </ControlSelect>
+                  </label>
+                  <label>图池名称
+                    <input v-model="bundlePoolForm.name" aria-label="资料包图池名称" maxlength="120" :disabled="disabled || bundleBusy" placeholder="例如 瑞士轮 2">
+                  </label>
+                  <label>阶段名称
+                    <input v-model="bundlePoolForm.stageName" aria-label="资料包图池阶段" maxlength="80" :disabled="disabled || bundleBusy" placeholder="例如 Swiss 2">
+                  </label>
+                  <label>BO
+                    <input v-model="bundlePoolForm.bestOf" aria-label="资料包图池 BO" type="number" min="1" max="31" step="2" :disabled="disabled || bundleBusy" placeholder="奇数 1–31">
+                  </label>
+                </div>
+                <label>谱面列表 · 每行「标签 谱面ID 标题」（支持 NM/HD/HR/DT/EZ/HT/FL/FM/CA/TB/SV）
+                  <textarea v-model="bundlePoolForm.entriesText" rows="6" spellcheck="false" :disabled="disabled || bundleBusy" placeholder="NM1 2852980 标题&#10;HD1 4842520 标题&#10;EZ1 209276 标题&#10;TB1 2452465 标题"></textarea>
+                </label>
+                <div class="json-import-actions">
+                  <button type="button" class="btn-primary" :disabled="disabled || bundleBusy" @click="saveBundlePool">保存到资料包</button>
+                  <button type="button" class="btn-ghost-sm" :disabled="bundleBusy" @click="bundlePoolEditorOpen = false">取消</button>
+                </div>
               </div>
               <p v-if="bundleSelection.leftTeamId && bundleSelection.leftTeamId === bundleSelection.rightTeamId" class="operator-error" role="alert">左右队伍不能相同</p>
               <p v-else-if="bundleError" class="operator-error" role="alert">{{ bundleError }}</p>
@@ -1681,6 +1797,10 @@ onUnmounted(() => {
                 <button type="button" :disabled="disabled || jsonImportBusy" @click="exportCustomJson">导出当前单场</button>
                 <button type="button" class="btn-ghost-sm" :disabled="jsonImportBusy" @click="downloadBundleTemplate">下载赛事包模板</button>
               </div>
+              <label class="operator-check">
+                <input v-model="jsonImportMerge" type="checkbox" :disabled="disabled || jsonImportBusy">
+                资料包导入时增量合并（保留已有队伍、已缓存队旗与旧图池）
+              </label>
               <label class="operator-check">
                 <input v-model="jsonImportReset" type="checkbox" :disabled="disabled || jsonImportBusy">
                 单场导入前先存档并初始化新场

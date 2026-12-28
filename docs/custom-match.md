@@ -43,11 +43,17 @@ Winner 同时展示已记录的逐图赛果。阶段明确写为 `Grand Final`�
 | `POST /api/custom-match/import` | 智能导入单场（`custom-match-config-v1`）或整届赛事资料包（`custom-tournament-bundle-v1`），最大 24 MiB |
 | `GET / DELETE /api/custom-match/bundle` | 读取、导出（`?download=1`）、下载示例模板（`?template=1`）或清除本机保存的整届赛事资料包 |
 | `POST /api/custom-match/bundle/apply` | 从本机已缓存的整届赛事资料包一键切场（选 `matchId` 或自由组合 `leftTeamId` / `rightTeamId` / `poolId`，支持 `reset: true` 存档切新场，切场时队旗走本机缓存零外网依赖） |
+| `POST /api/custom-match/bundle/pool` | 直接向已加载资料包追加一套新图池或按 `id` 更新已有图池（支持每行 `标签 谱面ID 标题` 文本，保留已有全部队伍与队旗缓存） |
 | `GET / POST / DELETE /api/custom-flag/a` 与 `/api/custom-flag/b` | 单独读取、上传或清除左右队伍旗帜（PNG / JPEG / WebP / 安全 SVG，最大 2 MiB，与 `/api/custom-logo` 规则一致） |
 
 ### 整届赛事资料包（`custom-tournament-bundle-v1`，推荐表格办赛使用）
 
-适合 Google Sheets / 腾讯文档办赛：赛前一次导入全部队伍（含队旗与名单）、多套图池和赛程表，导播在控制台「赛事资料包选场」直接下拉选场次或自由配对切场（支持「交换红蓝」与「存档并切换为新场」），也可在控制台点「下载赛事包模板」获取标准样例：
+适合 Google Sheets / 腾讯文档办赛：赛前一次导入全部队伍（含队旗与名单）、首批图池和赛程表，导播在控制台「赛事资料包选场」直接下拉选场次或自由配对切场（支持「交换红蓝」与「存档并切换为新场」），也可在控制台点「下载赛事包模板」获取标准样例：
+
+- **分轮次增量更新（不丢队旗）**：后续每轮新图池和赛程公布时，无需重新导出整份含图文件：
+  1. 在控制台「赛事资料包选场」点「`+ 新增 / 更新图池`」直接粘贴新图池文本保存；或
+  2. 推送带 `"merge": true`（或勾选控制台「资料包导入时增量合并」）的轻量纯文本 JSON（只写新增 `pools` 和 `matches`，`teamA`/`teamB` 可直接引用已有队名）；或
+  3. 点「导出纯文本」（`?download=1&includeAssets=0`）编辑后重新导入——只要省略 `flag` / `logo` 字段，本机已缓存的所有队旗与赛事 Logo 均自动保留（仅显式传 `null` 或 `""` 时清除）。
 
 - `tournament`：赛事标题、Logo、主题色、默认人数、Ban 数、FM EZ 倍率、BP 规则/预设等通用配置。
 - `teams[]`：队伍库（`id` 可省、`name`、`flag`、`roster`）；导入时将队旗统一缓存到本机会话目录的 `custom-bundle/`，若个别队伍公开外链失效会记录提示并回退首字标识，不阻断整包导入。
