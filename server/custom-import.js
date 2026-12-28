@@ -91,10 +91,11 @@ function mergeRuleLayer(target, layer) {
 }
 
 export function createCustomImportHandler(assetStore, fetchImpl = fetch, bundleStore = createCustomBundleStore()) {
-  async function handleBundleImport(res, session, rawBundle, { applyTournamentBranding = true } = {}) {
+  async function handleBundleImport(res, session, rawBundle, { applyTournamentBranding = true, merge = false } = {}) {
+    const existingBundle = await bundleStore.load(session);
     let parsed;
     try {
-      parsed = normalizeTournamentBundle(rawBundle);
+      parsed = normalizeTournamentBundle(rawBundle, { existing: existingBundle, merge });
     } catch (error) {
       const message = error instanceof Error && /[\u4e00-\u9fff]/.test(error.message)
         ? error.message
@@ -119,6 +120,12 @@ export function createCustomImportHandler(assetStore, fetchImpl = fetch, bundleS
           return;
         }
       }
+    } else if (existingBundle?.tournament?.logoAssetKey) {
+      logoAsset = await bundleStore.readAsset(
+        session,
+        existingBundle.tournament.logoAssetKey,
+        existingBundle.tournament.logoMime,
+      );
     }
 
     const teamAssets = new Map();
@@ -152,7 +159,18 @@ export function createCustomImportHandler(assetStore, fetchImpl = fetch, bundleS
       return;
     }
 
-    const existingBundle = await bundleStore.load(session);
+    // Preserve already-cached team flags whenever an incoming team omits the `flag` field.
+    if (existingBundle?.teams?.length) {
+      const existingTeamById = new Map(existingBundle.teams.map(t => [t.id, t]));
+      await Promise.all(parsed.bundle.teams.map(async team => {
+        if (parsed.teamFlagSources.has(team.id) || teamAssets.has(team.id)) return;
+        const prev = existingTeamById.get(team.id);
+        if (!prev?.flagAssetKey) return;
+        const cached = await bundleStore.readAsset(session, prev.flagAssetKey, prev.flagMime);
+        if (cached) teamAssets.set(team.id, cached);
+      }));
+    }
+
     const updatedAt = nextAssetStamp(
       existingBundle?.updatedAt,
       session.state.match.logoUpdatedAt,
@@ -174,7 +192,7 @@ export function createCustomImportHandler(assetStore, fetchImpl = fetch, bundleS
       for (const field of ['accentColor', 'showStreamChat', 'showVictoryRecap', 'source', 'logoMode']) {
         if (t[field] !== undefined) brandConfig[field] = t[field];
       }
-      if (logoAsset) {
+      if (logoAsset && parsed.logoSource !== undefined) {
         brandConfig.logoUpdatedAt = updatedAt;
       }
       if (Object.keys(brandConfig).length > 0) {
@@ -186,7 +204,7 @@ export function createCustomImportHandler(assetStore, fetchImpl = fetch, bundleS
         });
         try {
           transition(session.state, cmd(session.state.version));
-          if (logoAsset) {
+          if (logoAsset && parsed.logoSource !== undefined) {
             await assetStore.save(session, 'logo', logoAsset.buffer, logoAsset.mime, updatedAt);
           }
           await session.command(cmd(session.state.version));
@@ -199,10 +217,70 @@ export function createCustomImportHandler(assetStore, fetchImpl = fetch, bundleS
     replyJson(res, 200, {
       ok: true,
       kind: 'bundle',
+      merged: parsed.merged,
       bundle: bundleStore.toClientView(saved),
       warnings,
       cachedFlags: teamAssets.size,
       snapshot: session.snapshot(),
+    });
+  }
+
+  async function handleBundlePoolUpsert(req, res, session) {
+    const contentType = req.headers['content-type']?.split(';')[0].trim().toLowerCase();
+    if (contentType !== 'application/json') {
+      replyJson(res, 415, { error: { code: 'JSON_CONTENT_TYPE_REQUIRED', message: '请使用 Content-Type: application/json' } });
+      return;
+    }
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (error) {
+      replyJson(res, error.status || 400, { error: { code: error.code || 'INVALID_JSON', message: error.message } });
+      return;
+    }
+    const existingBundle = await bundleStore.load(session);
+    if (!existingBundle) {
+      replyJson(res, 404, { error: { code: 'BUNDLE_NOT_FOUND', message: '请先导入赛事资料包，再追加或更新图池' } });
+      return;
+    }
+    const poolInput = {
+      ...(typeof body?.id === 'string' && body.id.trim() ? { id: body.id.trim() } : {}),
+      ...(typeof body?.name === 'string' ? { name: body.name } : {}),
+      ...(typeof body?.stageName === 'string' ? { stageName: body.stageName } : {}),
+      ...(body?.bestOf !== undefined ? { bestOf: body.bestOf } : {}),
+      entries: body?.entries ?? body?.maps ?? body?.pool,
+    };
+    let parsed;
+    try {
+      parsed = normalizeTournamentBundle(
+        { format: CUSTOM_TOURNAMENT_BUNDLE_FORMAT, merge: true, pools: [poolInput] },
+        { existing: existingBundle, merge: true },
+      );
+    } catch (error) {
+      const message = error instanceof Error && /[\u4e00-\u9fff]/.test(error.message)
+        ? error.message
+        : '图池格式无效';
+      replyJson(res, 400, { error: { code: 'INVALID_POOL', message } });
+      return;
+    }
+    const logoAsset = existingBundle.tournament?.logoAssetKey
+      ? await bundleStore.readAsset(session, existingBundle.tournament.logoAssetKey, existingBundle.tournament.logoMime)
+      : null;
+    const teamAssets = new Map();
+    await Promise.all((existingBundle.teams || []).map(async team => {
+      if (!team.flagAssetKey) return;
+      const cached = await bundleStore.readAsset(session, team.flagAssetKey, team.flagMime);
+      if (cached) teamAssets.set(team.id, cached);
+    }));
+    const updatedAt = nextAssetStamp(existingBundle.updatedAt);
+    const saved = await bundleStore.saveBundle(session, parsed.bundle, { logoAsset, teamAssets, updatedAt });
+    const savedPool = poolInput.id
+      ? saved.pools.find(p => p.id === poolInput.id)
+      : saved.pools.at(-1);
+    replyJson(res, 200, {
+      ok: true,
+      pool: savedPool || null,
+      bundle: bundleStore.toClientView(saved),
     });
   }
 
@@ -382,6 +460,7 @@ export function createCustomImportHandler(assetStore, fetchImpl = fetch, bundleS
       url.pathname === '/api/custom-match/import' ||
       url.pathname === '/api/custom-match/bundle' ||
       url.pathname === '/api/custom-match/bundle/apply' ||
+      url.pathname === '/api/custom-match/bundle/pool' ||
       url.pathname === '/api/custom-match/bundle/logo' ||
       url.pathname.startsWith('/api/custom-match/bundle/flag/');
     if (!isImportRoute) return false;
@@ -485,6 +564,16 @@ export function createCustomImportHandler(assetStore, fetchImpl = fetch, bundleS
       return true;
     }
 
+    if (url.pathname === '/api/custom-match/bundle/pool') {
+      if (req.method !== 'POST') {
+        res.writeHead(405, { Allow: 'POST' });
+        res.end();
+        return true;
+      }
+      await handleBundlePoolUpsert(req, res, session);
+      return true;
+    }
+
     if (url.pathname === '/api/custom-match/config') {
       if (req.method !== 'GET') {
         res.writeHead(405, { Allow: 'GET' });
@@ -534,8 +623,12 @@ export function createCustomImportHandler(assetStore, fetchImpl = fetch, bundleS
     const rawConfig = wrapped ? body.config : body;
 
     if (rawConfig?.format === CUSTOM_TOURNAMENT_BUNDLE_FORMAT) {
+      const merge = wrapped && body.merge !== undefined
+        ? body.merge === true
+        : rawConfig.merge === true || ['1', 'true'].includes((url.searchParams.get('merge') || '').toLowerCase());
       await handleBundleImport(res, session, rawConfig, {
         applyTournamentBranding: body?.applyTournamentBranding !== false,
+        merge,
       });
       return true;
     }
