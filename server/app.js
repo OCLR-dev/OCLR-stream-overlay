@@ -8,7 +8,9 @@ import { sessionHttp } from './session/http.js';
 import { PoolPreparation } from './pool-preparation.js';
 import { createArtworkHandler } from './artwork.js';
 import { createPlayerArtHandler } from './player-art.js';
-import { createCustomLogoHandler } from './custom-logo.js';
+import { createCustomAssetStore } from './custom-assets.js';
+import { createCustomBundleStore } from './custom-bundle.js';
+import { createCustomImportHandler } from './custom-import.js';
 import { obsHttp } from './obs/http.js';
 import { ShowcaseStore, showcaseHttp } from './showcase.js';
 import { ShowcaseReplayList } from './showcase-replay-list.js';
@@ -114,7 +116,9 @@ export function createOverlayServer(config, fetchImpl = fetch, uiRoot = UI_ROOT,
   if (config.session || session) beatmaps.attach(config.session || session);
   const artwork = createArtworkHandler(config, fetchImpl, config.session || session, showcase, beatmaps);
   const playerArt = createPlayerArtHandler(fetchImpl);
-  const customLogo = createCustomLogoHandler();
+  const customAssets = createCustomAssetStore();
+  const customBundle = createCustomBundleStore();
+  const customImport = createCustomImportHandler(customAssets, fetchImpl, customBundle);
   const streaming = config.customMatch ? null : new StreamingSource({ backend: config.backend || 'https://oclr.org', fetchImpl, readJson: readBoundedJson, notify: value => {
     const store = config.session || session;
     if (store) { store.live.streaming = value; store.emit(); }
@@ -182,7 +186,8 @@ export function createOverlayServer(config, fetchImpl = fetch, uiRoot = UI_ROOT,
         return reply(res, 400, { error: { code: 'LDC_S2_PARSE_FAILED', message } });
       }
     }
-    if (await customLogo(req, res, url, activeSession)) return;
+    if (await customImport(req, res, url, activeSession)) return;
+    if (await customAssets.httpHandler(req, res, url, activeSession)) return;
     if (await playerArt(req, res, url)) return;
     if (await artwork(req, res, url)) return;
     if (req.method !== 'GET') return fail(res, 405, 'READ_ONLY', { Allow: 'GET' });

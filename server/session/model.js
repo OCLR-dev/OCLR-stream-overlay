@@ -45,8 +45,11 @@ export {
 } from './rules.js';
 
 export const SCENES = ['waiting', 'roll', 'mappool', 'playing', 'victory', 'pause'];
-const MODS = ['NM', 'HD', 'HR', 'DT', 'FM', 'CA', 'TB'];
+const BASE_MOD_ORDER = ['NM', 'HD', 'HR', 'DT', 'EZ', 'HT', 'FL', 'FM', 'CA'];
+const MOD_PATTERN = /^(?:[A-Z][A-Z0-9]{1,5}|[1-9]\d?K)$/;
 const SIDES = ['a', 'b'];
+
+export const isValidMod = mod => typeof mod === 'string' && MOD_PATTERN.test(mod);
 
 export class SessionRejection extends Error {}
 export const requireValue = (ok, message) => { if (!ok) throw new SessionRejection(message); };
@@ -176,7 +179,7 @@ export function normalizePool(entries) {
   return entries.map(entry => {
     requireValue(entry && text(entry.id, 100) && entry.id && !ids.has(entry.id), '图池条目 ID 必须唯一');
     ids.add(entry.id);
-    requireValue(Number.isSafeInteger(entry.beatmapId) && entry.beatmapId > 0 && MODS.includes(entry.mod), '谱面 ID 或 mod 无效');
+    requireValue(Number.isSafeInteger(entry.beatmapId) && entry.beatmapId > 0 && isValidMod(entry.mod), '谱面 ID 或 mod 无效');
     requireValue(text(entry.label, 24) && entry.label, '请填写图池标签，例如 HD2');
     for (const field of ['title', 'artist', 'difficulty']) requireValue(entry[field] == null || text(entry[field], 300), '谱面文字过长');
     return {
@@ -192,9 +195,24 @@ export function normalizePool(entries) {
   });
 }
 
+function modSortRank(mod) {
+  if (mod === 'TB') return 9999;
+  const idx = BASE_MOD_ORDER.indexOf(mod);
+  return idx >= 0 ? idx : 100;
+}
+
+function slotNumberOf(entry) {
+  const suffix = entry.label.startsWith(entry.mod) ? entry.label.slice(entry.mod.length) : '';
+  if (/^\d+$/.test(suffix)) return Number(suffix);
+  const trailing = /(\d+)$/.exec(entry.label);
+  return trailing ? Number(trailing[1]) : 0;
+}
+
 export function comparePoolSlots(a, b) {
-  return MODS.indexOf(a.mod) - MODS.indexOf(b.mod) ||
-    Number(a.label.slice(a.mod.length)) - Number(b.label.slice(b.mod.length));
+  return modSortRank(a.mod) - modSortRank(b.mod) ||
+    a.mod.localeCompare(b.mod) ||
+    slotNumberOf(a) - slotNumberOf(b) ||
+    a.label.localeCompare(b.label);
 }
 
 function normalizeRoster(roster) {
@@ -217,10 +235,12 @@ function normalizeTeams(teams) {
     const value = teams?.[team];
     requireValue(value && text(value.name, 300) && value.name.trim(), '请填写双方队名');
     requireValue(value.id == null || text(value.id, 100), '队伍 ID 无效');
+    requireValue(value.flagUpdatedAt === undefined || value.flagUpdatedAt === null || (typeof value.flagUpdatedAt === 'string' && value.flagUpdatedAt.length <= 64), '队旗标识无效');
     result[team] = {
       id: value.id || null,
       name: value.name.trim(),
       roster: normalizeRoster(value.roster),
+      ...(value.flagUpdatedAt ? { flagUpdatedAt: value.flagUpdatedAt } : {}),
     };
   }
   requireValue(!result.a.id || result.a.id !== result.b.id, '左右队伍不能相同');
@@ -1191,6 +1211,13 @@ function applyCommand(s, command) {
         else teams[p.team].roster = value;
         s.match.teams = normalizeTeams(teams);
         s.match.provenance = 'manual';
+      } else if (field === 'team-flag') {
+        requireValue(s.match.custom && side(p.team), '队伍旗帜仅用于自定义赛事');
+        requireValue(value === null || (typeof value === 'string' && value.length <= 64), '队伍旗帜标识无效');
+        const teams = clone(s.match.teams);
+        if (value) teams[p.team].flagUpdatedAt = value;
+        else delete teams[p.team].flagUpdatedAt;
+        s.match.teams = normalizeTeams(teams);
       } else if (field === 'pool') {
         updatePool(s, value);
         s.match.provenance = 'manual';
@@ -1202,7 +1229,7 @@ function applyCommand(s, command) {
         exEnabled: 'EX 规则开关', fmEzMultiplier: 'FM EZ 倍率', banCount: '每队 Ban 数量',
         allowSameModBan: '同 Mod Ban 规则', logoMode: '赛事 Logo 显示方式', logoUpdatedAt: '赛事 Logo',
         accentColor: '主题强调色', showStreamChat: '直播间弹幕窗显示', showVictoryRecap: '赛后逐图战报显示',
-        'team-name': '队名', roster: '队伍名单', pool: '本场图池',
+        'team-name': '队名', roster: '队伍名单', 'team-flag': '队伍旗帜', pool: '本场图池',
       }[field]}，保留比赛进度与记录`;
     }
 
@@ -1325,6 +1352,123 @@ function applyCommand(s, command) {
       return '已清空比赛记录；保留本场队伍、名单、图池、标题、阶段与自动跟随设置';
     }
 
+    case 'import-custom-config': {
+      requireValue(s.match.custom, '外部 JSON 导入仅用于自定义赛事');
+      const cfg = p.config;
+      requireValue(cfg && typeof cfg === 'object' && !Array.isArray(cfg), '比赛配置内容无效');
+      const reset = p.reset === true;
+      requireValue(p.reset === undefined || typeof p.reset === 'boolean', '重置选项无效');
+      requireValue(p.keepRoomBinding === undefined || typeof p.keepRoomBinding === 'boolean', '房间连接保留选项无效');
+
+      if (reset) {
+        const fresh = newCustomSession(contextOf(s));
+        if (s.match.logoUpdatedAt) {
+          fresh.match.logoUpdatedAt = s.match.logoUpdatedAt;
+          fresh.match.logoMode = s.match.logoMode || 'image';
+        } else if (s.match.logoMode === 'hidden') {
+          fresh.match.logoMode = 'hidden';
+        }
+        if (typeof s.match.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.match.accentColor)) {
+          fresh.match.accentColor = s.match.accentColor;
+        }
+        if (typeof s.match.showStreamChat === 'boolean') {
+          fresh.match.showStreamChat = s.match.showStreamChat;
+        }
+        if (typeof s.match.showVictoryRecap === 'boolean') {
+          fresh.match.showVictoryRecap = s.match.showVictoryRecap;
+        }
+        if (s.match.ldcS2) {
+          fresh.match.ldcS2 = clone(s.match.ldcS2);
+        }
+        fresh.auto = {
+          ...fresh.auto,
+          wsUrl: s.auto.wsUrl ?? '',
+          bp: s.auto.bp,
+          scenes: s.auto.scenes,
+          results: s.auto.results,
+          ...(p.keepRoomBinding && s.auto.profile === 'stable-tourney' && s.auto.left && s.auto.right
+            ? { profile: s.auto.profile, left: s.auto.left, right: s.auto.right }
+            : {}),
+        };
+        Object.assign(s, domain(fresh));
+      }
+
+      const hasBpChange = cfg.bpPreset !== undefined || cfg.bpRule !== undefined;
+      if (hasBpChange) {
+        const nextPreset = cfg.bpPreset ?? null;
+        const nextRule = typeof cfg.bpRule === 'string' ? cfg.bpRule.trim() : '';
+        requireValue(!(nextPreset && nextRule), '预设流程与文字 BP 规则不能同时配置');
+      }
+
+      if (cfg.mode !== undefined) applyCommand(s, { type: 'setting', payload: { field: 'mode', value: cfg.mode } });
+
+      // Clear previous BP rule/preset before reducing banCount when the import replaces BP rules.
+      if (cfg.banCount !== undefined && cfg.banCount < banCountOf(s) && hasBpChange && !bpStarted(s)) {
+        s.match.bpPreset = null;
+        s.match.bpRule = '';
+        if (s.bpCursor?.mode === 'rule') s.bpCursor = null;
+      }
+
+      for (const field of [
+        'title', 'stageName', 'bestOf', 'source', 'banCount', 'allowSameModBan',
+        'fmEzMultiplier', 'exEnabled', 'accentColor', 'showStreamChat', 'showVictoryRecap',
+      ]) {
+        if (cfg[field] !== undefined) {
+          applyCommand(s, { type: 'setting', payload: { field, value: cfg[field] } });
+        }
+      }
+
+      if (cfg.logoUpdatedAt !== undefined) {
+        applyCommand(s, { type: 'setting', payload: { field: 'logoUpdatedAt', value: cfg.logoUpdatedAt } });
+      }
+      if (cfg.logoMode !== undefined) {
+        const effectiveMode = cfg.logoMode === 'image' && !s.match.logoUpdatedAt ? 'text' : cfg.logoMode;
+        applyCommand(s, { type: 'setting', payload: { field: 'logoMode', value: effectiveMode } });
+      }
+
+      if (cfg.teams !== undefined) {
+        requireValue(cfg.teams && typeof cfg.teams === 'object' && !Array.isArray(cfg.teams), '队伍资料格式无效');
+        const teams = clone(s.match.teams);
+        for (const team of SIDES) {
+          const patch = cfg.teams[team];
+          if (patch === undefined) continue;
+          requireValue(patch && typeof patch === 'object' && !Array.isArray(patch), `${team === 'a' ? '左队' : '右队'}资料格式无效`);
+          if (patch.id !== undefined) teams[team].id = patch.id;
+          if (patch.name !== undefined) teams[team].name = patch.name;
+          if (patch.roster !== undefined) teams[team].roster = patch.roster;
+          if (patch.flagUpdatedAt !== undefined) {
+            if (patch.flagUpdatedAt) teams[team].flagUpdatedAt = patch.flagUpdatedAt;
+            else delete teams[team].flagUpdatedAt;
+          }
+        }
+        s.match.teams = normalizeTeams(teams);
+      }
+
+      if (cfg.pool !== undefined) {
+        updatePool(s, cfg.pool);
+      }
+
+      if (cfg.ldcS2 !== undefined && cfg.ldcS2 !== null) {
+        applyCommand(s, { type: 'set-ldc-s2', payload: cfg.ldcS2 });
+      }
+
+      if (hasBpChange) {
+        if (cfg.bpPreset) {
+          applyCommand(s, { type: 'set-bp-preset', payload: { value: cfg.bpPreset } });
+        } else if (cfg.bpRule !== undefined) {
+          if (cfg.bpRule.trim() !== s.match.bpRule || s.match.bpPreset !== null) {
+            applyCommand(s, { type: 'set-bp-rule', payload: { value: cfg.bpRule } });
+          }
+        } else if (cfg.bpPreset === null && s.match.bpPreset !== null) {
+          applyCommand(s, { type: 'set-bp-preset', payload: { value: null } });
+        }
+      }
+
+      s.match.provenance = 'custom-import';
+      const label = s.match.title?.trim() || `${s.match.teams.a.name} vs ${s.match.teams.b.name}`;
+      return `${reset ? '已初始化并导入' : '已导入'}外部比赛配置：${label}`;
+    }
+
     case 'next-match': {
       requireValue(p.keepRoomBinding === undefined || typeof p.keepRoomBinding === 'boolean', '房间连接保留选项无效');
       const fresh = s.match.custom ? newCustomSession(contextOf(s)) : newSession(contextOf(s));
@@ -1343,6 +1487,9 @@ function applyCommand(s, command) {
         }
         if (typeof s.match.showVictoryRecap === 'boolean') {
           fresh.match.showVictoryRecap = s.match.showVictoryRecap;
+        }
+        if (s.match.ldcS2) {
+          fresh.match.ldcS2 = clone(s.match.ldcS2);
         }
         if (s.match.ldcS2) {
           fresh.match.ldcS2 = clone(s.match.ldcS2);

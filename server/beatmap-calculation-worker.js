@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { Beatmap, BeatmapAttributesBuilder, GameMode } from 'rosu-pp-js';
 
-const flags = { NM: 0, HD: 8, HR: 16, DT: 64 };
+const flags = { NM: 0, EZ: 2, HD: 8, HR: 16, DT: 64, HT: 256, FL: 1024 };
 const require = createRequire(import.meta.url);
 const finish = result => process.send(result, () => process.exit(0));
 

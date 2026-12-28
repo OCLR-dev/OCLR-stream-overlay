@@ -67,6 +67,7 @@ const canvasStyle = computed(() => ({
 const returnInfo = computed(() => ({
   stageLine: view.value.warmup ? 'WARM-UP' : view.value.meta.label,
   names: view.value.names,
+  flags: view.value.flags,
   series: view.value.series,
   warmup: view.value.warmup,
   nextPhase: view.value.returnNextPhase,

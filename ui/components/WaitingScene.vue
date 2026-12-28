@@ -89,7 +89,7 @@ const inRoomCount = (team: Team) => teamRoster(team).filter(player => player.pre
       <div v-else class="w-team-wrap" :class="{ 'is-empty': !hasAnyRoster }">
         <div class="w-hero">
           <div class="w-side w-side--a">
-            <TeamFlag class="w-hero-flag team-flag--a" :name="view.names.a" />
+            <TeamFlag class="w-hero-flag team-flag--a" :name="view.names.a" :src="view.flags.a" />
             <div class="w-side-copy">
               <div class="w-side-kicker-row">
                 <span class="w-kicker w-kicker--a">RED</span>
@@ -104,7 +104,7 @@ const inRoomCount = (team: Team) => teamRoster(team).filter(player => player.pre
           </div>
 
           <div class="w-side w-side--b">
-            <TeamFlag class="w-hero-flag team-flag--b" :name="view.names.b" />
+            <TeamFlag class="w-hero-flag team-flag--b" :name="view.names.b" :src="view.flags.b" />
             <div class="w-side-copy">
               <div class="w-side-kicker-row">
                 <span class="w-kicker w-kicker--b">BLUE</span>

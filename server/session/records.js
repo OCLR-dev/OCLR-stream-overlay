@@ -364,7 +364,8 @@ export function validateSessionV3(session) {
     const expectedBans = state.match.custom && Number.isSafeInteger(state.match.banCount) ? state.match.banCount : 2;
     for (const team of SIDES) {
       const info = state.match.teams[team];
-      check(isPlainObject(info) && typeof info.name === 'string' && Array.isArray(info.roster), `match.teams.${team}`);
+      check(isPlainObject(info) && typeof info.name === 'string' && Array.isArray(info.roster) &&
+        (info.flagUpdatedAt === undefined || info.flagUpdatedAt === null || typeof info.flagUpdatedAt === 'string'), `match.teams.${team}`);
     }
     check(Array.isArray(state.pool), 'pool');
     check(isPlainObject(state.series) && SIDES.every(t => Number.isSafeInteger(state.series[t]) && state.series[t] >= 0), 'series');

@@ -282,6 +282,14 @@ export function createOverlay(shared = false) {
     const logoUrl = isCustom && s?.match.logoUpdatedAt
       ? `/api/custom-logo?v=${encodeURIComponent(s.match.logoUpdatedAt)}`
       : null;
+    const flags: Record<Team, string | null> = {
+      a: isCustom && s?.match.teams.a?.flagUpdatedAt
+        ? `/api/custom-flag/a?v=${encodeURIComponent(s.match.teams.a.flagUpdatedAt)}`
+        : null,
+      b: isCustom && s?.match.teams.b?.flagUpdatedAt
+        ? `/api/custom-flag/b?v=${encodeURIComponent(s.match.teams.b.flagUpdatedAt)}`
+        : null,
+    };
     const accentColor = isCustom && s?.match.accentColor && /^#[0-9a-fA-F]{6}$/.test(s.match.accentColor)
       ? s.match.accentColor
       : '#d9483b';
@@ -356,6 +364,7 @@ export function createOverlay(shared = false) {
       banCount,
       logoMode,
       logoUrl,
+      flags,
       accentColor,
       showStreamChat,
       showVictoryRecap,

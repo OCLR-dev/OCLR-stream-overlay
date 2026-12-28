@@ -31,7 +31,77 @@ Carol
 
 等待、Roll、图池与 Winner 优先使用该队的本地名单。名单中的 UID 用于高亮房间里的队员；仅填姓名的队员仍会显示。某队未填名单时，画面临时显示 tosu 当前观测到的该侧选手，断线或数据过期后清除。在「开场 / Roll」勾选「已就绪」可单独确认该队就绪。Playing 使用固定槽位捕获游戏画面，底栏中央显示完整高度的谱面卡。
 
-Winner 同时展示已记录的逐图赛果。阶段明确写为 `Grand Final`、`GF` 或「总决赛」时显示 `CHAMPION`。队伍横幅和赢图提示使用队名首字标识。图池仍为每行 `标签 谱面ID 标题`，标题可省略；支持 NM／HD／HR／DT／FM／CA／TB 标签。已引用条目不能删除。封面取匹配的 tosu 背景或 osu! 官方封面。匹配图池时，准备、Playing 和 Ranking 共用服务端按槽位计算的谱面参数，FM、CA 和 TB 以 NM 为基准。未给出其他赛事 FM 裁判规则时不显示 OCLR 的 FM 限制文案。
+Winner 同时展示已记录的逐图赛果。阶段明确写为 `Grand Final`、`GF` 或「总决赛」时显示 `CHAMPION`。队伍横幅、开场等待、过场卡、赢图提示与 Winner 优先显示自定义队伍旗帜（支持 PNG / JPEG / WebP / 安全 SVG，最大 2 MiB），未配置时自动回退为队名首字标识。图池仍为每行 `标签 谱面ID 标题`，标题可省略；除常规 `NM`/`HD`/`HR`/`DT`/`FM`/`CA`/`TB` 外，还支持 `EZ`、`HT`、`FL`、`SV`、`LN`、`ACC`、`4K`/`7K` 等自定义 Mod 槽位。已引用条目不能删除。封面取匹配的 tosu 背景或 osu! 官方封面。匹配图池时，准备、Playing 和 Ranking 共用服务端按槽位计算的谱面参数（`NM`/`HD`/`HR`/`DT`/`EZ`/`HT`/`FL` 按对应 Mod 计算，其余自定义槽位以 `NM` 为基准）。未给出其他赛事 FM 裁判规则时不显示 OCLR 的 FM 限制文案。
+
+## 外部比赛 JSON 导入导出与队旗接口
+
+可在「比赛配置 → 本场资料 → 导入 / 导出比赛 JSON」选择 `.json` 文件、粘贴 JSON 或导出当前配置，也可直接通过本机 HTTP 接口与外部脚本、表格工具或赛事后台对接（仅监听 `127.0.0.1`，拒绝跨站浏览器请求）：
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /api/custom-match/config` | 导出当前单场配置为 `custom-match-config-v1` JSON（默认内联 Logo 与队旗 Data URI；加 `?includeAssets=0` 仅导出文本配置，加 `?download=1` 触发下载） |
+| `POST /api/custom-match/import` | 智能导入单场（`custom-match-config-v1`）或整届赛事资料包（`custom-tournament-bundle-v1`），最大 24 MiB |
+| `GET / DELETE /api/custom-match/bundle` | 读取、导出（`?download=1`）、下载示例模板（`?template=1`）或清除本机保存的整届赛事资料包 |
+| `POST /api/custom-match/bundle/apply` | 从本机已缓存的整届赛事资料包一键切场（选 `matchId` 或自由组合 `leftTeamId` / `rightTeamId` / `poolId`，支持 `reset: true` 存档切新场，切场时队旗走本机缓存零外网依赖） |
+| `GET / POST / DELETE /api/custom-flag/a` 与 `/api/custom-flag/b` | 单独读取、上传或清除左右队伍旗帜（PNG / JPEG / WebP / 安全 SVG，最大 2 MiB，与 `/api/custom-logo` 规则一致） |
+
+### 整届赛事资料包（`custom-tournament-bundle-v1`，推荐表格办赛使用）
+
+适合 Google Sheets / 腾讯文档办赛：赛前一次导入全部队伍（含队旗与名单）、多套图池和赛程表，导播在控制台「赛事资料包选场」直接下拉选场次或自由配对切场（支持「交换红蓝」与「存档并切换为新场」），也可在控制台点「下载赛事包模板」获取标准样例：
+
+- `tournament`：赛事标题、Logo、主题色、默认人数、Ban 数、FM EZ 倍率、BP 规则/预设等通用配置。
+- `teams[]`：队伍库（`id` 可省、`name`、`flag`、`roster`）；导入时将队旗统一缓存到本机会话目录的 `custom-bundle/`，若个别队伍公开外链失效会记录提示并回退首字标识，不阻断整包导入。
+- `pools[]`：各轮图池（`id` 可省、`name`、可选 `stageName`/`bestOf` 与 `entries`/`maps`，支持 `EZ1`/`HT1`/`FL1`/`SV1`/`4K1` 等自定义 Mod 槽位）。
+- `matches[]`：赛程列表（可选；`teamA`/`teamB` 支持填队伍 ID 或直接填队名，`poolId` 支持填图池 ID 或图池名，未排赛程也可直接自由配对）。
+
+### 单场配置（`custom-match-config-v1`，兼容便携包启动模板与后台推送）
+
+```json
+{
+  "format": "custom-match-config-v1",
+  "title": "示例赛事 2026",
+  "stageName": "Grand Final",
+  "bestOf": 11,
+  "mode": "4v4",
+  "source": "4x3",
+  "banCount": 2,
+  "allowSameModBan": true,
+  "fmEzMultiplier": 1,
+  "exEnabled": false,
+  "logoMode": "image",
+  "logo": "data:image/png;base64,... 或 https://example.com/logo.png",
+  "accentColor": "#d9483b",
+  "showStreamChat": false,
+  "showVictoryRecap": false,
+  "teams": {
+    "a": {
+      "id": "team-red",
+      "name": "Red Team",
+      "flag": "data:image/png;base64,... 或 https://example.com/red.png",
+      "roster": [
+        { "name": "Alice", "osuId": 12345, "tier": "C" },
+        { "name": "Bob", "osuId": 67890, "tier": 2 }
+      ]
+    },
+    "b": {
+      "id": "team-blue",
+      "name": "Blue Team",
+      "flag": "https://example.com/blue.png",
+      "roster": ["Carol,24680,T1"]
+    }
+  },
+  "pool": [
+    { "label": "NM1", "beatmapId": 123456, "title": "Song Title" },
+    { "label": "TB1", "beatmapId": 654321 }
+  ],
+  "bpPreset": "single-ban-alternate"
+}
+```
+
+- `logo` 与 `teams.a.flag` / `teams.b.flag` 支持 Data URI（单文件自包含）或公开 `http(s)` 图片链接（导入时自动下载并缓存到本机会话目录，拒绝本机/内网地址与不安全 SVG）；省略表示保留现有图片，传 `null` 或 `""` 表示清除。
+- `pool` 支持对象数组（省略 `id` 或 `mod` 时自动按 `label` 补全）或每行 `标签 谱面ID 标题` 文本；`roster` 支持对象数组或每行 `用户名,UID,Tier` 文本。
+- 导入默认原地更新并保留已有比分、BP 和赛果，支持一键「撤销上一步」；若当前已有比赛记录且需要切换新场，可勾选「导入前先存档并初始化新场」或传入 `reset: true`（先存档再重置，保留 tosu 连接地址与自动跟随开关）。
+- 兼容可选字段 `ldcS2`：在未启用 LDC S2 计分模块的版本导入时会保留其余配置并返回提示警告。
 
 在「比赛配置 → 游戏数据」填写实际 WebSocket 地址。Windows 新会话默认使用启动器检测到的本机 tosu；切换到手填地址后即按该地址连接，旧会话沿用已保存的选择。收到有效赛事数据后，左右队名跟随 tosu，已保存的名单保留。红队读取房间左侧，蓝队读取右侧。空地址或断线时等待，自动化意图保留。地址修改会重新连接，不需重启；换源后重新建立观测基线。Playing 实时队分、Ranking 总分、当前谱面和聊天共用现有链路；缺少图池或本局记录不阻止实时显示，未观察到有效开打的 Ranking 不补计胜。
 
