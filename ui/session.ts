@@ -23,6 +23,7 @@ export interface MatchTeam {
   id: string | null;
   name: string;
   avatarKey?: string | null;
+  flagUpdatedAt?: string | null;
   roster: TeamMember[];
   registeredRoster?: TeamMember[];
 }

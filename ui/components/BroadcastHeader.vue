@@ -122,7 +122,7 @@ const readyTimeline = computed(() => {
   <header class="broadcast-header broadcast-header--flags p-score-ribbon" :data-warmup="view.warmup ? 'true' : undefined" :data-playing-lead="playingLead" aria-label="底部主比分台">
     <section class="team-block team-block--a" :class="{ 'is-leading': playingLead === 'a', 'is-trailing': playingLead === 'b' }" :aria-label="`左队（RED）：${view.names.a}`">
       <div class="p-t-id">
-        <TeamFlag :name="view.names.a" />
+        <TeamFlag :name="view.names.a" :src="view.flags.a" />
         <div class="p-t-identity">
           <div class="p-t-name-row">
             <TeamNameMarquee :name="view.names.a" />
@@ -240,7 +240,7 @@ const readyTimeline = computed(() => {
 
     <section class="team-block team-block--b" :class="{ 'is-leading': playingLead === 'b', 'is-trailing': playingLead === 'a' }" :aria-label="`右队（BLUE）：${view.names.b}`">
       <div class="p-t-id">
-        <TeamFlag :name="view.names.b" />
+        <TeamFlag :name="view.names.b" :src="view.flags.b" />
         <div class="p-t-identity">
           <div class="p-t-name-row">
             <TeamNameMarquee :name="view.names.b" />

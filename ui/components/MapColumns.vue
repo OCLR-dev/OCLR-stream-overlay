@@ -32,7 +32,7 @@ const confirmBinding = (entry: { id: string; status: string; actionTeam: 'a' | '
   return { value, scope: motionScope.value, enabled: motionReady.value, visible: displayedScene.value === 'mappool' && !returningToPool, when, kind: 'confirm' as const };
 };
 
-const REGULAR_MODS = ['NM', 'HD', 'HR', 'DT', 'FM', 'CA'];
+const REGULAR_MODS = ['NM', 'HD', 'HR', 'DT', 'EZ', 'HT', 'FL', 'FM', 'CA'];
 
 const regularGroups = computed(() => {
   const pool = view.value.pool;

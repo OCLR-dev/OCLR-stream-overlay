@@ -60,7 +60,7 @@ onUnmounted(() => clearTimeout(hideTimer));
       <div class="map-win-plate">
         <span class="map-win-sheen" aria-hidden="true"></span>
         <div class="map-win-inner">
-          <TeamFlag class="map-win-flag" :name="banner.name" decorative />
+          <TeamFlag class="map-win-flag" :name="banner.name" :src="view.flags[banner.team]" decorative />
           <strong class="map-win-name">{{ banner.name }}</strong>
           <span class="map-win-point">+1 PT</span>
         </div>

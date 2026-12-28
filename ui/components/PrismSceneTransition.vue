@@ -28,6 +28,7 @@ export interface PrismBrand {
 export interface PrismReturnInfo {
   stageLine: string;
   names: { a: string; b: string };
+  flags?: { a: string | null; b: string | null };
   series: { a: number | null; b: number | null };
   warmup: boolean;
   nextPhase: string;
@@ -266,7 +267,10 @@ onUnmounted(() => {
             <div v-for="slot in rollOrderSlots" :key="slot.key" class="p-tr-roll-col" :data-team="slot.team">
               <span class="p-tr-roll-kicker">{{ slot.label }}</span>
               <div class="p-tr-roll-team">
-                <div class="p-tr-ret-flag">{{ teamInitial(slot.name) }}</div>
+                <div class="p-tr-ret-flag">
+                  <img v-if="returnInfo?.flags?.[slot.team]" class="p-tr-ret-flag-img" :src="returnInfo.flags[slot.team]!" alt="" decoding="async" />
+                  <template v-else>{{ teamInitial(slot.name) }}</template>
+                </div>
                 <strong class="p-tr-roll-name">{{ slot.name }}</strong>
               </div>
             </div>
@@ -275,7 +279,10 @@ onUnmounted(() => {
           <div v-else class="p-tr-ret-main p-tr-roll-fallback">
             <div class="p-tr-ret-team p-tr-ret-team--a">
               <div class="p-tr-ret-id">
-                <div class="p-tr-ret-flag">{{ teamInitial(returnInfo?.names.a) }}</div>
+                <div class="p-tr-ret-flag">
+                  <img v-if="returnInfo?.flags?.a" class="p-tr-ret-flag-img" :src="returnInfo.flags.a" alt="" decoding="async" />
+                  <template v-else>{{ teamInitial(returnInfo?.names.a) }}</template>
+                </div>
                 <div class="p-tr-ret-name">{{ returnInfo?.names.a || 'RED' }}</div>
               </div>
             </div>
@@ -284,7 +291,10 @@ onUnmounted(() => {
             </div>
             <div class="p-tr-ret-team p-tr-ret-team--b">
               <div class="p-tr-ret-id">
-                <div class="p-tr-ret-flag">{{ teamInitial(returnInfo?.names.b) }}</div>
+                <div class="p-tr-ret-flag">
+                  <img v-if="returnInfo?.flags?.b" class="p-tr-ret-flag-img" :src="returnInfo.flags.b" alt="" decoding="async" />
+                  <template v-else>{{ teamInitial(returnInfo?.names.b) }}</template>
+                </div>
                 <div class="p-tr-ret-name">{{ returnInfo?.names.b || 'BLUE' }}</div>
               </div>
             </div>
@@ -334,7 +344,10 @@ onUnmounted(() => {
           <div class="p-tr-ret-main">
             <div class="p-tr-ret-team p-tr-ret-team--a">
               <div class="p-tr-ret-id">
-                <div class="p-tr-ret-flag">{{ teamInitial(returnInfo?.names.a) }}</div>
+                <div class="p-tr-ret-flag">
+                  <img v-if="returnInfo?.flags?.a" class="p-tr-ret-flag-img" :src="returnInfo.flags.a" alt="" decoding="async" />
+                  <template v-else>{{ teamInitial(returnInfo?.names.a) }}</template>
+                </div>
                 <div class="p-tr-ret-name">{{ returnInfo?.names.a || 'RED' }}</div>
               </div>
               <div class="p-tr-ret-score">{{ returnInfo?.warmup ? '—' : (returnInfo?.series.a ?? '—') }}</div>
@@ -346,7 +359,10 @@ onUnmounted(() => {
 
             <div class="p-tr-ret-team p-tr-ret-team--b">
               <div class="p-tr-ret-id">
-                <div class="p-tr-ret-flag">{{ teamInitial(returnInfo?.names.b) }}</div>
+                <div class="p-tr-ret-flag">
+                  <img v-if="returnInfo?.flags?.b" class="p-tr-ret-flag-img" :src="returnInfo.flags.b" alt="" decoding="async" />
+                  <template v-else>{{ teamInitial(returnInfo?.names.b) }}</template>
+                </div>
                 <div class="p-tr-ret-name">{{ returnInfo?.names.b || 'BLUE' }}</div>
               </div>
               <div class="p-tr-ret-score">{{ returnInfo?.warmup ? '—' : (returnInfo?.series.b ?? '—') }}</div>

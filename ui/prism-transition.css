@@ -253,8 +253,15 @@
   flex: 0 0 58px;
   display: grid;
   place-items: center;
+  overflow: hidden;
   font: 800 24px/1 var(--display);
   color: #fff;
+}
+.p-tr-ret-flag-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 .p-tr-ret-team--a .p-tr-ret-flag { background: #dc2638; }
 .p-tr-ret-team--b .p-tr-ret-flag { background: #1d4ed8; }

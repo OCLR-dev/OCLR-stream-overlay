@@ -148,6 +148,11 @@ const fmEzMultiplier = computed(() => (s.value?.match.custom ? (s.value.match.fm
 const allowSameModBan = computed(() => (s.value?.match.custom ? s.value.match.allowSameModBan !== false : false));
 const logoMode = computed(() => s.value?.match.logoMode || (s.value?.match.logoUpdatedAt ? 'image' : 'text'));
 const logoUrl = computed(() => (s.value?.match.logoUpdatedAt ? `/api/custom-logo?v=${encodeURIComponent(s.value.match.logoUpdatedAt)}` : null));
+const teamFlagUrl = (team: Team) => {
+  const updatedAt = s.value?.match.teams[team]?.flagUpdatedAt;
+  return updatedAt ? `/api/custom-flag/${team}?v=${encodeURIComponent(updatedAt)}` : null;
+};
+const teamInitial = (name: string) => Array.from((name || '').trim()).slice(0, 2).join('').toLocaleUpperCase() || '?';
 const accentColor = computed(() => s.value?.match.accentColor || '#d9483b');
 const showStreamChat = computed(() => (s.value?.match.custom ? s.value.match.showStreamChat === true : true));
 const showVictoryRecap = computed(() => (s.value?.match.custom ? s.value.match.showVictoryRecap === true : false));
@@ -351,13 +356,18 @@ async function flipRecommendedPick() {
   await run('set-bp-cursor', payload);
 }
 
-const modOrder = ['NM', 'HD', 'HR', 'DT', 'FM', 'CA', 'TB'] as const;
+const baseModOrder = ['NM', 'HD', 'HR', 'DT', 'EZ', 'HT', 'FL', 'FM', 'CA'] as const;
 const poolGroups = computed(() => {
   const pool = s.value?.pool || [];
-  return modOrder.map(mod => ({
+  const known = baseModOrder.filter(mod => pool.some(e => e.mod === mod));
+  const extra = [...new Set(pool.map(e => e.mod))]
+    .filter(mod => mod !== 'TB' && !(baseModOrder as readonly string[]).includes(mod))
+    .sort((a, b) => a.localeCompare(b));
+  const order = [...known, ...extra, ...(pool.some(e => e.mod === 'TB') ? ['TB'] : [])];
+  return order.map(mod => ({
     mod,
     entries: pool.filter(e => e.mod === mod),
-  })).filter(g => g.entries.length > 0);
+  }));
 });
 
 function cardStatus(entryId: string) {
@@ -642,6 +652,335 @@ const form = reactive({ title: '', a: '', b: '', rosterA: '', rosterB: '', pool:
 const logoBusy = ref(false);
 const logoMessage = ref('');
 const logoInput = ref<HTMLInputElement>();
+const flagBusy = reactive<Record<Team, boolean>>({ a: false, b: false });
+const flagMessage = reactive<Record<Team, string>>({ a: '', b: '' });
+const flagInputA = ref<HTMLInputElement>();
+const flagInputB = ref<HTMLInputElement>();
+
+interface CustomBundleTeam {
+  id: string;
+  name: string;
+  roster: Array<{ name: string; osuId: number | null; tier?: number }>;
+  hasFlag: boolean;
+  flagUrl: string | null;
+}
+interface CustomBundlePool {
+  id: string;
+  name: string;
+  stageName: string;
+  bestOf: number | null;
+  mapCount: number;
+}
+interface CustomBundleMatch {
+  id: string;
+  label: string;
+  stageName?: string;
+  bestOf?: number | null;
+  poolId: string | null;
+  teamAId: string | null;
+  teamBId: string | null;
+}
+interface CustomBundleView {
+  format: string;
+  importedAt: string;
+  tournament: { title?: string; hasLogo?: boolean; logoUrl?: string | null };
+  teams: CustomBundleTeam[];
+  pools: CustomBundlePool[];
+  matches: CustomBundleMatch[];
+}
+
+const bundle = ref<CustomBundleView | null>(null);
+const bundleLoaded = ref(false);
+const bundleBusy = ref(false);
+const bundleError = ref('');
+const bundleSelection = reactive({
+  matchId: '',
+  poolId: '',
+  leftTeamId: '',
+  rightTeamId: '',
+  stageName: '',
+  bestOf: '',
+});
+
+const selectedBundleTeam = (id: string) => bundle.value?.teams.find(team => team.id === id) || null;
+const canApplyBundle = computed(() => {
+  if (!bundle.value || bundleBusy.value) return false;
+  if (bundleSelection.leftTeamId && bundleSelection.leftTeamId === bundleSelection.rightTeamId) return false;
+  return Boolean(bundleSelection.leftTeamId || bundleSelection.rightTeamId || bundleSelection.poolId);
+});
+
+function syncBundleSelectionFromMatch(matchId: string) {
+  bundleError.value = '';
+  if (!bundle.value) return;
+  const match = bundle.value.matches.find(item => item.id === matchId);
+  if (!match) return;
+  const pool = match.poolId ? bundle.value.pools.find(item => item.id === match.poolId) : null;
+  bundleSelection.poolId = match.poolId || '';
+  bundleSelection.leftTeamId = match.teamAId || '';
+  bundleSelection.rightTeamId = match.teamBId || '';
+  bundleSelection.stageName = match.stageName ?? pool?.stageName ?? '';
+  const bo = match.bestOf ?? pool?.bestOf ?? null;
+  bundleSelection.bestOf = bo == null ? '' : String(bo);
+}
+
+function onBundleMatchChange(value: string | number) {
+  const matchId = String(value);
+  bundleSelection.matchId = matchId;
+  if (matchId) syncBundleSelectionFromMatch(matchId);
+}
+
+function onBundlePoolChange(value: string | number) {
+  const poolId = String(value);
+  bundleSelection.poolId = poolId;
+  bundleError.value = '';
+  const pool = bundle.value?.pools.find(item => item.id === poolId);
+  if (!pool) return;
+  if (pool.stageName) bundleSelection.stageName = pool.stageName;
+  if (pool.bestOf != null) bundleSelection.bestOf = String(pool.bestOf);
+}
+
+function swapBundleTeams() {
+  const prevLeft = bundleSelection.leftTeamId;
+  bundleSelection.leftTeamId = bundleSelection.rightTeamId;
+  bundleSelection.rightTeamId = prevLeft;
+  bundleError.value = '';
+}
+
+function hydrateBundleView(next: CustomBundleView | null) {
+  bundle.value = next;
+  bundleError.value = '';
+  if (!next) {
+    Object.assign(bundleSelection, { matchId: '', poolId: '', leftTeamId: '', rightTeamId: '', stageName: '', bestOf: '' });
+    return;
+  }
+  const hasMatch = bundleSelection.matchId && next.matches.some(item => item.id === bundleSelection.matchId);
+  if (!hasMatch) {
+    if (next.matches.length > 0) {
+      bundleSelection.matchId = next.matches[0]!.id;
+      syncBundleSelectionFromMatch(bundleSelection.matchId);
+    } else {
+      bundleSelection.matchId = '';
+      bundleSelection.poolId = next.pools[0]?.id || '';
+      bundleSelection.leftTeamId = next.teams[0]?.id || '';
+      bundleSelection.rightTeamId = next.teams[1]?.id || '';
+      bundleSelection.stageName = next.pools[0]?.stageName || '';
+      bundleSelection.bestOf = next.pools[0]?.bestOf != null ? String(next.pools[0].bestOf) : '';
+    }
+  }
+}
+
+async function fetchCustomBundle() {
+  if (!s.value?.match.custom) return;
+  try {
+    const response = await fetch('/api/custom-match/bundle');
+    if (!response.ok) return;
+    const body = await response.json().catch(() => null);
+    hydrateBundleView(body?.bundle || null);
+    bundleLoaded.value = true;
+  } catch {
+    // Keep silent if offline; user can still import manually.
+  }
+}
+
+async function applyBundleSelection(reset: boolean) {
+  if (!canApplyBundle.value) return;
+  bundleError.value = '';
+  const rawBo = bundleSelection.bestOf.trim();
+  let bestOf: number | null | undefined;
+  if (rawBo !== '') {
+    const parsedBo = Number(rawBo);
+    if (!Number.isInteger(parsedBo) || parsedBo < 1 || parsedBo > 31 || parsedBo % 2 === 0) {
+      bundleError.value = 'BO 须为 1–31 的奇数，或留空';
+      return;
+    }
+    bestOf = parsedBo;
+  }
+  bundleBusy.value = true;
+  try {
+    const response = await fetch('/api/custom-match/bundle/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        matchId: bundleSelection.matchId || undefined,
+        poolId: bundleSelection.poolId || undefined,
+        leftTeamId: bundleSelection.leftTeamId || undefined,
+        rightTeamId: bundleSelection.rightTeamId || undefined,
+        stageName: bundleSelection.stageName,
+        ...(bestOf !== undefined ? { bestOf } : {}),
+        reset,
+      }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body?.error?.message || '切场失败');
+    const leftName = selectedBundleTeam(bundleSelection.leftTeamId)?.name || s.value?.match.teams.a.name || '';
+    const rightName = selectedBundleTeam(bundleSelection.rightTeamId)?.name || s.value?.match.teams.b.name || '';
+    showFeedback(reset ? `已存档并切换新场：${leftName} vs ${rightName}` : `已应用场次：${leftName} vs ${rightName}`);
+  } catch (err) {
+    bundleError.value = err instanceof Error ? err.message : '切场失败，请重试';
+  } finally {
+    bundleBusy.value = false;
+  }
+}
+
+async function clearCustomBundle() {
+  if (bundleBusy.value) return;
+  bundleBusy.value = true;
+  bundleError.value = '';
+  try {
+    const response = await fetch('/api/custom-match/bundle', { method: 'DELETE' });
+    if (!response.ok) throw new Error('清除失败');
+    hydrateBundleView(null);
+    showFeedback('已清除赛事资料包');
+  } catch (err) {
+    bundleError.value = err instanceof Error ? err.message : '清除失败';
+  } finally {
+    bundleBusy.value = false;
+  }
+}
+
+function exportBundleJson() {
+  window.location.href = '/api/custom-match/bundle?download=1';
+}
+
+function downloadBundleTemplate() {
+  window.location.href = '/api/custom-match/bundle?template=1';
+}
+
+const jsonImportInput = ref<HTMLInputElement>();
+const jsonPasteOpen = ref(false);
+const jsonPasteText = ref('');
+const jsonImportReset = ref(false);
+const jsonImportBusy = ref(false);
+const jsonImportStatus = ref('');
+const jsonImportError = ref('');
+const jsonImportWarnings = ref<string[]>([]);
+const customImportEndpoint = computed(() => `${location.origin}/api/custom-match/import`);
+
+async function uploadTeamFlag(team: Team, event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file || flagBusy[team]) return;
+  if (file.size > 2 * 1024 * 1024) {
+    flagMessage[team] = '队旗图片不能超过 2 MiB';
+    return;
+  }
+  flagBusy[team] = true;
+  flagMessage[team] = '';
+  try {
+    const response = await fetch(`/api/custom-flag/${team}`, {
+      method: 'POST',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: await file.arrayBuffer(),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body?.error?.message || '上传失败，请检查图片格式');
+    showFeedback(`${team === 'a' ? '左队' : '右队'}队旗已更新`);
+  } catch (err) {
+    flagMessage[team] = err instanceof Error ? err.message : '上传失败，请重试';
+  } finally {
+    flagBusy[team] = false;
+  }
+}
+
+async function deleteTeamFlag(team: Team) {
+  if (flagBusy[team]) return;
+  flagBusy[team] = true;
+  flagMessage[team] = '';
+  try {
+    const response = await fetch(`/api/custom-flag/${team}`, { method: 'DELETE' });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body?.error?.message || '移除失败');
+    showFeedback(`已移除${team === 'a' ? '左队' : '右队'}队旗`);
+  } catch (err) {
+    flagMessage[team] = err instanceof Error ? err.message : '移除失败，请重试';
+  } finally {
+    flagBusy[team] = false;
+  }
+}
+
+async function submitCustomJson(rawText: string) {
+  if (jsonImportBusy.value) return;
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    jsonImportError.value = '请先选择文件或粘贴 JSON 内容';
+    return;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    jsonImportError.value = 'JSON 格式无效，请检查括号与逗号语法';
+    return;
+  }
+  jsonImportBusy.value = true;
+  jsonImportError.value = '';
+  jsonImportStatus.value = '';
+  jsonImportWarnings.value = [];
+  try {
+    const response = await fetch('/api/custom-match/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ config: parsed, reset: jsonImportReset.value }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body?.error?.message || '导入失败，请核对 JSON 内容');
+    const warnings = Array.isArray(body?.warnings) ? body.warnings.filter((w: unknown): w is string => typeof w === 'string') : [];
+    jsonImportWarnings.value = warnings;
+    if (body?.kind === 'bundle') {
+      hydrateBundleView(body.bundle || null);
+      const countTeams = body?.bundle?.teams?.length ?? 0;
+      const countPools = body?.bundle?.pools?.length ?? 0;
+      const countMatches = body?.bundle?.matches?.length ?? 0;
+      const cachedFlags = Number(body?.cachedFlags || 0);
+      const flagSuffix = cachedFlags > 0 ? `，已缓存 ${cachedFlags} 面队旗` : '';
+      jsonImportStatus.value = `已导入赛事资料包（${countTeams} 队 · ${countPools} 图池 · ${countMatches} 场次${flagSuffix}），可在上方直接选场切换`;
+    } else {
+      const assets: string[] = [];
+      if (body?.importedAssets?.logo === 'updated') assets.push('赛事 Logo');
+      if (body?.importedAssets?.flagA === 'updated') assets.push('左队旗帜');
+      if (body?.importedAssets?.flagB === 'updated') assets.push('右队旗帜');
+      const suffix = assets.length ? `（已同步：${assets.join('、')}）` : '';
+      jsonImportStatus.value = `${jsonImportReset.value ? '已存档初始化并导入' : '已导入'}比赛配置${suffix}`;
+    }
+    showFeedback(jsonImportStatus.value);
+    jsonPasteText.value = '';
+    jsonPasteOpen.value = false;
+  } catch (err) {
+    jsonImportError.value = err instanceof Error ? err.message : '导入失败，请重试';
+  } finally {
+    jsonImportBusy.value = false;
+  }
+}
+
+async function handleJsonFileSelect(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  if (file.size > 24 * 1024 * 1024) {
+    jsonImportError.value = 'JSON 文件不能超过 24 MiB';
+    return;
+  }
+  try {
+    await submitCustomJson(await file.text());
+  } catch {
+    jsonImportError.value = '读取文件失败';
+  }
+}
+
+function exportCustomJson() {
+  window.location.href = '/api/custom-match/config?download=1';
+}
+
+async function copyImportEndpoint() {
+  try {
+    await navigator.clipboard.writeText(customImportEndpoint.value);
+    showFeedback('已复制导入接口地址');
+  } catch {
+    jsonImportStatus.value = customImportEndpoint.value;
+  }
+}
 
 async function uploadCustomLogo(event: Event) {
   const input = event.target as HTMLInputElement;
@@ -717,6 +1056,10 @@ let autoKey = '';
 
 watch(s, value => {
   if (!value) return;
+  if (value.match.custom && !bundleLoaded.value) {
+    bundleLoaded.value = true;
+    void fetchCustomBundle();
+  }
   if (initialized !== value.id) {
     initialized = value.id;
     feedbackVisible.value = false; localError.value = ''; dismissedNote.value = '';
@@ -776,19 +1119,20 @@ const run = async (type: string, payload: unknown = {}) => {
 
 function parsePool(): PoolEntry[] {
   return form.pool.split('\n').filter(line => line.trim()).map((line, index) => {
-    const match = line.trim().match(/^((NM|HD|HR|DT|FM|CA|TB)\d*)\s+(\d+)(?:\s+(.+))?$/i);
-    if (!match) throw new Error(`图池第 ${index + 1} 行：使用「标签 谱面ID 标题」格式`);
+    const match = line.trim().match(/^((?:[A-Z]{2,6}|[1-9]\d?K)\d*)\s+(\d+)(?:\s+(.+))?$/i);
+    if (!match) throw new Error(`图池第 ${index + 1} 行：使用「标签 谱面ID 标题」格式（如 HD2、EZ1、HT1、FL1）`);
     const label = match[1]!.toUpperCase();
-    const existing = s.value?.pool.find(e => e.label === label) || s.value?.pool.find(e => e.beatmapId === Number(match[3]));
+    const mod = /^([1-9]\d?K)/i.exec(label)?.[1] || /^([A-Z]{2,6})/i.exec(label)?.[1] || '';
+    const existing = s.value?.pool.find(e => e.label === label) || s.value?.pool.find(e => e.beatmapId === Number(match[2]));
     return {
       id: existing?.id || label,
       label,
-      mod: match[2]!.toUpperCase(),
-      beatmapId: Number(match[3]),
-      title: match[4] || '',
+      mod,
+      beatmapId: Number(match[2]),
+      title: match[3] || '',
       artist: existing?.artist || '',
       difficulty: existing?.difficulty || '',
-      ...(existing?.beatmapId === Number(match[3]) && existing.setId ? { setId: existing.setId } : {}),
+      ...(existing?.beatmapId === Number(match[2]) && existing.setId ? { setId: existing.setId } : {}),
     };
   });
 }
@@ -983,12 +1327,14 @@ async function openSetupTab(tab: 'match' | 'game' | 'obs') {
   document.getElementById(`setup-tab-${tab}`)?.focus({ preventScroll: true });
 }
 
-const setupSource = computed(() => s.value?.match.custom ? '本地赛事资料' : ({
-  'oclr-streaming': 'OCLR 直播任务',
-  oclr: 'OCLR 已发布资料',
-  'oclr-archive': 'OCLR 历史资料',
-  manual: '人工资料',
-}[s.value?.match.provenance || ''] || '本场已载入资料'));
+const setupSource = computed(() => s.value?.match.custom
+  ? (s.value.match.provenance === 'custom-import' ? '外部 JSON 导入' : '本地赛事资料')
+  : ({
+    'oclr-streaming': 'OCLR 直播任务',
+    oclr: 'OCLR 已发布资料',
+    'oclr-archive': 'OCLR 历史资料',
+    manual: '人工资料',
+  }[s.value?.match.provenance || ''] || '本场已载入资料'));
 
 const setupGameStatus = computed(() => connection.value !== 'synced'
   ? '控制台连接中断'
@@ -1270,14 +1616,121 @@ onUnmounted(() => {
               <p role="status" class="operator-hint">{{ settingMessages.import || '选择完整资料后立即使用；不改变已有比赛进度。' }}</p>
             </details>
 
+            <details v-if="s.match.custom && bundle" class="setup-details" open>
+              <summary>赛事资料包选场 <span>{{ bundle.tournament.title || '已导入资料包' }} · {{ bundle.teams.length }} 队 · {{ bundle.pools.length }} 图池{{ bundle.matches.length ? ` · ${bundle.matches.length} 场` : '' }}</span></summary>
+              <div class="setup-meta">
+                <label v-if="bundle.matches.length">场次
+                  <ControlSelect :value="bundleSelection.matchId" :disabled="disabled || bundleBusy" aria-label="资料包场次" @change="onBundleMatchChange">
+                    <option value="">自由配对 / 临时对阵</option>
+                    <option v-for="m in bundle.matches" :key="m.id" :value="m.id">{{ m.stageName ? `${m.stageName} · ` : '' }}{{ m.label }}</option>
+                  </ControlSelect>
+                </label>
+                <label>图池
+                  <ControlSelect :value="bundleSelection.poolId" :disabled="disabled || bundleBusy" aria-label="资料包图池" @change="onBundlePoolChange">
+                    <option value="">保留当前图池</option>
+                    <option v-for="p in bundle.pools" :key="p.id" :value="p.id">{{ p.name }}（{{ p.mapCount }} 图）</option>
+                  </ControlSelect>
+                </label>
+                <label>左队（红）
+                  <div class="bundle-team-select">
+                    <span class="team-flag-thumb team-flag-thumb--sm team-flag-thumb--a">
+                      <img v-if="selectedBundleTeam(bundleSelection.leftTeamId)?.flagUrl" :src="selectedBundleTeam(bundleSelection.leftTeamId)!.flagUrl!" alt="" />
+                      <template v-else>{{ teamInitial(selectedBundleTeam(bundleSelection.leftTeamId)?.name || '?') }}</template>
+                    </span>
+                    <ControlSelect v-model="bundleSelection.leftTeamId" :disabled="disabled || bundleBusy" aria-label="资料包左队">
+                      <option value="">请选择</option>
+                      <option v-for="t in bundle.teams" :key="t.id" :value="t.id">{{ t.name }}</option>
+                    </ControlSelect>
+                  </div>
+                </label>
+                <label>右队（蓝）
+                  <div class="bundle-team-select">
+                    <span class="team-flag-thumb team-flag-thumb--sm team-flag-thumb--b">
+                      <img v-if="selectedBundleTeam(bundleSelection.rightTeamId)?.flagUrl" :src="selectedBundleTeam(bundleSelection.rightTeamId)!.flagUrl!" alt="" />
+                      <template v-else>{{ teamInitial(selectedBundleTeam(bundleSelection.rightTeamId)?.name || '?') }}</template>
+                    </span>
+                    <ControlSelect v-model="bundleSelection.rightTeamId" :disabled="disabled || bundleBusy" aria-label="资料包右队">
+                      <option value="">请选择</option>
+                      <option v-for="t in bundle.teams" :key="t.id" :value="t.id">{{ t.name }}</option>
+                    </ControlSelect>
+                  </div>
+                </label>
+                <label>本场阶段
+                  <input v-model="bundleSelection.stageName" aria-label="切场阶段名称" maxlength="80" :disabled="disabled || bundleBusy" placeholder="例如 Round of 16">
+                </label>
+                <label>本场 BO
+                  <input v-model="bundleSelection.bestOf" aria-label="切场 BO" type="number" min="1" max="31" step="2" :disabled="disabled || bundleBusy" placeholder="奇数 1–31">
+                </label>
+              </div>
+              <div class="json-import-actions">
+                <button type="button" :class="{ 'btn-primary': !hasMatchRecords }" :disabled="disabled || !canApplyBundle" @click="applyBundleSelection(false)">应用到当前场</button>
+                <button type="button" :class="{ 'btn-primary': hasMatchRecords }" :disabled="disabled || !canApplyBundle" @click="applyBundleSelection(true)">存档并切换为新场</button>
+                <button type="button" class="btn-ghost-sm" :disabled="disabled || bundleBusy || (!bundleSelection.leftTeamId && !bundleSelection.rightTeamId)" @click="swapBundleTeams">交换红蓝</button>
+                <button type="button" class="btn-ghost-sm" :disabled="bundleBusy" @click="exportBundleJson">导出资料包</button>
+                <button type="button" class="btn-danger-ghost btn-ghost-sm" :disabled="disabled || bundleBusy" @click="clearCustomBundle">清除资料包</button>
+              </div>
+              <p v-if="bundleSelection.leftTeamId && bundleSelection.leftTeamId === bundleSelection.rightTeamId" class="operator-error" role="alert">左右队伍不能相同</p>
+              <p v-else-if="bundleError" class="operator-error" role="alert">{{ bundleError }}</p>
+            </details>
+
+            <details v-if="s.match.custom" class="setup-details"><summary>导入 / 导出比赛 JSON <span>单场配置 / 整届资料包</span></summary>
+              <div class="json-import-actions">
+                <input ref="jsonImportInput" type="file" accept="application/json,.json" hidden @change="handleJsonFileSelect">
+                <button type="button" :disabled="disabled || jsonImportBusy" @click="jsonImportInput?.click()">{{ jsonImportBusy ? '导入中…' : '选择 JSON 文件' }}</button>
+                <button type="button" :disabled="disabled || jsonImportBusy" @click="jsonPasteOpen = !jsonPasteOpen">{{ jsonPasteOpen ? '收起粘贴框' : '粘贴 JSON' }}</button>
+                <button type="button" :disabled="disabled || jsonImportBusy" @click="exportCustomJson">导出当前单场</button>
+                <button type="button" class="btn-ghost-sm" :disabled="jsonImportBusy" @click="downloadBundleTemplate">下载赛事包模板</button>
+              </div>
+              <label class="operator-check">
+                <input v-model="jsonImportReset" type="checkbox" :disabled="disabled || jsonImportBusy">
+                单场导入前先存档并初始化新场
+              </label>
+              <div v-if="jsonPasteOpen" class="json-paste-box">
+                <textarea v-model="jsonPasteText" rows="6" spellcheck="false" aria-label="粘贴比赛配置 JSON"
+                  placeholder='支持单场（custom-match-config-v1）或整届赛事包（custom-tournament-bundle-v1）JSON'></textarea>
+                <div class="json-import-actions">
+                  <button type="button" class="btn-primary" :disabled="disabled || jsonImportBusy || !jsonPasteText.trim()" @click="submitCustomJson(jsonPasteText)">导入 JSON</button>
+                  <button type="button" class="btn-ghost-sm" :disabled="jsonImportBusy || !jsonPasteText" @click="jsonPasteText = ''">清空</button>
+                </div>
+              </div>
+              <div class="json-api-row">
+                <span class="muted-sub">本机推送接口</span>
+                <code class="json-api-code">POST {{ customImportEndpoint }}</code>
+                <button type="button" class="btn-ghost-sm" @click="copyImportEndpoint">复制</button>
+              </div>
+              <p v-if="jsonImportError" class="operator-error" role="alert">{{ jsonImportError }}</p>
+              <p v-else-if="jsonImportStatus" class="operator-hint" role="status">{{ jsonImportStatus }}</p>
+              <p v-for="warning in jsonImportWarnings" :key="warning" class="operator-hint">{{ warning }}</p>
+            </details>
+
             <details id="team-roster-settings" class="setup-details"><summary>手动编辑队伍、名单与图池 <span>{{ rosterSummaryText('a') }} · {{ rosterSummaryText('b') }} · 图池 {{ s.pool.length }} 张</span></summary>
               <div class="setup-teams">
                 <div>
                   <label>左队名称<input v-model="form.a" :readonly="automaticTeamNames" aria-label="左队名称" maxlength="80" @input="scheduleSetting('a')" @blur="dirtySettings.has('a') && scheduleSetting('a', true)"><span class="operator-hint">{{ settingMessages.a || (automaticTeamNames ? '从 tosu 房间左队自动读取' : '') }}</span></label>
+                  <div v-if="s.match.custom" class="team-flag-control">
+                    <span class="team-flag-thumb team-flag-thumb--a">
+                      <img v-if="teamFlagUrl('a')" :src="teamFlagUrl('a')!" alt="左队旗帜预览" />
+                      <template v-else>{{ teamInitial(s.match.teams.a.name) }}</template>
+                    </span>
+                    <input ref="flagInputA" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden @change="uploadTeamFlag('a', $event)">
+                    <button type="button" class="btn-ghost-sm" :disabled="disabled || flagBusy.a" @click="flagInputA?.click()">{{ teamFlagUrl('a') ? '更换队旗' : '上传队旗' }}</button>
+                    <button v-if="teamFlagUrl('a')" type="button" class="btn-danger-ghost btn-ghost-sm" :disabled="disabled || flagBusy.a" @click="deleteTeamFlag('a')">移除</button>
+                  </div>
+                  <span v-if="flagMessage.a" class="operator-error">{{ flagMessage.a }}</span>
                   <label>左队名单 · 每行「用户名,UID,tier（可选）」<textarea v-model="form.rosterA" rows="4" placeholder="Alice,12345,C&#10;Bob,67890,t1" @input="scheduleSetting('rosterA')" @blur="dirtySettings.has('rosterA') && scheduleSetting('rosterA', true)"></textarea><span class="operator-hint">{{ settingMessages.rosterA }}</span></label>
                 </div>
                 <div>
                   <label>右队名称<input v-model="form.b" :readonly="automaticTeamNames" aria-label="右队名称" maxlength="80" @input="scheduleSetting('b')" @blur="dirtySettings.has('b') && scheduleSetting('b', true)"><span class="operator-hint">{{ settingMessages.b || (automaticTeamNames ? '从 tosu 房间右队自动读取' : '') }}</span></label>
+                  <div v-if="s.match.custom" class="team-flag-control">
+                    <span class="team-flag-thumb team-flag-thumb--b">
+                      <img v-if="teamFlagUrl('b')" :src="teamFlagUrl('b')!" alt="右队旗帜预览" />
+                      <template v-else>{{ teamInitial(s.match.teams.b.name) }}</template>
+                    </span>
+                    <input ref="flagInputB" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden @change="uploadTeamFlag('b', $event)">
+                    <button type="button" class="btn-ghost-sm" :disabled="disabled || flagBusy.b" @click="flagInputB?.click()">{{ teamFlagUrl('b') ? '更换队旗' : '上传队旗' }}</button>
+                    <button v-if="teamFlagUrl('b')" type="button" class="btn-danger-ghost btn-ghost-sm" :disabled="disabled || flagBusy.b" @click="deleteTeamFlag('b')">移除</button>
+                  </div>
+                  <span v-if="flagMessage.b" class="operator-error">{{ flagMessage.b }}</span>
                   <label>右队名单 · 每行「用户名,UID,tier（可选）」<textarea v-model="form.rosterB" rows="4" placeholder="Alice,12345,C&#10;Bob,67890,t1" @input="scheduleSetting('rosterB')" @blur="dirtySettings.has('rosterB') && scheduleSetting('rosterB', true)"></textarea><span class="operator-hint">{{ settingMessages.rosterB }}</span></label>
                 </div>
                 <label>本场图池 · 每行「标签 谱面ID 标题」<textarea v-model="form.pool" rows="7" placeholder="HD2 谱面ID 标题" spellcheck="false" @input="scheduleSetting('pool')" @blur="dirtySettings.has('pool') && scheduleSetting('pool', true)"></textarea><span class="operator-hint">{{ settingMessages.pool }}</span></label>

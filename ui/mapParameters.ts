@@ -1,12 +1,16 @@
-export const POOL_CATEGORIES = ['NM', 'HD', 'HR', 'DT', 'FM', 'CA', 'TB'] as const;
-export const testModForCategory = (mod: string | null) => ['NM', 'HD', 'HR', 'DT'].includes(mod || '') ? mod! : 'NM';
+export const POOL_CATEGORIES = ['NM', 'HD', 'HR', 'DT', 'EZ', 'HT', 'FL', 'FM', 'CA', 'TB'] as const;
+const CALCULATED_MODS = ['NM', 'HD', 'HR', 'DT', 'EZ', 'HT', 'FL'];
+export const testModForCategory = (mod: string | null) => {
+  if (mod === 'NC') return 'DT';
+  return CALCULATED_MODS.includes(mod || '') ? mod! : 'NM';
+};
 export type ParameterMode = 'official' | 'tosu';
 // Matched pool maps always use the server's slot calculation across Ready,
 // Playing and Ranking so values stay consistent with mappool cards and never
 // recalculate or flicker when a map starts. Unmatched/warmup maps and Showcase
 // read tosu's root beatmap stats directly.
 export function mapParameterMode(simulated: boolean, category: string | null | undefined): ParameterMode {
-  return simulated || POOL_CATEGORIES.includes((category || '') as typeof POOL_CATEGORIES[number]) ? 'official' : 'tosu';
+  return simulated || Boolean(category && category.trim()) ? 'official' : 'tosu';
 }
 export interface TestMapMetadata {
   beatmapId: number;

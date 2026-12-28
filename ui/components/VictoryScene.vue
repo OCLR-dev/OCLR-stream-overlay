@@ -135,7 +135,7 @@ const orderTags = (team: Team) => {
                 </div>
               </template>
               <template v-else>
-                <TeamFlag class="v-m-flag" :class="`team-flag--${view.winnerTeam}`" :name="view.winner || ''" />
+                <TeamFlag class="v-m-flag" :class="`team-flag--${view.winnerTeam}`" :name="view.winner || ''" :src="view.winnerTeam ? view.flags[view.winnerTeam] : null" />
                 <div class="v-m-name-wrap">
                   <h3 class="v-m-name" :data-size="winnerTitleSize" :title="view.winner || ''">{{ view.winner }}</h3>
                 </div>
@@ -151,7 +151,7 @@ const orderTags = (team: Team) => {
               <div v-if="loserName" class="v-opponent">
                 <small>VS</small>
                 <div class="v-opponent-row">
-                  <span class="v-opp-flag" aria-hidden="true">{{ initial(loserName) }}</span>
+                  <TeamFlag class="v-opp-flag" :name="loserName" :src="loserTeam ? view.flags[loserTeam] : null" decorative />
                   <strong :title="loserName">{{ loserName }}</strong>
                 </div>
               </div>
@@ -250,7 +250,7 @@ const orderTags = (team: Team) => {
       <div v-else class="v-dual-wrap" :class="{ 'is-compact-center': !dualHasAnyRoster && !showRecap }">
         <div class="v-dual-hero">
           <div class="w-side w-side--a">
-            <TeamFlag class="w-hero-flag team-flag--a" :name="view.names.a" />
+            <TeamFlag class="w-hero-flag team-flag--a" :name="view.names.a" :src="view.flags.a" />
             <div class="w-side-copy">
               <span class="w-kicker w-kicker--a">RED</span>
               <div class="w-team-name" :data-size="teamNameTier(view.names.a)" :title="view.names.a">{{ view.names.a }}</div>
@@ -267,7 +267,7 @@ const orderTags = (team: Team) => {
           </div>
 
           <div class="w-side w-side--b">
-            <TeamFlag class="w-hero-flag team-flag--b" :name="view.names.b" />
+            <TeamFlag class="w-hero-flag team-flag--b" :name="view.names.b" :src="view.flags.b" />
             <div class="w-side-copy">
               <span class="w-kicker w-kicker--b">BLUE</span>
               <div class="w-team-name" :data-size="teamNameTier(view.names.b)" :title="view.names.b">{{ view.names.b }}</div>
