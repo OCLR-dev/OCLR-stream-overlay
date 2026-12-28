@@ -546,3 +546,127 @@ test('tournament bundle imports once, tolerates dead public flag URLs, switches 
   const afterDel = await (await fetch(`${baseUrl}/api/custom-match/bundle`)).json();
   assert.equal(afterDel.bundle, null);
 });
+
+test('tournament bundle preserves cached flags/logo across text-only reimports, merge patches, and direct pool upserts', async t => {
+  const { baseUrl, store } = await startTestServer(t, { custom: true });
+
+  // Week 1: initial full bundle with logo + two team flags + RO16 pool only.
+  const week1 = await fetch(`${baseUrl}/api/custom-match/import`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      format: 'custom-tournament-bundle-v1',
+      tournament: { title: 'Weekly Cup', logo: TINY_PNG_DATA_URI, bpPreset: 'single-ban-alternate' },
+      teams: [
+        { id: 'red', name: 'Red Hawks', flag: TINY_PNG_DATA_URI, roster: ['Alice,1001,C'] },
+        { id: 'blue', name: 'Blue Waves', flag: SAFE_SVG_DATA_URI, roster: ['Bob,2001,C'] },
+      ],
+      pools: [
+        { id: 'w1', name: 'Week 1', stageName: 'Swiss 1', bestOf: 9, maps: 'NM1 901001 Map1\nTB1 901999 TB1' },
+      ],
+      matches: [
+        { id: 'w1-m1', label: 'W1 M1', poolId: 'w1', teamA: 'Red Hawks', teamB: 'Blue Waves' },
+      ],
+    }),
+  });
+  assert.equal(week1.status, 200);
+
+  // Export text-only JSON (includeAssets=0), add a pool in text, and re-import WITHOUT flag/logo fields.
+  const textOnly = await (await fetch(`${baseUrl}/api/custom-match/bundle?download=1&includeAssets=0`)).json();
+  assert.equal(textOnly.tournament.logo, undefined);
+  assert.equal(textOnly.teams[0].flag, undefined);
+  const reimportRes = await fetch(`${baseUrl}/api/custom-match/import`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(textOnly),
+  });
+  assert.equal(reimportRes.status, 200);
+  const reimportBody = await reimportRes.json();
+  assert.equal(reimportBody.cachedFlags, 2);
+  assert.equal(reimportBody.bundle.tournament.hasLogo, true);
+  assert.equal((await fetch(`${baseUrl}/api/custom-match/bundle/flag/red`)).status, 200);
+  assert.equal((await fetch(`${baseUrl}/api/custom-match/bundle/flag/blue`)).status, 200);
+
+  // Week 2: push a tiny merge patch with ONLY the new pool + new match referencing existing team names.
+  const week2Merge = await fetch(`${baseUrl}/api/custom-match/import`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      format: 'custom-tournament-bundle-v1',
+      merge: true,
+      pools: [
+        { id: 'w2', name: 'Week 2', stageName: 'Swiss 2', bestOf: 9, maps: 'NM1 902001 W2Map\nEZ1 902002 W2Easy\nTB1 902999 W2TB' },
+      ],
+      matches: [
+        { id: 'w2-m1', label: 'W2 M1', poolId: 'w2', teamA: 'Blue Waves', teamB: 'Red Hawks' },
+      ],
+    }),
+  });
+  assert.equal(week2Merge.status, 200);
+  const w2Body = await week2Merge.json();
+  assert.equal(w2Body.merged, true);
+  assert.equal(w2Body.bundle.teams.length, 2);
+  assert.equal(w2Body.bundle.pools.length, 2);
+  assert.equal(w2Body.bundle.matches.length, 2);
+  assert.equal(w2Body.cachedFlags, 2);
+  assert.equal(w2Body.warnings.length, 0);
+
+  // Apply Week 2 match and confirm both cached flags transfer cleanly to live match.
+  const applyW2 = await fetch(`${baseUrl}/api/custom-match/bundle/apply`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ matchId: 'w2-m1', reset: true }),
+  });
+  assert.equal(applyW2.status, 200);
+  assert.equal(store.state.match.stageName, 'Swiss 2');
+  assert.equal(store.state.match.teams.a.name, 'Blue Waves');
+  assert.equal((await fetch(`${baseUrl}/api/custom-flag/a`)).headers.get('content-type'), 'image/svg+xml');
+  assert.equal((await fetch(`${baseUrl}/api/custom-flag/b`)).headers.get('content-type'), 'image/png');
+
+  // Week 3: add and then update a pool directly via POST /api/custom-match/bundle/pool.
+  const addPool = await fetch(`${baseUrl}/api/custom-match/bundle/pool`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Playoffs',
+      stageName: 'Semifinals',
+      bestOf: 11,
+      entries: 'NM1 903001 Semi1\nHT1 903002 SemiHT\nTB1 903999 SemiTB',
+    }),
+  });
+  assert.equal(addPool.status, 200);
+  const addPoolBody = await addPool.json();
+  assert.equal(addPoolBody.bundle.pools.length, 3);
+  const newPoolId = addPoolBody.pool.id;
+
+  const updatePoolRes = await fetch(`${baseUrl}/api/custom-match/bundle/pool`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: newPoolId,
+      name: 'Playoffs Rev2',
+      stageName: 'Semifinals',
+      bestOf: 11,
+      entries: 'NM1 903001 Semi1\nFL1 903003 SemiFL\nTB1 903999 SemiTB',
+    }),
+  });
+  assert.equal(updatePoolRes.status, 200);
+  const updatedPoolBody = await updatePoolRes.json();
+  assert.equal(updatedPoolBody.bundle.pools.length, 3);
+  assert.equal(updatedPoolBody.pool.name, 'Playoffs Rev2');
+  assert.equal((await fetch(`${baseUrl}/api/custom-match/bundle/flag/red`)).status, 200);
+
+  // Explicit flag: null clears only that team's cached flag while keeping the other team's flag.
+  const clearOneFlag = await fetch(`${baseUrl}/api/custom-match/import`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      format: 'custom-tournament-bundle-v1',
+      merge: true,
+      teams: [{ id: 'red', name: 'Red Hawks', flag: null }],
+    }),
+  });
+  assert.equal(clearOneFlag.status, 200);
+  assert.equal((await fetch(`${baseUrl}/api/custom-match/bundle/flag/red`)).status, 404);
+  assert.equal((await fetch(`${baseUrl}/api/custom-match/bundle/flag/blue`)).status, 200);
+});

@@ -233,14 +233,43 @@ export function normalizeCustomMatchConfig(template, { requireComplete = false }
   return { config, assets, warnings };
 }
 
-export function normalizeTournamentBundle(raw) {
+function normalizeSingleBundlePool(item, fallbackId, fallbackName) {
+  requireValue(item && typeof item === 'object' && !Array.isArray(item), '图池格式无效');
+  const name = typeof item.name === 'string' && item.name.trim()
+    ? item.name.trim()
+    : (typeof item.stageName === 'string' && item.stageName.trim() ? item.stageName.trim() : fallbackName);
+  requireValue(name.length <= 120, '图池名称过长');
+  const explicitId = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : '';
+  const id = explicitId || fallbackId;
+  requireValue(Boolean(id) && id.length <= 100, `图池 ID 无效或过长：${id}`);
+  const rawEntries = item.entries ?? item.maps ?? item.pool;
+  requireValue(rawEntries !== undefined, `图池「${name}」缺少 entries / maps 谱面列表`);
+  const entries = normalizeImportPool(rawEntries, { idPrefix: id }).toSorted(comparePoolSlots);
+  const pool = {
+    id,
+    name,
+    ...(typeof item.stageName === 'string' && item.stageName.trim() ? { stageName: item.stageName.trim().slice(0, 80) } : {}),
+    ...(item.bestOf !== undefined ? { bestOf: item.bestOf } : {}),
+    entries,
+  };
+  extractRuleFields(item, pool);
+  return { pool, explicitId: Boolean(explicitId) };
+}
+
+export function normalizeTournamentBundle(raw, { existing = null, merge = false } = {}) {
   requireValue(raw && typeof raw === 'object' && !Array.isArray(raw), '赛事资料包格式无效');
   requireValue(raw.format === CUSTOM_TOURNAMENT_BUNDLE_FORMAT, `赛事资料包 format 须为 ${CUSTOM_TOURNAMENT_BUNDLE_FORMAT}`);
 
+  const isMerge = Boolean((merge || raw.merge === true) && existing);
   const warnings = [];
   const rawTournament = raw.tournament === undefined ? {} : raw.tournament;
   requireValue(rawTournament && typeof rawTournament === 'object' && !Array.isArray(rawTournament), 'tournament 字段格式无效');
+
   const tournament = {};
+  if (isMerge && existing.tournament) {
+    const { logoAssetKey: _a, logoMime: _b, logoUpdatedAt: _c, ...existingTournament } = existing.tournament;
+    Object.assign(tournament, structuredClone(existingTournament));
+  }
   if (rawTournament.title !== undefined) {
     requireValue(typeof rawTournament.title === 'string' && rawTournament.title.length <= 160, '赛事标题最多 160 字');
     tournament.title = rawTournament.title.trim();
@@ -254,10 +283,12 @@ export function normalizeTournamentBundle(raw) {
 
   const rawTeams = raw.teams === undefined ? [] : raw.teams;
   requireValue(Array.isArray(rawTeams) && rawTeams.length <= 256, '队伍列表格式无效（最多 256 支队）');
-  const teamIds = new Set();
-  const teamById = new Map();
-  const teamByName = new Map();
-  const teams = [];
+  const existingTeamById = new Map((existing?.teams || []).map(t => [t.id, t]));
+  const teams = isMerge
+    ? (existing.teams || []).map(({ flagAssetKey: _a, flagMime: _b, flagUpdatedAt: _c, ...rest }) => structuredClone(rest))
+    : [];
+  const teamIndexById = new Map(teams.map((t, idx) => [t.id, idx]));
+  const incomingTeamIds = new Set();
   const teamFlagSources = new Map();
 
   for (let i = 0; i < rawTeams.length; i++) {
@@ -265,59 +296,69 @@ export function normalizeTournamentBundle(raw) {
     requireValue(item && typeof item === 'object' && !Array.isArray(item), `第 ${i + 1} 支队伍格式无效`);
     const name = typeof item.name === 'string' ? item.name.trim() : '';
     requireValue(Boolean(name) && name.length <= 300, `第 ${i + 1} 支队伍缺少有效队名`);
-    let id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `team-${i + 1}`;
-    if (teamIds.has(id) && !(typeof item.id === 'string' && item.id.trim())) {
+    const hasExplicitId = typeof item.id === 'string' && Boolean(item.id.trim());
+    let id = hasExplicitId ? item.id.trim() : `team-${teams.length + 1}`;
+    if (!hasExplicitId) {
       let suffix = 2;
-      while (teamIds.has(`${id}-${suffix}`)) suffix++;
-      id = `${id}-${suffix}`;
+      while (incomingTeamIds.has(id) || teamIndexById.has(id)) {
+        id = `team-${teams.length + suffix++}`;
+      }
     }
-    requireValue(id.length <= 100 && !teamIds.has(id), `队伍 ID 重复或过长：${id}`);
-    teamIds.add(id);
-    const roster = item.roster !== undefined ? normalizeImportRoster(item.roster, `${name} `) : [];
+    requireValue(id.length <= 100 && !incomingTeamIds.has(id), `队伍 ID 重复或过长：${id}`);
+    incomingTeamIds.add(id);
+    const prevTeam = existingTeamById.get(id);
+    const roster = item.roster !== undefined
+      ? normalizeImportRoster(item.roster, `${name} `)
+      : (isMerge && prevTeam ? structuredClone(prevTeam.roster || []) : []);
     const team = { id, name, roster };
-    teams.push(team);
-    teamById.set(id, team);
-    const nameKey = name.toLowerCase();
-    if (!teamByName.has(nameKey)) teamByName.set(nameKey, team);
+    if (isMerge && teamIndexById.has(id)) {
+      teams[teamIndexById.get(id)] = team;
+    } else {
+      teamIndexById.set(id, teams.length);
+      teams.push(team);
+    }
     if (item.flag !== undefined) teamFlagSources.set(id, item.flag);
+  }
+  requireValue(teams.length <= 256, '合并后队伍总数超出上限（最多 256 支队）');
+
+  const teamById = new Map();
+  const teamByName = new Map();
+  for (const team of teams) {
+    teamById.set(team.id, team);
+    const nameKey = team.name.toLowerCase();
+    if (!teamByName.has(nameKey)) teamByName.set(nameKey, team);
   }
 
   const rawPools = raw.pools === undefined ? [] : raw.pools;
   requireValue(Array.isArray(rawPools) && rawPools.length <= 64, '图池列表格式无效（最多 64 套图池）');
-  const poolIds = new Set();
-  const poolById = new Map();
-  const poolByName = new Map();
-  const pools = [];
+  const pools = isMerge ? (existing.pools || []).map(p => structuredClone(p)) : [];
+  const poolIndexById = new Map(pools.map((p, idx) => [p.id, idx]));
+  const incomingPoolIds = new Set();
 
   for (let i = 0; i < rawPools.length; i++) {
     const item = rawPools[i];
-    requireValue(item && typeof item === 'object' && !Array.isArray(item), `第 ${i + 1} 套图池格式无效`);
-    const name = typeof item.name === 'string' && item.name.trim()
-      ? item.name.trim()
-      : (typeof item.stageName === 'string' && item.stageName.trim() ? item.stageName.trim() : `图池 ${i + 1}`);
-    requireValue(name.length <= 120, `第 ${i + 1} 套图池名称过长`);
-    let id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `pool-${i + 1}`;
-    if (poolIds.has(id) && !(typeof item.id === 'string' && item.id.trim())) {
-      let suffix = 2;
-      while (poolIds.has(`${id}-${suffix}`)) suffix++;
-      id = `${id}-${suffix}`;
+    let fallbackId = `pool-${pools.length + 1}`;
+    let suffix = 2;
+    while (incomingPoolIds.has(fallbackId) || poolIndexById.has(fallbackId)) {
+      fallbackId = `pool-${pools.length + suffix++}`;
     }
-    requireValue(id.length <= 100 && !poolIds.has(id), `图池 ID 重复或过长：${id}`);
-    poolIds.add(id);
-    const rawEntries = item.entries ?? item.maps ?? item.pool;
-    requireValue(rawEntries !== undefined, `图池「${name}」缺少 entries / maps 谱面列表`);
-    const entries = normalizeImportPool(rawEntries, { idPrefix: id }).toSorted(comparePoolSlots);
-    const pool = {
-      id,
-      name,
-      ...(typeof item.stageName === 'string' && item.stageName.trim() ? { stageName: item.stageName.trim().slice(0, 80) } : {}),
-      ...(item.bestOf !== undefined ? { bestOf: item.bestOf } : {}),
-      entries,
-    };
-    extractRuleFields(item, pool);
-    pools.push(pool);
-    poolById.set(id, pool);
-    const nameKey = name.toLowerCase();
+    const { pool } = normalizeSingleBundlePool(item, fallbackId, `图池 ${pools.length + 1}`);
+    requireValue(!incomingPoolIds.has(pool.id), `图池 ID 重复：${pool.id}`);
+    incomingPoolIds.add(pool.id);
+    if (isMerge && poolIndexById.has(pool.id)) {
+      pools[poolIndexById.get(pool.id)] = pool;
+    } else {
+      poolIndexById.set(pool.id, pools.length);
+      pools.push(pool);
+    }
+  }
+  requireValue(pools.length <= 64, '合并后图池总数超出上限（最多 64 套图池）');
+
+  const poolById = new Map();
+  const poolByName = new Map();
+  for (const pool of pools) {
+    poolById.set(pool.id, pool);
+    const nameKey = pool.name.toLowerCase();
     if (!poolByName.has(nameKey)) poolByName.set(nameKey, pool);
   }
 
@@ -334,20 +375,23 @@ export function normalizeTournamentBundle(raw) {
 
   const rawMatches = raw.matches === undefined ? [] : raw.matches;
   requireValue(Array.isArray(rawMatches) && rawMatches.length <= 512, '赛程列表格式无效（最多 512 场）');
-  const matchIds = new Set();
-  const matches = [];
+  const matches = isMerge ? (existing.matches || []).map(m => structuredClone(m)) : [];
+  const matchIndexById = new Map(matches.map((m, idx) => [m.id, idx]));
+  const incomingMatchIds = new Set();
 
   for (let i = 0; i < rawMatches.length; i++) {
     const item = rawMatches[i];
     requireValue(item && typeof item === 'object' && !Array.isArray(item), `第 ${i + 1} 场赛程格式无效`);
-    let id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `match-${i + 1}`;
-    if (matchIds.has(id) && !(typeof item.id === 'string' && item.id.trim())) {
+    const hasExplicitId = typeof item.id === 'string' && Boolean(item.id.trim());
+    let id = hasExplicitId ? item.id.trim() : `match-${matches.length + 1}`;
+    if (!hasExplicitId) {
       let suffix = 2;
-      while (matchIds.has(`${id}-${suffix}`)) suffix++;
-      id = `${id}-${suffix}`;
+      while (incomingMatchIds.has(id) || matchIndexById.has(id)) {
+        id = `match-${matches.length + suffix++}`;
+      }
     }
-    requireValue(id.length <= 100 && !matchIds.has(id), `场次 ID 重复或过长：${id}`);
-    matchIds.add(id);
+    requireValue(id.length <= 100 && !incomingMatchIds.has(id), `场次 ID 重复或过长：${id}`);
+    incomingMatchIds.add(id);
 
     const refA = item.teamA ?? item.leftTeamId ?? item.home;
     const refB = item.teamB ?? item.rightTeamId ?? item.away;
@@ -364,7 +408,7 @@ export function normalizeTournamentBundle(raw) {
       : (pool?.stageName || '');
     const defaultLabel = teamA && teamB
       ? `${teamA.name} vs ${teamB.name}`
-      : (stageName || `Match ${i + 1}`);
+      : (stageName || `Match ${matches.length + 1}`);
     const label = typeof item.label === 'string' && item.label.trim()
       ? item.label.trim().slice(0, 120)
       : defaultLabel;
@@ -379,12 +423,19 @@ export function normalizeTournamentBundle(raw) {
       teamBId: teamB?.id || null,
     };
     extractRuleFields(item, match);
-    matches.push(match);
+    if (isMerge && matchIndexById.has(id)) {
+      matches[matchIndexById.get(id)] = match;
+    } else {
+      matchIndexById.set(id, matches.length);
+      matches.push(match);
+    }
   }
+  requireValue(matches.length <= 512, '合并后赛程总数超出上限（最多 512 场）');
 
   requireValue(teams.length > 0 || pools.length > 0 || matches.length > 0 || Object.keys(tournament).length > 0, '赛事资料包为空');
 
   return {
+    merged: isMerge,
     bundle: { tournament, teams, pools, matches },
     logoSource,
     teamFlagSources,
